@@ -1,5 +1,14 @@
 # Changelog
 
+## [v0.22.0](https://github.com/babarot/gh-infra/compare/v0.21.0...v0.22.0) - 2026-11-28
+### New Features
+- Manage fork PR workflow settings of private and internal repositories by @yagihash in https://github.com/babarot/gh-infra/pull/335
+### Bug fixes
+- Tell a GitHub App token from one without access for secret scanning by @yagihash in https://github.com/babarot/gh-infra/pull/333
+- Read a fork PR setting as absent only by the repository's visibility by @babarot in https://github.com/babarot/gh-infra/pull/347
+### Refactorings
+- Expect only run to change when fork PR workflows are turned off by @babarot in https://github.com/babarot/gh-infra/pull/346
+
 ## [v0.21.0](https://github.com/babarot/gh-infra/compare/v0.20.0...v0.21.0) - 2026-11-28
 ### New Features
 - Manage secret scanning and push protection with spec.security by @wpfleger96 in https://github.com/babarot/gh-infra/pull/321
