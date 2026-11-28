@@ -174,7 +174,7 @@ func (p *Processor) FetchRepository(ctx context.Context, owner, name string, des
 		g.Go(func() error {
 			status("fetching actions...")
 			var err error
-			actions, err = p.fetchActionsSettings(ctx, owner, name, spec)
+			actions, err = p.fetchActionsSettings(ctx, owner, name, repo.Visibility, spec)
 			if err != nil && strict && errors.Is(err, gh.ErrForbidden) {
 				return fetchError(strict, "actions settings", owner, name, err)
 			}
@@ -1429,7 +1429,7 @@ func formatTimeAgo(t time.Time) string {
 	}
 }
 
-// fetchActionsSettings reads the Actions settings from four endpoints. With a
+// fetchActionsSettings reads the Actions settings from five endpoints. With a
 // spec, an endpoint that cannot be read (404, or a response that does not
 // parse) is an error when the spec sets a field it reads: read as its zero
 // value, the field would be planned against a value GitHub does not have;
@@ -1437,7 +1437,13 @@ func formatTimeAgo(t time.Time) string {
 // nil spec) leaves the whole Actions settings unread when an endpoint cannot
 // be read (403, 404, 422, or a response that does not parse): written with
 // zero values, they would replace the manifest's.
-func (p *Processor) fetchActionsSettings(ctx context.Context, owner, name string, spec *manifest.RepositorySpec) (CurrentActions, error) {
+//
+// The fork PR settings are the exception: GitHub has fork PR approval only on
+// a repository that is not private and the fork PR workflows only on one that
+// is not public, and answers 422 for the other. visibility is the one GitHub
+// reports, so only that 422 says the repository does not have the setting;
+// any other 422 or a 404 says it cannot be read.
+func (p *Processor) fetchActionsSettings(ctx context.Context, owner, name, visibility string, spec *manifest.RepositorySpec) (CurrentActions, error) {
 	var managed *manifest.Actions
 	if spec != nil {
 		managed = spec.Actions
@@ -1550,13 +1556,16 @@ func (p *Processor) fetchActionsSettings(ctx context.Context, owner, name string
 	if err != nil && !missing(err) && !errors.Is(err, gh.ErrValidation) {
 		return result, fmt.Errorf("fetch actions fork-pr-approval for %s/%s: %w", owner, name, err)
 	}
-	// For import, a 404 or 422 says the repository does not have the
-	// setting (a private one does not), so it is left empty, not unread.
-	notAvailable := spec == nil && (errors.Is(err, gh.ErrNotFound) || errors.Is(err, gh.ErrValidation))
 	if err != nil {
-		privateNow := errors.Is(err, gh.ErrValidation)
-		if !notAvailable {
-			if err := unreadable("fork-pr-approval", setsForkPR && (!privateNow || !madeNotPrivate), err); err != nil {
+		switch notAvailable := errors.Is(err, gh.ErrValidation) && visibility == manifest.VisibilityPrivate; {
+		case notAvailable && spec == nil:
+			// Import: the repository does not have it, so it is left empty, not unread.
+		case notAvailable:
+			if err := unreadable("fork-pr-approval", setsForkPR && !madeNotPrivate, err); err != nil {
+				return result, err
+			}
+		default:
+			if err := unreadable("fork-pr-approval", setsForkPR, err); err != nil {
 				return result, err
 			}
 		}
@@ -1579,12 +1588,13 @@ func (p *Processor) fetchActionsSettings(ctx context.Context, owner, name string
 	if setsForkPRWorkflows := managed != nil && managed.ForkPRWorkflows != nil; spec == nil || setsForkPRWorkflows {
 		madeNotPublic := spec != nil && spec.Visibility != nil && *spec.Visibility != manifest.VisibilityPublic
 		wf, err := p.fetchForkPRWorkflows(ctx, fullName)
+		notAvailable := errors.Is(err, gh.ErrValidation) && visibility == manifest.VisibilityPublic
 		switch {
 		case err == nil:
 			result.ForkPRWorkflows = wf
-		case spec == nil && (errors.Is(err, gh.ErrNotFound) || errors.Is(err, gh.ErrValidation)):
+		case notAvailable && spec == nil:
 			// Import: the repository does not have them (a public one does not).
-		case errors.Is(err, gh.ErrValidation) && madeNotPublic:
+		case notAvailable && madeNotPublic:
 			// The manifest makes the repository private or internal, which
 			// apply does first, so what the public repository has does not matter.
 		case !isParseError(err) && !missing(err) && !errors.Is(err, gh.ErrValidation):
