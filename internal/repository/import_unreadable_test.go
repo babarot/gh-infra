@@ -50,6 +50,7 @@ func TestImportUnreadableSettings(t *testing.T) {
 		err    error  // nil: out, or a response that does not parse
 		out    []byte // the response when err is nil
 		unread []string
+		state  func(*fakeState) // changes the fake's state before the fetch
 		// absent reports whether the exported manifest leaves the setting
 		// out.
 		absent func(manifest.RepositorySpec) bool
@@ -88,13 +89,23 @@ func TestImportUnreadableSettings(t *testing.T) {
 			absent: func(s manifest.RepositorySpec) bool { return s.Actions == nil }},
 		// A private repository does not have the fork PR approval: the rest
 		// of the Actions settings are written.
-		{name: "fork PR approval 422", cmd: forkPRCmd, err: invalid,
+		{name: "fork PR approval 422", cmd: forkPRCmd, err: invalid, state: privateRepo,
 			absent: func(s manifest.RepositorySpec) bool { return s.Actions != nil && s.Actions.ForkPRApproval == nil }},
+		// Only a private repository says so: a 422 of another one, or a
+		// 404, is not read as "does not have it".
+		{name: "fork PR approval 422, not private", cmd: forkPRCmd, err: invalid, unread: []string{"actions"},
+			absent: func(s manifest.RepositorySpec) bool { return s.Actions == nil }},
+		{name: "fork PR approval 404", cmd: forkPRCmd, err: notFound, unread: []string{"actions"},
+			absent: func(s manifest.RepositorySpec) bool { return s.Actions == nil }},
 		{name: "fork PR workflows 403", cmd: forkWFCmd, err: forbidden, unread: []string{"actions"},
 			absent: func(s manifest.RepositorySpec) bool { return s.Actions == nil }},
 		// A public repository does not have the fork PR workflow settings.
 		{name: "fork PR workflows 422", cmd: forkWFCmd, err: invalid,
 			absent: func(s manifest.RepositorySpec) bool { return s.Actions != nil && s.Actions.ForkPRWorkflows == nil }},
+		{name: "fork PR workflows 422, not public", cmd: forkWFCmd, err: invalid, state: privateRepo, unread: []string{"actions"},
+			absent: func(s manifest.RepositorySpec) bool { return s.Actions == nil }},
+		{name: "fork PR workflows 404", cmd: forkWFCmd, err: notFound, state: privateRepo, unread: []string{"actions"},
+			absent: func(s manifest.RepositorySpec) bool { return s.Actions == nil }},
 		// The settings read one by one are left out rather than written at
 		// their defaults.
 		{name: "commit message settings 403", cmd: repoCmd, err: forbidden, unread: []string{
@@ -152,7 +163,11 @@ func TestImportUnreadableSettings(t *testing.T) {
 			}},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
-			runner := &unreadableRunner{Runner: newFakeGitHub("o", "r", propEnvState()), cmd: tt.cmd, err: tt.err, out: tt.out}
+			s := propEnvState()
+			if tt.state != nil {
+				tt.state(&s)
+			}
+			runner := &unreadableRunner{Runner: newFakeGitHub("o", "r", s), cmd: tt.cmd, err: tt.err, out: tt.out}
 			if tt.err == nil && tt.out == nil {
 				runner.out = []byte("not json")
 			}
@@ -225,3 +240,6 @@ func environment(s manifest.RepositorySpec, name string) manifest.Environment {
 	}
 	return manifest.Environment{}
 }
+
+// privateRepo makes the fake repository private.
+func privateRepo(s *fakeState) { s.Repo.Visibility = manifest.VisibilityPrivate }

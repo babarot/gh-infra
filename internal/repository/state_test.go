@@ -852,7 +852,7 @@ func TestFetchActionsSettings(t *testing.T) {
 	}
 
 	p := NewProcessor(mock, nil)
-	actions, err := p.fetchActionsSettings(context.Background(), "myorg", "myrepo", nil)
+	actions, err := p.fetchActionsSettings(context.Background(), "myorg", "myrepo", "private", nil)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
