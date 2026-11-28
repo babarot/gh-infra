@@ -496,8 +496,10 @@ var repositoryFieldPaths = map[string][]string{
 	"Actions:workflow_permissions":               {"workflow.default_workflow_permissions"},
 	"Actions:can_approve_pull_requests":          {"workflow.can_approve_pull_request_reviews"},
 	"Actions:fork_pr_approval":                   {"fork_pr_approval"},
-	// Turning the first off turns the others off with it.
-	"Actions:fork_pr_workflows.run_workflows_from_fork_pull_requests":  {"fork_pr_workflows.run_workflows_from_fork_pull_requests", "fork_pr_workflows.send_write_tokens_to_workflows", "fork_pr_workflows.send_secrets_and_variables", "fork_pr_workflows.require_approval_for_fork_pr_workflows"},
+	// Turning the first off turns the others off on GitHub, but plan accepts
+	// that only when they are off already or set to false, so it changes
+	// nothing else.
+	"Actions:fork_pr_workflows.run_workflows_from_fork_pull_requests":  {"fork_pr_workflows.run_workflows_from_fork_pull_requests"},
 	"Actions:fork_pr_workflows.send_write_tokens_to_workflows":         {"fork_pr_workflows.send_write_tokens_to_workflows"},
 	"Actions:fork_pr_workflows.send_secrets_and_variables":             {"fork_pr_workflows.send_secrets_and_variables"},
 	"Actions:fork_pr_workflows.require_approval_for_fork_pr_workflows": {"fork_pr_workflows.require_approval_for_fork_pr_workflows"},
