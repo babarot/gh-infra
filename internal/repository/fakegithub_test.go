@@ -513,6 +513,11 @@ func (f *fakeGitHub) api(body []byte, args []string) ([]byte, bool, error) {
 		}
 		return out, wrote, err
 	case sub == "automated-security-fixes":
+		// 404 for a token that is not an admin's, as for the alerts
+		// (observed).
+		if method == "GET" && f.s.NotAdmin {
+			return nil, false, fakeStatus(gh.ErrNotFound, "Not Found")
+		}
 		if method == "PUT" && !f.s.VulnerabilityAlerts {
 			return nil, false, fakeStatus(gh.ErrValidation, "vulnerability alerts are disabled")
 		}

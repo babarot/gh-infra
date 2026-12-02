@@ -16,7 +16,7 @@ spec:
 
 | Field | Endpoint | Notes |
 |---|---|---|
-| `vulnerability_alerts` | `vulnerability-alerts` | 204 = enabled / 404 = disabled |
+| `vulnerability_alerts` | `vulnerability-alerts` | 204 = enabled / 404 = disabled, but only for a token that administers the repo (see below) |
 | `automated_security_fixes` | `automated-security-fixes` | Requires `vulnerability_alerts: true` (server-side check) |
 | `private_vulnerability_reporting` | `private-vulnerability-reporting` | |
 | `secret_scanning` | `security_and_analysis.secret_scanning` | Free on public repos; org-owned private/internal repos need GitHub Secret Protection (paid, GitHub Team or Enterprise Cloud); user-owned private repos only on Enterprise Cloud with Enterprise Managed Users |
@@ -28,6 +28,7 @@ Validation traps:
 - `automated_security_fixes` requires `vulnerability_alerts` to be effectively true. Checked at `plan` (NOT `validate` — the check needs current GitHub state). Effective state = manifest value if set, else current remote value (omission = unmanaged).
 - `vulnerability_alerts: false` + `automated_security_fixes: true` → plan fails with explicit error.
 - `automated_security_fixes: true` alone (alerts omitted) → plan succeeds only if remote alerts already true; otherwise fails with same error.
+- `vulnerability_alerts` and `automated_security_fixes` answer 404 both when off and to a token that does not administer the repo. A 404 is read as off only when the token can read `GET /repos/{owner}/{repo}/actions/permissions` (200: admin user token, or installation token with Administration, whose `permissions.admin` is always false); on 403/404 there the setting is unreadable: `plan` fails the repository (cannot read), `import` leaves the field out (unread) and `import --into` keeps the manifest's value with a warning. The probe is asked at most once per repository, shared with secret scanning.
 - Apply order: when both are set true in one manifest, `vulnerability_alerts` is sent before `automated_security_fixes` (guaranteed by `diffSecurity` child order and `applyAllSettings` for new repos).
 - `secret_scanning_push_protection` requires `secret_scanning` to be effectively true. GitHub answers 200 either way: it does not save push protection while scanning is off, and disabling scanning also disables push protection. So:
   - `secret_scanning_push_protection: true` + `secret_scanning: false` → `validate` fails.
