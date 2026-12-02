@@ -4,12 +4,14 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"slices"
-	"sync"
+	"strings"
 
 	"github.com/babarot/gh-infra/internal/fileset"
 	"github.com/babarot/gh-infra/internal/manifest"
+	"github.com/babarot/gh-infra/internal/parallel"
 	"github.com/babarot/gh-infra/internal/repository"
 	"github.com/babarot/gh-infra/internal/ui"
 )
@@ -126,7 +128,8 @@ func applySteps(ctx context.Context, eng *engine, result *PlanResult, work apply
 		repoResults = eng.repo.Apply(ctx, work.repoChanges, result.TargetRepos, view.repoProgress())
 	}
 
-	// Step 2: FileSets, in parallel with each other.
+	// Step 2: FileSets. Repositories run in parallel, and the FileSets for
+	// one repository one at a time (see applyFileSets).
 	var fileResults []fileset.ApplyResult
 	if ctx.Err() == nil {
 		fileResults = applyFileSets(ctx, eng, withVisibilityChanged(work.fileSets, repoResults), view)
@@ -318,17 +321,68 @@ func fileSetWorkOf(result *PlanResult) []fileSetWork {
 	return work
 }
 
-// applyFileSets applies the FileSets in parallel and returns their results
-// in the order of work.
+// repoFileSets is the FileSets that write to one repository, in manifest
+// order: each with its index in the work and its changes to the repository.
+type repoFileSets struct {
+	name    string // the target as the first FileSet spells it
+	indexes []int
+	changes [][]fileset.Change
+}
+
+// applyFileSets applies the FileSets and returns their results in the order
+// of work, each FileSet's by target repository name. Repositories run in
+// parallel; the FileSets for one repository run one at a time in manifest
+// order, since two writes to one branch at once conflict, and the Contents
+// API used for a repository with no commits does not retry. GitHub compares
+// repository names without case, and so does the grouping.
 func applyFileSets(ctx context.Context, eng *engine, work []fileSetWork, view applyView) []fileset.ApplyResult {
-	results := make([][]fileset.ApplyResult, len(work))
-	var wg sync.WaitGroup
+	byRepo := make(map[string]*repoFileSets)
 	for i, w := range work {
-		wg.Go(func() {
-			results[i] = eng.file.Apply(ctx, w.changes, w.opts, view.fileProgress())
-		})
+		perTarget := make(map[string][]fileset.Change)
+		var targets []string
+		for _, c := range w.changes {
+			if _, ok := perTarget[c.Target]; !ok {
+				targets = append(targets, c.Target)
+			}
+			perTarget[c.Target] = append(perTarget[c.Target], c)
+		}
+		for _, target := range targets {
+			key := strings.ToLower(target)
+			g := byRepo[key]
+			if g == nil {
+				g = &repoFileSets{name: target}
+				byRepo[key] = g
+			}
+			g.indexes = append(g.indexes, i)
+			g.changes = append(g.changes, perTarget[target])
+		}
 	}
-	wg.Wait()
+	groups := slices.Collect(maps.Values(byRepo))
+	slices.SortFunc(groups, func(a, b *repoFileSets) int { return strings.Compare(a.name, b.name) })
+
+	type indexed struct {
+		index   int
+		results []fileset.ApplyResult
+	}
+	perRepo := parallel.Map(ctx, groups, parallel.DefaultConcurrency, func(ctx context.Context, _ int, g *repoFileSets) []indexed {
+		var out []indexed
+		for j, i := range g.indexes {
+			if ctx.Err() != nil {
+				break
+			}
+			out = append(out, indexed{i, eng.file.Apply(ctx, g.changes[j], work[i].opts, view.fileProgress())})
+		}
+		return out
+	})
+
+	// perRepo is in the order of groups, by repository name, so each
+	// FileSet's results come out by target repository name.
+	results := make([][]fileset.ApplyResult, len(work))
+	for _, rs := range perRepo {
+		for _, r := range rs {
+			results[r.index] = append(results[r.index], r.results...)
+		}
+	}
 	return slices.Concat(results...)
 }
 

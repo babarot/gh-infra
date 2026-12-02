@@ -28,6 +28,9 @@ type ApplyOptions struct {
 
 // Apply executes the planned file changes using Git Data API.
 // Changes are grouped by target repo and applied in parallel across repos.
+// Two calls must not write to one repository at once: their commits to the
+// same branch conflict, and the Contents API used for a repository with no
+// commits does not retry.
 func (p *Processor) Apply(ctx context.Context, changes []Change, opts ApplyOptions, reporter ProgressReporter) []ApplyResult {
 	if reporter == nil {
 		reporter = noopProgressReporter{}

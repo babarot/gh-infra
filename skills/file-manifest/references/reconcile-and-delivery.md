@@ -55,6 +55,7 @@ If a PR is already open for the branch, apply resets the branch and commits agai
 - Apply resets the PR branch to the default branch before committing, so two `pull_request` resources using the same branch on the same repo are rejected by `validate`/`plan`/`apply` (same explicit `branch`, or no `branch` and the same name: two `File`s for one repo, or unnamed `FileSet`s listing the same repos). Fix: distinct `branch`, or distinct `metadata.name` on a `FileSet`
 - A PR branch over 244 bytes (`refs/heads/` + branch is capped at 255; GitHub refuses it) is rejected by `validate`/`plan`/`apply`; an unnamed `FileSet` with many repos hits this via its default branch. Fix: set `metadata.name` or `branch`
 - `push` resources may share a repo freely
+- Several FileSets/Files for one repo are applied one at a time in manifest order (repos still in parallel; names compared without case). In a repo with no commits only the first gets a commit per file; later ones commit normally to the default branch
 - A repo with no commits (including one the same apply creates) has no branch for a PR: `pull_request` is planned and applied as `push` for that repo (plan shows `via push` with the reason; JSON `via: push` and a warning). If the repo had commits at plan but none at apply, apply fails it ("run plan again")
 
 ## File Modes
