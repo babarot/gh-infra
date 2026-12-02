@@ -175,14 +175,16 @@ func (p *Processor) isNoopCommit(ctx context.Context, repo, headSHA string, chan
 
 // isHeadConflict reports whether err is the error returned when a concurrent commit
 // advances the branch between our HEAD fetch and the commit. createCommitOnBranch
-// returns `Expected branch to point to "<sha>" but it did not.  Pull and try again.`;
+// returns `is at <sha> but expected <sha>` (older responses said
+// `Expected branch to point to "<sha>" but it did not.  Pull and try again.`);
 // the Git Data API ref update returns `Update is not a fast forward`.
 func isHeadConflict(err error) bool {
 	if err == nil {
 		return false
 	}
 	msg := err.Error()
-	return (strings.Contains(msg, "Expected branch to point to") && strings.Contains(msg, "but it did not")) ||
+	return (strings.Contains(msg, "is at ") && strings.Contains(msg, " but expected ")) ||
+		(strings.Contains(msg, "Expected branch to point to") && strings.Contains(msg, "but it did not")) ||
 		strings.Contains(msg, "Update is not a fast forward")
 }
 
