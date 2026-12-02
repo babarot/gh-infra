@@ -67,7 +67,11 @@ func TestFetchDependabotSettings_Token(t *testing.T) {
 					spec := &manifest.Repository{Spec: manifest.RepositorySpec{Security: &st.spec}}
 					current, err := NewProcessor(newFakeGitHub("o", "r", state()), nil).FetchRepository(context.Background(), "o", "r", spec, nil)
 					if !tok.read {
-						if err == nil || !strings.Contains(err.Error(), "cannot read "+st.name) {
+						// Managing the security updates reads the alerts too
+						// (ValidateDependencies), and the two are fetched at
+						// once: either may fail first.
+						if err == nil || !strings.Contains(err.Error(), "cannot read "+st.name) &&
+							!strings.Contains(err.Error(), "cannot read vulnerability alerts") {
 							t.Fatalf("err = %v, want one saying it cannot read %s", err, st.name)
 						}
 						return
