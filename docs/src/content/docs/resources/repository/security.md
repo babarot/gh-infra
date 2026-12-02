@@ -67,6 +67,10 @@ spec:
 
 Requires `vulnerability_alerts` to be effectively enabled — see [Field dependencies](#field-dependencies) above.
 
+### Reading the Dependabot settings
+
+GitHub answers 404 to `vulnerability_alerts` and `automated_security_fixes` both when they are off and to a token that does not administer the repository. gh-infra reads a 404 as off only for a token that administers it: a user's token with admin access, or a GitHub App installation token with the Administration permission (told apart by whether the token can read the repository's Actions permissions). For any other token, `plan` reports that the setting cannot be read and leaves the repository out, `import` leaves the field out, and `import --into` keeps the manifest's value and warns that it could not be read.
+
 ## Private Vulnerability Reporting
 
 Allow security researchers to privately report vulnerabilities through GitHub's security advisory workflow:
