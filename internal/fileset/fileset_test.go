@@ -626,8 +626,11 @@ func TestHasChanges_OnlyDeletes(t *testing.T) {
 // isHeadConflict and retry tests
 // ---------------------------------------------------------------------------
 
-// headConflictMsg is the exact createCommitOnBranch error GitHub returns on a HEAD conflict.
-const headConflictMsg = `Expected branch to point to "1d13718b1408525401981e76c82e25c8c1d6dc67" but it did not.  Pull and try again.`
+// headConflictMsg is the createCommitOnBranch error GitHub returns on a HEAD conflict.
+const headConflictMsg = `Ref refs/heads/main is at 8a01e46eaafa9d5a42ce492811815793a1a8115c but expected 7aed98ecf7eb8a936681db1bdea96c31db64b8bb`
+
+// legacyHeadConflictMsg is the wording createCommitOnBranch used for a HEAD conflict before headConflictMsg.
+const legacyHeadConflictMsg = `Expected branch to point to "1d13718b1408525401981e76c82e25c8c1d6dc67" but it did not.  Pull and try again.`
 
 func TestIsHeadConflict(t *testing.T) {
 	tests := []struct {
@@ -637,10 +640,11 @@ func TestIsHeadConflict(t *testing.T) {
 	}{
 		{"real GitHub error wrapped by commitViaGraphQL", fmt.Errorf("graphql mutation: %w", errors.New(headConflictMsg)), true},
 		{"real GitHub error from graphql errors payload", fmt.Errorf("graphql: %s", headConflictMsg), true},
-		{"current GitHub error wrapped by commitViaGraphQL", fmt.Errorf("graphql mutation: %w", errors.New("is at 8a01e46eaafa9d5a42ce492811815793a1a8115c but expected 7aed98ecf7eb8a936681db1bdea96c31db64b8bb")), true},
-		{"partial match of current wording", errors.New("branch is at 8a01e46e"), false},
+		{"legacy GitHub error wrapped by commitViaGraphQL", fmt.Errorf("graphql mutation: %w", errors.New(legacyHeadConflictMsg)), true},
+		{"legacy GitHub error from graphql errors payload", fmt.Errorf("graphql: %s", legacyHeadConflictMsg), true},
+		{"partial match", errors.New("Ref refs/heads/main is at 8a01e46e"), false},
+		{"partial match of legacy wording", errors.New("Expected branch to point to main"), false},
 		{"unrelated graphql error", fmt.Errorf("graphql: some other error"), false},
-		{"partial match", errors.New("Expected branch to point to main"), false},
 		{"Git Data API non-fast-forward ref update", fmt.Errorf("update ref: %w", errors.New("gh: Update is not a fast forward (HTTP 422)")), true},
 		{"nil", nil, false},
 	}
