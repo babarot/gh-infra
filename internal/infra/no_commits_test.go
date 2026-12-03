@@ -133,3 +133,44 @@ func TestPrintPlan_NoCommitsNote(t *testing.T) {
 		t.Errorf("plan lacks via push and the note:\n%s", out)
 	}
 }
+
+// Two manifests that write different content to one file fail the plan,
+// naming both, even when they spell the repository differently; the same
+// content from both is planned.
+func TestPlan_FileSetsWritingDifferentContentToOneFile(t *testing.T) {
+	const fileForNew = `apiVersion: gh-infra/v1
+kind: File
+metadata:
+  owner: o
+  name: new
+spec:
+  files:
+    - path: README.md
+      content: %s
+`
+	fileSet := strings.Replace(pullRequestFileSet, "    - new\n", "    - New\n", 1)
+	for _, tt := range []struct {
+		content string
+		wantErr bool
+	}{
+		{"hello", true},
+		{"hi", false},
+	} {
+		path := writeManifest(t, fileSet+"---\n"+fmt.Sprintf(fileForNew, tt.content))
+		_, err := Plan(context.Background(), PlanOptions{Runner: missingRepoRunner{repo: "o/new"}, Paths: []string{path}, DryRun: true, Output: OutputJSON})
+		if !tt.wantErr {
+			if err != nil {
+				t.Errorf("content %q: Plan: %v", tt.content, err)
+			}
+			continue
+		}
+		if err == nil {
+			t.Fatalf("content %q: Plan succeeded, want a conflict", tt.content)
+		}
+		for _, want := range []string{`"o/files" (`, `"o/new" (`, "write different content to README.md in o/New", "document 2"} {
+			if !strings.Contains(err.Error(), want) {
+				t.Errorf("content %q: err = %q, want it to contain %q", tt.content, err, want)
+			}
+		}
+	}
+}

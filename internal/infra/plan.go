@@ -235,6 +235,13 @@ func Plan(ctx context.Context, opts PlanOptions) (*PlanResult, error) {
 	// Every later step ties FileSet changes to repositories by name.
 	spellTargetsAsManifests(fileChanges, parsed.Repositories)
 
+	// Two FileSets that leave one file different would overwrite each
+	// other on every apply. The paths are known only now, after sources
+	// and templates are expanded, so this is not in validate.
+	if err := fileset.ConflictError(fileChanges, describeFileSet(parsed)); err != nil {
+		return nil, err
+	}
+
 	// A repository this apply creates has no commits when its FileSets
 	// write to it. The FileSet plan cannot know that it is created.
 	for name := range createdRepos(repoChanges) {
@@ -405,6 +412,19 @@ func spellTargetsAsManifests(changes []fileset.Change, repos []*manifest.Reposit
 		} else {
 			spelling[key] = changes[i].Target
 		}
+	}
+}
+
+// describeFileSet returns a function that names a FileSet of parsed by its
+// Identity and the manifest document it was parsed from.
+func describeFileSet(parsed *manifest.ParseResult) func(*manifest.FileSet) string {
+	return func(fs *manifest.FileSet) string {
+		for _, doc := range parsed.FileDocs {
+			if doc.Resource == fs {
+				return fmt.Sprintf("%q (%s, document %d)", fs.Identity(), tildePath(doc.SourcePath), doc.DocIndex+1)
+			}
+		}
+		return fmt.Sprintf("%q", fs.Identity())
 	}
 }
 

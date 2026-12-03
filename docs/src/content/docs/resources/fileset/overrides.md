@@ -32,6 +32,8 @@ Files without a matching override are unchanged — they use the default from th
 
 An override must match an entry: one whose `path` is in no entry of `files`, or two overrides with the same `path` for one repository, make `validate`, `plan` and `apply` fail.
 
+Overrides are also the place for a repository's own content when another manifest writes the same file. Two `FileSet`s, or a `FileSet` and a `File`, that leave one file in one repository different (different content, one deleting what the other writes with `reconcile: authoritative`, or a different `executable`) make `plan` and `apply` fail, naming both manifests: applied one after the other, each would overwrite the other on every apply. Writing the same content from both is allowed. Since paths are known only after sources and templates are expanded, `validate` does not check this.
+
 ## Directory Entries
 
 For an entry with a directory source, the override's `path` is the entry's `path`, the directory:
