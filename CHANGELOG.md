@@ -1,5 +1,15 @@
 # Changelog
 
+## [v0.22.1](https://github.com/babarot/gh-infra/compare/v0.22.0...v0.22.1) - 2026-12-03
+### Bug fixes
+- fix(fileset): retry on GitHub's current stale-head commit error by @wpfleger96 in https://github.com/babarot/gh-infra/pull/349
+- Read Dependabot settings as disabled on 404 only for an admin's token by @babarot in https://github.com/babarot/gh-infra/pull/353
+- Apply the FileSets for one repository one at a time by @babarot in https://github.com/babarot/gh-infra/pull/354
+- Tie FileSets to repositories whatever the case of their names by @babarot in https://github.com/babarot/gh-infra/pull/357
+- Skip the repository when two FileSets leave one file different by @babarot in https://github.com/babarot/gh-infra/pull/358
+### Refactorings
+- Test the HEAD conflict retry with GitHub's current error wording by @babarot in https://github.com/babarot/gh-infra/pull/352
+
 ## [v0.22.0](https://github.com/babarot/gh-infra/compare/v0.21.0...v0.22.0) - 2026-11-28
 ### New Features
 - Manage fork PR workflow settings of private and internal repositories by @yagihash in https://github.com/babarot/gh-infra/pull/335
