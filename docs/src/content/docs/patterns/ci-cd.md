@@ -198,7 +198,7 @@ With `--changed-since <ref>`, `plan` and `apply` handle only:
 
 - The ref must be in the checkout. With the default `fetch-depth: 1` it is not, and the command fails.
 - Changes to a `github://` source cannot be seen in git; documents using one are handled only when their manifest or local files change.
-- Validation still covers all manifests, so a conflict with an unchanged manifest is still reported.
+- Validation still covers all manifests, and an unchanged `File` or `FileSet` that writes to a repository a selected one writes to is still compared with it for the files both write, so a conflict with an unchanged manifest is still reported. Those are rendered without reading GitHub, but their `github://` sources are fetched.
 - Every path argument must be inside the git repository. Requires git 2.30 or later.
 
 ## Authentication

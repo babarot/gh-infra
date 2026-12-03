@@ -223,3 +223,61 @@ var errFetched = errors.New("remote source fetched")
 func sprintf(format string, args ...any) string {
 	return fmt.Sprintf(format, args...)
 }
+
+// With --changed-since, a changed FileSet that writes different content to a
+// file that an unchanged FileSet writes still fails the plan, naming the
+// unchanged one. An unchanged FileSet for another repository is not read.
+func TestPlan_ChangedSinceComparesUnchangedFileSets(t *testing.T) {
+	fileSet := func(name, repo, content string) string {
+		return sprintf(`apiVersion: gh-infra/v1
+kind: FileSet
+metadata:
+  owner: o
+  name: %s
+spec:
+  repositories:
+    - %s
+  files:
+    - path: README.md
+      content: %s
+`, name, repo, content)
+	}
+	for _, tt := range []struct {
+		name    string
+		repo    string
+		content string
+		wantErr bool
+	}{
+		{"different content", "New", "changed", true},
+		{"same content", "new", "same", false},
+		{"another repository", "other", "changed", false},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			dir := gitRepo(t, map[string]string{
+				"shared.yaml": fileSet("shared", "new", "same"),
+				"mine.yaml":   fileSet("mine", tt.repo, "old"),
+			})
+			writeFile(t, filepath.Join(dir, "mine.yaml"), fileSet("mine", tt.repo, tt.content))
+			result, err := Plan(context.Background(), PlanOptions{
+				Runner: missingRepoRunner{repo: "o/new"}, Paths: []string{dir}, ChangedSince: "HEAD", DryRun: true, Output: OutputJSON,
+			})
+			if !tt.wantErr {
+				if err != nil {
+					t.Fatalf("Plan: %v", err)
+				}
+				if result.ChangedSince == nil || result.ChangedSince.Selected != 1 {
+					t.Errorf("changed since = %+v, want 1 selected", result.ChangedSince)
+				}
+				return
+			}
+			if err == nil {
+				t.Fatal("Plan succeeded, want a conflict")
+			}
+			for _, want := range []string{`"o/shared" (`, "shared.yaml, document 1)", `"o/mine" (`, "write different content to README.md in o/New"} {
+				if !strings.Contains(err.Error(), want) {
+					t.Errorf("err = %q, want it to contain %q", err, want)
+				}
+			}
+		})
+	}
+}

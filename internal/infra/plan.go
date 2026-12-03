@@ -237,8 +237,19 @@ func Plan(ctx context.Context, opts PlanOptions) (*PlanResult, error) {
 
 	// Two FileSets that leave one file different would overwrite each
 	// other on every apply. The paths are known only now, after sources
-	// and templates are expanded, so this is not in validate.
-	if err := fileset.ConflictError(fileChanges, describeFileSet(parsed)); err != nil {
+	// and templates are expanded, so this is not in validate. With
+	// --changed-since, the FileSets left out are compared too.
+	checked, docs := fileChanges, parsed.FileDocs
+	if changedSince != nil {
+		extra, others, err := unplannedFileSetChanges(paths, parsed, fileChanges, parseOpt)
+		if err != nil {
+			return nil, err
+		}
+		checked = append(slices.Clone(fileChanges), extra...)
+		spellTargetsAsManifests(checked, parsed.Repositories)
+		docs = append(slices.Clone(docs), others.FileDocs...)
+	}
+	if err := fileset.ConflictError(checked, describeFileSet(docs)); err != nil {
 		return nil, err
 	}
 
@@ -415,11 +426,11 @@ func spellTargetsAsManifests(changes []fileset.Change, repos []*manifest.Reposit
 	}
 }
 
-// describeFileSet returns a function that names a FileSet of parsed by its
-// Identity and the manifest document it was parsed from.
-func describeFileSet(parsed *manifest.ParseResult) func(*manifest.FileSet) string {
+// describeFileSet returns a function that names a FileSet by its Identity
+// and the document of docs it was parsed from.
+func describeFileSet(docs []*manifest.FileDocument) func(*manifest.FileSet) string {
 	return func(fs *manifest.FileSet) string {
-		for _, doc := range parsed.FileDocs {
+		for _, doc := range docs {
 			if doc.Resource == fs {
 				return fmt.Sprintf("%q (%s, document %d)", fs.Identity(), tildePath(doc.SourcePath), doc.DocIndex+1)
 			}

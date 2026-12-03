@@ -174,3 +174,34 @@ func authoritativeScopes(changes []Change) []scope {
 	}
 	return out
 }
+
+// DesiredChanges returns, for each repository of fs that targets selects,
+// a no-op change per file with the content fs writes, rendered without
+// reading GitHub. It lets ConflictError compare FileSets that are not
+// planned (with --changed-since, those whose manifests did not change) with
+// those that are; the changes are for that comparison only.
+func DesiredChanges(fs *manifest.FileSet, selects func(target string) bool) ([]Change, error) {
+	var out []Change
+	for _, repo := range fs.Spec.Repositories {
+		target := fs.RepoFullName(repo.Name)
+		if !selects(target) {
+			continue
+		}
+		files, err := fs.FilesFor(repo)
+		if err != nil {
+			return nil, err
+		}
+		for _, f := range files {
+			f, err := renderFile(f, target)
+			if err != nil {
+				return nil, err
+			}
+			c := Change{FileSet: fs, FileSetID: fs.Identity(), Target: target, Path: f.Path, Type: ChangeNoOp, Desired: f.Content, Mode: fileMode(f.Executable)}
+			if f.Reconcile == manifest.ReconcileCreateOnly {
+				c.createOnly, c.createOnlyContent = true, f.Content
+			}
+			out = append(out, c)
+		}
+	}
+	return out, nil
+}
