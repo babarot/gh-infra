@@ -139,7 +139,7 @@ func conflict(a, b claim, describe func(*manifest.FileSet) string, path string) 
 // that they are kept where the message is cut (a spinner row, a markdown
 // comment).
 func deleteConflict(deleter, writer, path string) error {
-	return fmt.Errorf("a FileSet deletes %s that another writes: deleted by %s (reconcile: authoritative), written by %s; %s", path, deleter, writer, conflictHint)
+	return fmt.Errorf("a FileSet with reconcile: authoritative deletes %s that another writes: deleted by %s, written by %s; %s", path, deleter, writer, conflictHint)
 }
 
 // scope is a directory that a FileSet holds with reconcile: authoritative

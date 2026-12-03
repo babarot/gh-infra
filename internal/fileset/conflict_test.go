@@ -42,7 +42,7 @@ func TestConflicts(t *testing.T) {
 		{"same FileSet twice", []Change{write(a, ChangeCreate, "x"), write(a, ChangeCreate, "y")}, nil},
 		{"other repository", []Change{write(a, ChangeCreate, "x"), {FileSet: b, Target: "o/s", Path: "f", Type: ChangeCreate, Desired: "y"}}, nil},
 		{"delete against a write", []Change{write(a, ChangeNoOp, "x"), {FileSet: b, Target: "o/r", Path: "f", Type: ChangeDelete}},
-			[]string{"a FileSet deletes f that another writes: deleted by o/b (reconcile: authoritative), written by o/a"}},
+			[]string{"a FileSet with reconcile: authoritative deletes f that another writes: deleted by o/b, written by o/a"}},
 		{"both delete", []Change{{FileSet: a, Target: "o/r", Path: "f", Type: ChangeDelete}, {FileSet: b, Target: "o/r", Path: "f", Type: ChangeDelete}}, nil},
 		{"different executable", []Change{
 			{FileSet: a, Target: "o/r", Path: "f", Type: ChangeNoOp, Desired: "x", Mode: ModeFile},
@@ -131,7 +131,7 @@ func TestConflicts_AuthoritativeDirectory(t *testing.T) {
 			if (err != nil) != tt.wantErr {
 				t.Fatalf("err = %v, want error %v", err, tt.wantErr)
 			}
-			if err != nil && !strings.Contains(err.Error(), "a FileSet deletes "+tt.change.Path+" that another writes: deleted by o/owner (reconcile: authoritative), written by o/other") {
+			if err != nil && !strings.Contains(err.Error(), "a FileSet with reconcile: authoritative deletes "+tt.change.Path+" that another writes: deleted by o/owner, written by o/other") {
 				t.Errorf("err = %q", err)
 			}
 		})
