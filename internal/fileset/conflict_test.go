@@ -1,6 +1,8 @@
 package fileset
 
 import (
+	"errors"
+	"fmt"
 	"strings"
 	"testing"
 
@@ -8,7 +10,20 @@ import (
 	"github.com/babarot/gh-infra/internal/manifest"
 )
 
-func TestConflictError(t *testing.T) {
+// allConflicts joins the conflicts of every repository, or returns nil.
+func allConflicts(changes []Change, describe func(*manifest.FileSet) string) error {
+	var errs []error
+	for target, err := range Conflicts(changes, describe) {
+		if target != "o/r" {
+			errs = append(errs, fmt.Errorf("unexpected target %s: %w", target, err))
+			continue
+		}
+		errs = append(errs, err)
+	}
+	return errors.Join(errs...)
+}
+
+func TestConflicts(t *testing.T) {
 	a := &manifest.FileSet{Metadata: manifest.FileSetMetadata{Owner: "o", Name: "a"}}
 	b := &manifest.FileSet{Metadata: manifest.FileSetMetadata{Owner: "o", Name: "b"}}
 	c := &manifest.FileSet{Metadata: manifest.FileSetMetadata{Owner: "o", Name: "c"}}
@@ -22,17 +37,17 @@ func TestConflictError(t *testing.T) {
 		want    []string // substrings of the error; none for no error
 	}{
 		{"different content", []Change{write(a, ChangeNoOp, "x"), write(b, ChangeUpdate, "y")},
-			[]string{"FileSets o/a and o/b write different content to f in o/r", "overrides"}},
+			[]string{"two FileSets write different content to f: o/a and o/b", "overrides"}},
 		{"same content", []Change{write(a, ChangeCreate, "x\n"), write(b, ChangeCreate, "x")}, nil},
 		{"same FileSet twice", []Change{write(a, ChangeCreate, "x"), write(a, ChangeCreate, "y")}, nil},
 		{"other repository", []Change{write(a, ChangeCreate, "x"), {FileSet: b, Target: "o/s", Path: "f", Type: ChangeCreate, Desired: "y"}}, nil},
 		{"delete against a write", []Change{write(a, ChangeNoOp, "x"), {FileSet: b, Target: "o/r", Path: "f", Type: ChangeDelete}},
-			[]string{"FileSet o/b deletes f in o/r, which FileSet o/a writes"}},
+			[]string{"a FileSet deletes f that another writes: deleted by o/b (reconcile: authoritative), written by o/a"}},
 		{"both delete", []Change{{FileSet: a, Target: "o/r", Path: "f", Type: ChangeDelete}, {FileSet: b, Target: "o/r", Path: "f", Type: ChangeDelete}}, nil},
 		{"different executable", []Change{
 			{FileSet: a, Target: "o/r", Path: "f", Type: ChangeNoOp, Desired: "x", Mode: ModeFile},
 			{FileSet: b, Target: "o/r", Path: "f", Type: ChangeUpdate, Desired: "x", Mode: ModeExecutable},
-		}, []string{"FileSets o/a and o/b set a different executable on f in o/r"}},
+		}, []string{"two FileSets set a different executable on f: o/a and o/b"}},
 		{"executable left unset", []Change{
 			{FileSet: a, Target: "o/r", Path: "f", Type: ChangeNoOp, Desired: "x"},
 			{FileSet: b, Target: "o/r", Path: "f", Type: ChangeUpdate, Desired: "x", Mode: ModeExecutable},
@@ -55,12 +70,12 @@ func TestConflictError(t *testing.T) {
 			{FileSet: a, Target: "o/r", Path: "f", Type: ChangeNoOp, Desired: "x"},
 			{FileSet: b, Target: "o/r", Path: "f", Type: ChangeNoOp, Desired: "x", Mode: ModeFile},
 			{FileSet: c, Target: "o/r", Path: "f", Type: ChangeUpdate, Desired: "x", Mode: ModeExecutable},
-		}, []string{"FileSets o/b and o/c set a different executable"}},
+		}, []string{"two FileSets set a different executable on f: o/b and o/c"}},
 		{"reported once per file", []Change{write(a, ChangeCreate, "x"), write(b, ChangeCreate, "y"), write(c, ChangeCreate, "z")},
-			[]string{"o/a and o/b"}},
+			[]string{": o/a and o/b;"}},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
-			err := ConflictError(tt.changes, describe)
+			err := allConflicts(tt.changes, describe)
 			if len(tt.want) == 0 {
 				if err != nil {
 					t.Fatalf("err = %v, want nil", err)
@@ -85,7 +100,7 @@ func TestConflictError(t *testing.T) {
 // A FileSet deletes the files in its authoritative directory that it does
 // not write, so another FileSet writing one there conflicts with it even
 // before the file exists.
-func TestConflictError_AuthoritativeDirectory(t *testing.T) {
+func TestConflicts_AuthoritativeDirectory(t *testing.T) {
 	owner := &manifest.FileSet{
 		Metadata: manifest.FileSetMetadata{Owner: "o", Name: "owner"},
 		Spec: manifest.FileSetSpec{
@@ -112,11 +127,11 @@ func TestConflictError_AuthoritativeDirectory(t *testing.T) {
 		{"another repository", Change{FileSet: other, Target: "o/s", Path: "policy/b", Type: ChangeCreate, Desired: "b"}, false},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
-			err := ConflictError([]Change{ownerA, tt.change}, describe)
+			err := allConflicts([]Change{ownerA, tt.change}, describe)
 			if (err != nil) != tt.wantErr {
 				t.Fatalf("err = %v, want error %v", err, tt.wantErr)
 			}
-			if err != nil && !strings.Contains(err.Error(), "FileSet o/owner deletes "+tt.change.Path+" in o/r, which FileSet o/other writes") {
+			if err != nil && !strings.Contains(err.Error(), "a FileSet deletes "+tt.change.Path+" that another writes: deleted by o/owner (reconcile: authoritative), written by o/other") {
 				t.Errorf("err = %q", err)
 			}
 		})

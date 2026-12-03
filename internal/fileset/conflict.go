@@ -35,15 +35,15 @@ func claimOf(c Change) claim {
 // trimContent drops trailing newlines, which plan does not compare.
 func trimContent(s string) string { return strings.TrimRight(s, "\n") }
 
-// ConflictError returns an error naming each file that two FileSets leave
-// different in one repository: different content, a different executable,
-// or one FileSet deleting, under reconcile: authoritative, a file that
-// another writes. Applied in manifest order, the later FileSet overwrites
-// the earlier, so the next plan shows the earlier one's change again and
-// the file never settles. The same content written twice is left alone.
-// Targets must already be spelled one way per repository (see infra).
-// describe names a FileSet.
-func ConflictError(changes []Change, describe func(*manifest.FileSet) string) error {
+// Conflicts returns, by target repository, an error naming each file that
+// two FileSets leave different there: different content, a different
+// executable, or one FileSet deleting, under reconcile: authoritative, a
+// file that another writes. Applied in manifest order, the later FileSet
+// overwrites the earlier, so the next plan shows the earlier one's change
+// again and the file never settles. The same content written twice is left
+// alone. Targets must already be spelled one way per repository (see
+// infra). describe names a FileSet.
+func Conflicts(changes []Change, describe func(*manifest.FileSet) string) map[string]error {
 	type key struct{ target, path string }
 	claims := make(map[key][]claim)
 	var order []key
@@ -55,11 +55,11 @@ func ConflictError(changes []Change, describe func(*manifest.FileSet) string) er
 		claims[k] = append(claims[k], claimOf(c))
 	}
 
-	var errs []error
+	errs := make(map[string][]error)
 	reported := make(map[key]bool)
 	for _, k := range order {
-		if err := conflictAmong(claims[k], describe, k.path, k.target); err != nil {
-			errs = append(errs, err)
+		if err := conflictAmong(claims[k], describe, k.path); err != nil {
+			errs[k.target] = append(errs[k.target], err)
 			reported[k] = true
 		}
 	}
@@ -83,23 +83,30 @@ func ConflictError(changes []Change, describe func(*manifest.FileSet) string) er
 				}
 			}
 			if !owned && writer != nil {
-				errs = append(errs, deleteConflict(describe(scope.fileSet), describe(writer), k.path, k.target))
+				errs[k.target] = append(errs[k.target], deleteConflict(describe(scope.fileSet), describe(writer), k.path))
 				reported[k] = true
 			}
 		}
 	}
-	return errors.Join(errs...)
+	if len(errs) == 0 {
+		return nil
+	}
+	out := make(map[string]error, len(errs))
+	for target, es := range errs {
+		out[target] = errors.Join(es...)
+	}
+	return out
 }
 
 // conflictAmong returns how the first two of claims, from different
-// FileSets, disagree on path in repo, or nil when they all agree.
-func conflictAmong(claims []claim, describe func(*manifest.FileSet) string, path, repo string) error {
+// FileSets, disagree on path, or nil when they all agree.
+func conflictAmong(claims []claim, describe func(*manifest.FileSet) string, path string) error {
 	for i, a := range claims {
 		for _, b := range claims[i+1:] {
 			if a.fileSet == b.fileSet {
 				continue
 			}
-			if err := conflict(a, b, describe, path, repo); err != nil {
+			if err := conflict(a, b, describe, path); err != nil {
 				return err
 			}
 		}
@@ -109,26 +116,30 @@ func conflictAmong(claims []claim, describe func(*manifest.FileSet) string, path
 
 const conflictHint = "give the repository its own content with overrides in one FileSet, or remove the file from the other"
 
-// conflict describes how a and b disagree on path in repo, or returns nil
-// when they agree.
-func conflict(a, b claim, describe func(*manifest.FileSet) string, path, repo string) error {
+// conflict describes how a and b disagree on path, or returns nil when they
+// agree.
+func conflict(a, b claim, describe func(*manifest.FileSet) string, path string) error {
 	switch {
 	case a.removed && b.removed:
 		return nil
 	case a.removed:
-		return deleteConflict(describe(a.fileSet), describe(b.fileSet), path, repo)
+		return deleteConflict(describe(a.fileSet), describe(b.fileSet), path)
 	case b.removed:
-		return deleteConflict(describe(b.fileSet), describe(a.fileSet), path, repo)
+		return deleteConflict(describe(b.fileSet), describe(a.fileSet), path)
 	case a.content != b.content:
-		return fmt.Errorf("FileSets %s and %s write different content to %s in %s; %s", describe(a.fileSet), describe(b.fileSet), path, repo, conflictHint)
+		return fmt.Errorf("two FileSets write different content to %s: %s and %s; %s", path, describe(a.fileSet), describe(b.fileSet), conflictHint)
 	case a.mode != "" && b.mode != "" && a.mode != b.mode:
-		return fmt.Errorf("FileSets %s and %s set a different executable on %s in %s; %s", describe(a.fileSet), describe(b.fileSet), path, repo, conflictHint)
+		return fmt.Errorf("two FileSets set a different executable on %s: %s and %s; %s", path, describe(a.fileSet), describe(b.fileSet), conflictHint)
 	}
 	return nil
 }
 
-func deleteConflict(deleter, writer, path, repo string) error {
-	return fmt.Errorf("FileSet %s deletes %s in %s, which FileSet %s writes; %s", deleter, path, repo, writer, conflictHint)
+// deleteConflict says that path, which writer writes, is deleted by deleter
+// under reconcile: authoritative. The path and what is wrong come first, so
+// that they are kept where the message is cut (a spinner row, a markdown
+// comment).
+func deleteConflict(deleter, writer, path string) error {
+	return fmt.Errorf("a FileSet deletes %s that another writes: deleted by %s (reconcile: authoritative), written by %s; %s", path, deleter, writer, conflictHint)
 }
 
 // scope is a directory that a FileSet holds with reconcile: authoritative
@@ -177,7 +188,7 @@ func authoritativeScopes(changes []Change) []scope {
 
 // DesiredChanges returns, for each repository of fs that targets selects,
 // a no-op change per file with the content fs writes, rendered without
-// reading GitHub. It lets ConflictError compare FileSets that are not
+// reading GitHub. It lets Conflicts compare FileSets that are not
 // planned (with --changed-since, those whose manifests did not change) with
 // those that are; the changes are for that comparison only.
 func DesiredChanges(fs *manifest.FileSet, selects func(target string) bool) ([]Change, error) {

@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"maps"
+	"slices"
 	"testing"
 
 	"github.com/babarot/gh-infra/internal/fileset"
@@ -43,7 +44,7 @@ func TestPlanRowResult(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			rows := newPlanRows(nil) // a nil tracker shows nothing
+			rows := newPlanRows(nil, nil) // a nil tracker shows nothing
 			repoPlanRows{rows}.Done("o/a", tt.repo)
 			for _, f := range tt.files {
 				filePlanRows{rows}.Done("o/a", f)
@@ -168,5 +169,29 @@ func TestPrintApplyFollowUps(t *testing.T) {
 	printApplyFollowUps(p, []repository.ApplyResult{{Change: repository.Change{Name: "o/a", Field: "description"}}}, nil)
 	if buf.Len() != 0 {
 		t.Errorf("all applied, no pull request: want nothing, got\n%s", buf.String())
+	}
+}
+
+// A repository spelled two ways gets one row, spelled as it first appears,
+// and the conflict check is one more report on the rows FileSets write to.
+func TestRowNames_OneRowPerRepository(t *testing.T) {
+	names, spelling := rowNames([]string{"o/my-repo", "o/other", "o/My-Repo", "O/OTHER"})
+	if want := []string{"o/my-repo", "o/other", "o/my-repo", "o/other"}; !slices.Equal(names, want) {
+		t.Errorf("names = %v, want %v", names, want)
+	}
+	rows := newPlanRows(nil, spelling)
+	if got := rows.row("O/My-Repo"); got != "o/my-repo" {
+		t.Errorf("row = %q, want o/my-repo", got)
+	}
+	repoNames, fileNames := names[:1], names[1:]
+	tasks := planTasks(slices.Concat(repoNames, fileNames, uniqueStrings(fileNames)))
+	pending := make(map[string]int)
+	for _, task := range tasks {
+		pending[task.Name] = task.Pending
+	}
+	// o/my-repo: its repository plan, one FileSet, the check; o/other: two
+	// FileSets, the check.
+	if pending["o/my-repo"] != 3 || pending["o/other"] != 3 || len(tasks) != 2 {
+		t.Errorf("tasks = %+v", tasks)
 	}
 }
