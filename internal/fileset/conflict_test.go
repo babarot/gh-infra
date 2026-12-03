@@ -37,14 +37,25 @@ func TestConflictError(t *testing.T) {
 			{FileSet: a, Target: "o/r", Path: "f", Type: ChangeNoOp, Desired: "x"},
 			{FileSet: b, Target: "o/r", Path: "f", Type: ChangeUpdate, Desired: "x", Mode: ModeExecutable},
 		}, nil},
+		// Whether the file exists or not: which content is left depends on
+		// the order of apply, and the create_only content does not last.
 		{"create_only on a file that exists", []Change{
-			{FileSet: a, Target: "o/r", Path: "f", Type: ChangeNoOp, createOnly: true},
+			{FileSet: a, Target: "o/r", Path: "f", Type: ChangeNoOp, createOnly: true, createOnlyContent: "x"},
 			write(b, ChangeNoOp, "y"),
-		}, nil},
+		}, []string{"write different content"}},
 		{"create_only on a missing file", []Change{
-			{FileSet: a, Target: "o/r", Path: "f", Type: ChangeCreate, Desired: "x", createOnly: true},
+			{FileSet: a, Target: "o/r", Path: "f", Type: ChangeCreate, Desired: "x", createOnly: true, createOnlyContent: "x"},
 			write(b, ChangeCreate, "y"),
 		}, []string{"write different content"}},
+		{"create_only with the same content", []Change{
+			{FileSet: a, Target: "o/r", Path: "f", Type: ChangeNoOp, createOnly: true, createOnlyContent: "y"},
+			{FileSet: b, Target: "o/r", Path: "f", Type: ChangeUpdate, Desired: "y", Mode: ModeExecutable},
+		}, nil},
+		{"executable among three FileSets", []Change{
+			{FileSet: a, Target: "o/r", Path: "f", Type: ChangeNoOp, Desired: "x"},
+			{FileSet: b, Target: "o/r", Path: "f", Type: ChangeNoOp, Desired: "x", Mode: ModeFile},
+			{FileSet: c, Target: "o/r", Path: "f", Type: ChangeUpdate, Desired: "x", Mode: ModeExecutable},
+		}, []string{"FileSets o/b and o/c set a different executable"}},
 		{"reported once per file", []Change{write(a, ChangeCreate, "x"), write(b, ChangeCreate, "y"), write(c, ChangeCreate, "z")},
 			[]string{"o/a and o/b"}},
 	} {
@@ -71,6 +82,47 @@ func TestConflictError(t *testing.T) {
 	}
 }
 
+// A FileSet deletes the files in its authoritative directory that it does
+// not write, so another FileSet writing one there conflicts with it even
+// before the file exists.
+func TestConflictError_AuthoritativeDirectory(t *testing.T) {
+	owner := &manifest.FileSet{
+		Metadata: manifest.FileSetMetadata{Owner: "o", Name: "owner"},
+		Spec: manifest.FileSetSpec{
+			Repositories: []manifest.FileSetRepository{{Name: "R"}},
+			Files: []manifest.FileEntry{
+				{Path: "policy/a", DirScope: "policy", Reconcile: manifest.ReconcileAuthoritative},
+				{Path: "other/x", DirScope: "other"},
+			},
+		},
+	}
+	other := &manifest.FileSet{Metadata: manifest.FileSetMetadata{Owner: "o", Name: "other"}}
+	describe := func(fs *manifest.FileSet) string { return fs.Identity() }
+	ownerA := Change{FileSet: owner, Target: "o/r", Path: "policy/a", Type: ChangeNoOp, Desired: "a"}
+	for _, tt := range []struct {
+		name    string
+		change  Change
+		wantErr bool
+	}{
+		{"a missing file in the directory", Change{FileSet: other, Target: "o/r", Path: "policy/b", Type: ChangeCreate, Desired: "b"}, true},
+		{"create_only in the directory", Change{FileSet: other, Target: "o/r", Path: "policy/sub/b", Type: ChangeCreate, Desired: "b", createOnly: true, createOnlyContent: "b"}, true},
+		{"the owner's file with the same content", Change{FileSet: other, Target: "o/r", Path: "policy/a", Type: ChangeNoOp, Desired: "a"}, false},
+		{"a directory of the same prefix", Change{FileSet: other, Target: "o/r", Path: "policy2/b", Type: ChangeCreate, Desired: "b"}, false},
+		{"a directory that is not authoritative", Change{FileSet: other, Target: "o/r", Path: "other/y", Type: ChangeCreate, Desired: "y"}, false},
+		{"another repository", Change{FileSet: other, Target: "o/s", Path: "policy/b", Type: ChangeCreate, Desired: "b"}, false},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			err := ConflictError([]Change{ownerA, tt.change}, describe)
+			if (err != nil) != tt.wantErr {
+				t.Fatalf("err = %v, want error %v", err, tt.wantErr)
+			}
+			if err != nil && !strings.Contains(err.Error(), "FileSet o/owner deletes "+tt.change.Path+" in o/r, which FileSet o/other writes") {
+				t.Errorf("err = %q", err)
+			}
+		})
+	}
+}
+
 // planCreateOnly marks both of its changes, so a file it leaves alone is not
 // compared.
 func TestPlanCreateOnly_MarksChanges(t *testing.T) {
@@ -84,7 +136,7 @@ func TestPlanCreateOnly_MarksChanges(t *testing.T) {
 		if err != nil {
 			t.Fatalf("exists=%v: %v", exists, err)
 		}
-		if !c.createOnly {
+		if !c.createOnly || c.createOnlyContent != "x" {
 			t.Errorf("exists=%v: createOnly not set on %+v", exists, c)
 		}
 	}

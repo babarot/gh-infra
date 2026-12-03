@@ -8,82 +8,169 @@ import (
 	"github.com/babarot/gh-infra/internal/manifest"
 )
 
-// writtenState is what a change leaves a file as once applied: removed, or
-// with content and, when set, a mode.
-type writtenState struct {
+// claim is what one FileSet asks of a file: that it is removed, or that it
+// has content and, when set, a mode.
+type claim struct {
+	fileSet *manifest.FileSet
 	removed bool
 	content string
 	mode    string
 }
 
-// stateAfter returns what c leaves its file as, and false for a change that
-// writes nothing: a create_only file that already exists.
-func stateAfter(c Change) (writtenState, bool) {
+// claimOf returns what c asks of its file. A create_only file asks for its
+// content whether or not it exists: when another FileSet writes other
+// content, which one is left depends on the order they are applied in, and
+// the create_only content does not last. It asks for no mode, since it
+// sets one only when it creates the file.
+func claimOf(c Change) claim {
 	switch {
 	case c.Type == ChangeDelete:
-		return writtenState{removed: true}, true
-	case c.createOnly && c.Type == ChangeNoOp:
-		return writtenState{}, false
+		return claim{fileSet: c.FileSet, removed: true}
+	case c.createOnly:
+		return claim{fileSet: c.FileSet, content: trimContent(c.createOnlyContent)}
 	}
-	// plan compares content without trailing newlines, and so does this.
-	return writtenState{content: strings.TrimRight(c.Desired, "\n"), mode: c.Mode}, true
+	return claim{fileSet: c.FileSet, content: trimContent(c.Desired), mode: c.Mode}
 }
 
+// trimContent drops trailing newlines, which plan does not compare.
+func trimContent(s string) string { return strings.TrimRight(s, "\n") }
+
 // ConflictError returns an error naming each file that two FileSets leave
-// different in one repository: different content, one removing what the
-// other writes, or a different executable. Applied in manifest order, the
-// later FileSet overwrites the earlier, so the next plan shows the earlier
-// one's change again and the file never settles. The same content written
-// twice is left alone. Targets must already be spelled one way per
-// repository (see infra). describe names a FileSet.
+// different in one repository: different content, a different executable,
+// or one FileSet deleting, under reconcile: authoritative, a file that
+// another writes. Applied in manifest order, the later FileSet overwrites
+// the earlier, so the next plan shows the earlier one's change again and
+// the file never settles. The same content written twice is left alone.
+// Targets must already be spelled one way per repository (see infra).
+// describe names a FileSet.
 func ConflictError(changes []Change, describe func(*manifest.FileSet) string) error {
 	type key struct{ target, path string }
-	type claim struct {
-		fileSet *manifest.FileSet
-		state   writtenState
-	}
-	first := make(map[key]claim)
-	reported := make(map[key]bool)
-	var errs []error
+	claims := make(map[key][]claim)
+	var order []key
 	for _, c := range changes {
-		state, ok := stateAfter(c)
-		if !ok {
-			continue
-		}
 		k := key{c.Target, c.Path}
-		prev, seen := first[k]
-		if !seen {
-			first[k] = claim{c.FileSet, state}
-			continue
+		if _, ok := claims[k]; !ok {
+			order = append(order, k)
 		}
-		if prev.fileSet == c.FileSet || reported[k] {
-			continue
-		}
-		if err := conflict(prev.state, state, describe(prev.fileSet), describe(c.FileSet), c.Path, c.Target); err != nil {
+		claims[k] = append(claims[k], claimOf(c))
+	}
+
+	var errs []error
+	reported := make(map[key]bool)
+	for _, k := range order {
+		if err := conflictAmong(claims[k], describe, k.path, k.target); err != nil {
 			errs = append(errs, err)
 			reported[k] = true
+		}
+	}
+
+	// A FileSet deletes every file in its authoritative directories that
+	// it does not write, including one that another FileSet writes but
+	// that does not exist yet, which the changes above do not show.
+	for _, scope := range authoritativeScopes(changes) {
+		for _, k := range order {
+			if k.target != scope.target || reported[k] || !strings.HasPrefix(k.path, scope.dir+"/") {
+				continue
+			}
+			var writer *manifest.FileSet
+			owned := false
+			for _, c := range claims[k] {
+				switch {
+				case c.fileSet == scope.fileSet:
+					owned = true
+				case !c.removed && writer == nil:
+					writer = c.fileSet
+				}
+			}
+			if !owned && writer != nil {
+				errs = append(errs, deleteConflict(describe(scope.fileSet), describe(writer), k.path, k.target))
+				reported[k] = true
+			}
 		}
 	}
 	return errors.Join(errs...)
 }
 
-// conflict describes how a and b, written by FileSets named first and
-// second, disagree on path in repo, or returns nil when they agree.
-func conflict(a, b writtenState, first, second, path, repo string) error {
-	const hint = "give the repository its own content with overrides in one FileSet, or remove the file from the other"
+// conflictAmong returns how the first two of claims, from different
+// FileSets, disagree on path in repo, or nil when they all agree.
+func conflictAmong(claims []claim, describe func(*manifest.FileSet) string, path, repo string) error {
+	for i, a := range claims {
+		for _, b := range claims[i+1:] {
+			if a.fileSet == b.fileSet {
+				continue
+			}
+			if err := conflict(a, b, describe, path, repo); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
+const conflictHint = "give the repository its own content with overrides in one FileSet, or remove the file from the other"
+
+// conflict describes how a and b disagree on path in repo, or returns nil
+// when they agree.
+func conflict(a, b claim, describe func(*manifest.FileSet) string, path, repo string) error {
 	switch {
 	case a.removed && b.removed:
 		return nil
-	case a.removed || b.removed:
-		deleter, writer := first, second
-		if b.removed {
-			deleter, writer = second, first
-		}
-		return fmt.Errorf("FileSet %s deletes %s in %s, which FileSet %s writes; %s", deleter, path, repo, writer, hint)
+	case a.removed:
+		return deleteConflict(describe(a.fileSet), describe(b.fileSet), path, repo)
+	case b.removed:
+		return deleteConflict(describe(b.fileSet), describe(a.fileSet), path, repo)
 	case a.content != b.content:
-		return fmt.Errorf("FileSets %s and %s write different content to %s in %s; %s", first, second, path, repo, hint)
+		return fmt.Errorf("FileSets %s and %s write different content to %s in %s; %s", describe(a.fileSet), describe(b.fileSet), path, repo, conflictHint)
 	case a.mode != "" && b.mode != "" && a.mode != b.mode:
-		return fmt.Errorf("FileSets %s and %s set a different executable on %s in %s; %s", first, second, path, repo, hint)
+		return fmt.Errorf("FileSets %s and %s set a different executable on %s in %s; %s", describe(a.fileSet), describe(b.fileSet), path, repo, conflictHint)
 	}
 	return nil
+}
+
+func deleteConflict(deleter, writer, path, repo string) error {
+	return fmt.Errorf("FileSet %s deletes %s in %s, which FileSet %s writes; %s", deleter, path, repo, writer, conflictHint)
+}
+
+// scope is a directory that a FileSet holds with reconcile: authoritative
+// in one repository.
+type scope struct {
+	fileSet *manifest.FileSet
+	target  string
+	dir     string
+}
+
+// authoritativeScopes returns the authoritative directories of each FileSet
+// in each repository it has changes for. A repository whose plan failed has
+// no changes and is left out.
+func authoritativeScopes(changes []Change) []scope {
+	type unit struct {
+		fileSet *manifest.FileSet
+		target  string
+	}
+	seen := make(map[unit]bool)
+	var out []scope
+	for _, c := range changes {
+		u := unit{c.FileSet, c.Target}
+		if c.FileSet == nil || seen[u] {
+			continue
+		}
+		seen[u] = true
+		for _, repo := range c.FileSet.Spec.Repositories {
+			if !strings.EqualFold(c.FileSet.RepoFullName(repo.Name), c.Target) {
+				continue
+			}
+			files, err := c.FileSet.FilesFor(repo)
+			if err != nil {
+				continue // planning the FileSet has failed on it already
+			}
+			dirs := make(map[string]bool)
+			for _, f := range files {
+				if f.Reconcile == manifest.ReconcileAuthoritative && f.DirScope != "" && !dirs[f.DirScope] {
+					dirs[f.DirScope] = true
+					out = append(out, scope{c.FileSet, c.Target, f.DirScope})
+				}
+			}
+		}
+	}
+	return out
 }

@@ -296,21 +296,23 @@ func (p *Processor) planCreateOnly(ctx context.Context, fileSetName, repo string
 	}
 	if !current.Exists {
 		return Change{
-			FileSetID:  fileSetName,
-			Target:     repo,
-			Path:       file.Path,
-			Type:       ChangeCreate,
-			Desired:    file.Content,
-			Mode:       fileMode(file.Executable),
-			createOnly: true,
+			FileSetID:         fileSetName,
+			Target:            repo,
+			Path:              file.Path,
+			Type:              ChangeCreate,
+			Desired:           file.Content,
+			Mode:              fileMode(file.Executable),
+			createOnly:        true,
+			createOnlyContent: file.Content,
 		}, nil
 	}
 	return Change{
-		FileSetID:  fileSetName,
-		Target:     repo,
-		Path:       file.Path,
-		Type:       ChangeNoOp,
-		createOnly: true,
+		FileSetID:         fileSetName,
+		Target:            repo,
+		Path:              file.Path,
+		Type:              ChangeNoOp,
+		createOnly:        true,
+		createOnlyContent: file.Content,
 	}, nil
 }
 

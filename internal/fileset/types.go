@@ -41,8 +41,10 @@ type Change struct {
 	Description string
 
 	// createOnly is set for a file with reconcile: create_only, which
-	// writes nothing to a file that exists.
-	createOnly bool
+	// writes nothing to a file that exists, and createOnlyContent is the
+	// content it creates a missing file with.
+	createOnly        bool
+	createOnlyContent string
 }
 
 // NoCommitsNote explains why a pull_request FileSet is pushed to a repository.
