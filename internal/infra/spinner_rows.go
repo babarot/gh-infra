@@ -29,9 +29,10 @@ func fetchHeading(failed string) ui.RefreshHeading {
 // repository; its result adds up what they found, and the spinner shows the
 // result sent with the last report.
 type planRows struct {
-	tracker *ui.RefreshTracker
-	mu      sync.Mutex // also keeps each row's reports in order
-	rows    map[string]*planRow
+	tracker  *ui.RefreshTracker
+	mu       sync.Mutex // also keeps each row's reports in order
+	rows     map[string]*planRow
+	spelling map[string]string // row name by lowercase repository name
 }
 
 type planRow struct {
@@ -40,12 +41,39 @@ type planRow struct {
 	viaPR bool
 }
 
-func newPlanRows(tracker *ui.RefreshTracker) *planRows {
-	return &planRows{tracker: tracker, rows: make(map[string]*planRow)}
+// newPlanRows returns the rows of tracker, named by rowNames.
+func newPlanRows(tracker *ui.RefreshTracker, spelling map[string]string) *planRows {
+	return &planRows{tracker: tracker, rows: make(map[string]*planRow), spelling: spelling}
+}
+
+// rowNames spells each name as the first of names that is the same
+// repository: GitHub compares repository names without case, so My-Repo and
+// my-repo are one repository and get one row. It returns the names spelled
+// so, and the spelling by lowercase name.
+func rowNames(names []string) ([]string, map[string]string) {
+	spelling := make(map[string]string)
+	out := make([]string, len(names))
+	for i, n := range names {
+		key := strings.ToLower(n)
+		if _, ok := spelling[key]; !ok {
+			spelling[key] = n
+		}
+		out[i] = spelling[key]
+	}
+	return out, spelling
+}
+
+// row returns the row name of the repository name.
+func (r *planRows) row(name string) string {
+	if n, ok := r.spelling[strings.ToLower(name)]; ok {
+		return n
+	}
+	return name
 }
 
 // done adds one report to the row of name and sends the row's result so far.
 func (r *planRows) done(name string, add func(*planRow)) {
+	name = r.row(name)
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	row := r.rows[name]
@@ -84,12 +112,25 @@ func (row *planRow) result() (ui.Mark, string) {
 	return ui.MarkChange, strings.Join(parts, " · ")
 }
 
+// checked sends the report each row of names waits for once FileSets have
+// been compared: the error of a repository in conflicts (by lowercase
+// name), which leaves it out of the plan, or the row's result so far.
+func (r *planRows) checked(names []string, conflicts map[string]error) {
+	for _, name := range names {
+		if err := conflicts[strings.ToLower(name)]; err != nil {
+			r.tracker.Error(r.row(name), err)
+			continue
+		}
+		r.done(name, func(*planRow) {})
+	}
+}
+
 // repoPlanRows is planRows as the repository plan reports to it.
 type repoPlanRows struct{ *planRows }
 
-func (r repoPlanRows) UpdateStatus(name, status string) { r.tracker.UpdateStatus(name, status) }
-func (r repoPlanRows) Checkpoint(name, status string)   { r.tracker.Checkpoint(name, status) }
-func (r repoPlanRows) Error(name string, err error)     { r.tracker.Error(name, err) }
+func (r repoPlanRows) UpdateStatus(name, status string) { r.tracker.UpdateStatus(r.row(name), status) }
+func (r repoPlanRows) Checkpoint(name, status string)   { r.tracker.Checkpoint(r.row(name), status) }
+func (r repoPlanRows) Error(name string, err error)     { r.tracker.Error(r.row(name), err) }
 func (r repoPlanRows) Done(name string, s repository.PlanSummary) {
 	r.done(name, func(row *planRow) { row.repo = s })
 }
@@ -97,8 +138,8 @@ func (r repoPlanRows) Done(name string, s repository.PlanSummary) {
 // filePlanRows is planRows as a FileSet plan reports to it.
 type filePlanRows struct{ *planRows }
 
-func (r filePlanRows) UpdateStatus(name, status string) { r.tracker.UpdateStatus(name, status) }
-func (r filePlanRows) Error(name string, err error)     { r.tracker.Error(name, err) }
+func (r filePlanRows) UpdateStatus(name, status string) { r.tracker.UpdateStatus(r.row(name), status) }
+func (r filePlanRows) Error(name string, err error)     { r.tracker.Error(r.row(name), err) }
 func (r filePlanRows) Done(name string, s fileset.PlanSummary) {
 	r.done(name, func(row *planRow) {
 		row.files += s.Files

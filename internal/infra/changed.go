@@ -4,11 +4,13 @@ import (
 	"bytes"
 	"context"
 	"fmt"
+	"maps"
 	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
 
+	"github.com/babarot/gh-infra/internal/fileset"
 	"github.com/babarot/gh-infra/internal/manifest"
 )
 
@@ -220,4 +222,71 @@ func parseChanged(ctx context.Context, paths []string, ref string, opt manifest.
 	}
 	kept := sel.keep(reparsed)
 	return kept, total, len(kept.RepositoryDocs) + len(kept.FileDocs), nil
+}
+
+// unplannedFileSetChanges returns what the FileSets left out by
+// --changed-since write to the repositories that planned has changes for,
+// rendered without reading GitHub, and the parse they come from. A FileSet
+// whose manifest did not change can still write the same file as one that
+// did, and the plan has to compare them (see fileset.ConflictError).
+func unplannedFileSetChanges(paths []string, parsed *manifest.ParseResult, planned []fileset.Change, opt manifest.ParseOptions) ([]fileset.Change, *manifest.ParseResult, error) {
+	targets := make(map[string]bool)
+	for _, c := range planned {
+		targets[strings.ToLower(c.Target)] = true
+	}
+	selects := func(target string) bool { return targets[strings.ToLower(target)] }
+	if len(targets) == 0 {
+		return nil, &manifest.ParseResult{}, nil
+	}
+
+	kept := make(map[docKey]bool)
+	for _, d := range parsed.FileDocs {
+		kept[docKey{d.SourcePath, d.DocIndex}] = true
+	}
+	// A parse without github:// sources tells which documents to read in
+	// full, as parseChanged selects.
+	noRemote := opt
+	noRemote.SkipRemoteSources = true
+	files := make(map[string]bool)
+	docs := make(map[docKey]bool)
+	for _, p := range paths {
+		all, err := manifest.ParseAll(p, noRemote)
+		if err != nil {
+			return nil, nil, err
+		}
+		for _, d := range all.FileDocs {
+			k := docKey{d.SourcePath, d.DocIndex}
+			if kept[k] {
+				continue
+			}
+			if slices.ContainsFunc(d.Resource.Spec.Repositories, func(r manifest.FileSetRepository) bool {
+				return selects(d.Resource.RepoFullName(r.Name))
+			}) {
+				files[d.SourcePath] = true
+				docs[k] = true
+			}
+		}
+	}
+
+	others := &manifest.ParseResult{}
+	var changes []fileset.Change
+	for _, f := range slices.Sorted(maps.Keys(files)) {
+		result, err := manifest.ParseAll(f, opt)
+		if err != nil {
+			return nil, nil, err
+		}
+		for _, d := range result.FileDocs {
+			if !docs[docKey{d.SourcePath, d.DocIndex}] {
+				continue
+			}
+			others.FileDocs = append(others.FileDocs, d)
+			others.FileSets = append(others.FileSets, d.Resource)
+			cs, err := fileset.DesiredChanges(d.Resource, selects)
+			if err != nil {
+				return nil, nil, fmt.Errorf("%s: %w", tildePath(d.SourcePath), err)
+			}
+			changes = append(changes, cs...)
+		}
+	}
+	return changes, others, nil
 }

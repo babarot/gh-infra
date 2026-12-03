@@ -119,38 +119,10 @@ func (p *Processor) Plan(ctx context.Context, fileSets []*manifest.FileSet, filt
 		var modes *modeLookup // fetched on first use by a file with `executable` set
 		for i, file := range u.files {
 			updateStatus("fetching file " + file.Path + "...")
-			// Template rendering (deep copy vars to avoid data races)
-			needsTemplate := HasTemplate(file.Content, file.Vars) || HasTemplate(file.Path, nil)
-			if needsTemplate {
-				varsCopy := copyVars(file.Vars)
-				// Render path
-				if HasTemplate(file.Path, nil) {
-					renderedPath, err := RenderTemplate(file.Path, fullName, varsCopy)
-					if err != nil {
-						err = fmt.Errorf("template path %s for %s: %w", file.Path, fullName, err)
-						tracker.Error(fullName, err)
-						return unitResult{err: err}
-					}
-					file.Path = renderedPath
-				}
-				// Render content
-				rendered, err := RenderTemplate(file.Content, fullName, varsCopy)
-				if err != nil {
-					err = fmt.Errorf("template %s for %s: %w", file.Path, fullName, err)
-					tracker.Error(fullName, err)
-					return unitResult{err: err}
-				}
-				file.Content = rendered
-			}
-			// Apply unified diff patches (after template rendering)
-			if len(file.Patches) > 0 {
-				patched, err := ApplyPatches(EnsureTrailingNewline(file.Content), file.Patches)
-				if err != nil {
-					err = fmt.Errorf("patch %s for %s: %w", file.Path, fullName, err)
-					tracker.Error(fullName, err)
-					return unitResult{err: err}
-				}
-				file.Content = patched
+			file, err := renderFile(file, fullName)
+			if err != nil {
+				tracker.Error(fullName, err)
+				return unitResult{err: err}
 			}
 			// create_only: create if missing, skip entirely if exists
 			plan := p.planFile
@@ -258,6 +230,34 @@ func (p *Processor) Plan(ctx context.Context, fileSets []*manifest.FileSet, filt
 	return changes, nil
 }
 
+// renderFile returns file as it is written to repo: its path and content
+// with templates rendered, then its patches applied.
+func renderFile(file manifest.FileEntry, repo string) (manifest.FileEntry, error) {
+	if HasTemplate(file.Content, file.Vars) || HasTemplate(file.Path, nil) {
+		varsCopy := copyVars(file.Vars) // deep copy to avoid data races
+		if HasTemplate(file.Path, nil) {
+			renderedPath, err := RenderTemplate(file.Path, repo, varsCopy)
+			if err != nil {
+				return file, fmt.Errorf("template path %s for %s: %w", file.Path, repo, err)
+			}
+			file.Path = renderedPath
+		}
+		rendered, err := RenderTemplate(file.Content, repo, varsCopy)
+		if err != nil {
+			return file, fmt.Errorf("template %s for %s: %w", file.Path, repo, err)
+		}
+		file.Content = rendered
+	}
+	if len(file.Patches) > 0 {
+		patched, err := ApplyPatches(EnsureTrailingNewline(file.Content), file.Patches)
+		if err != nil {
+			return file, fmt.Errorf("patch %s for %s: %w", file.Path, repo, err)
+		}
+		file.Content = patched
+	}
+	return file, nil
+}
+
 // hasNoCommits reports whether repo exists and has no commits, which is how
 // apply tells whether it can open a pull request (getHeadSHA). A repository
 // that does not exist yet is reported as false: the plan of the repository
@@ -296,19 +296,23 @@ func (p *Processor) planCreateOnly(ctx context.Context, fileSetName, repo string
 	}
 	if !current.Exists {
 		return Change{
-			FileSetID: fileSetName,
-			Target:    repo,
-			Path:      file.Path,
-			Type:      ChangeCreate,
-			Desired:   file.Content,
-			Mode:      fileMode(file.Executable),
+			FileSetID:         fileSetName,
+			Target:            repo,
+			Path:              file.Path,
+			Type:              ChangeCreate,
+			Desired:           file.Content,
+			Mode:              fileMode(file.Executable),
+			createOnly:        true,
+			createOnlyContent: file.Content,
 		}, nil
 	}
 	return Change{
-		FileSetID: fileSetName,
-		Target:    repo,
-		Path:      file.Path,
-		Type:      ChangeNoOp,
+		FileSetID:         fileSetName,
+		Target:            repo,
+		Path:              file.Path,
+		Type:              ChangeNoOp,
+		createOnly:        true,
+		createOnlyContent: file.Content,
 	}, nil
 }
 

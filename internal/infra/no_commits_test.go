@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"fmt"
+	"slices"
 	"strings"
 	"testing"
 
@@ -131,5 +132,135 @@ func TestPrintPlan_NoCommitsNote(t *testing.T) {
 	out := buf.String()
 	if !strings.Contains(out, "via push") || !strings.Contains(out, fileset.NoCommitsNote) {
 		t.Errorf("plan lacks via push and the note:\n%s", out)
+	}
+}
+
+// Two manifests that write different content to one file leave the
+// repository out of the plan, as one that could not be read: its error names
+// both, even when they spell the repository differently, and the plan of
+// other repositories goes on. The same content from both is planned.
+func TestPlan_FileSetsWritingDifferentContentToOneFile(t *testing.T) {
+	const fileForNew = `apiVersion: gh-infra/v1
+kind: File
+metadata:
+  owner: o
+  name: new
+spec:
+  files:
+    - path: README.md
+      content: %s
+`
+	const otherFileSet = `apiVersion: gh-infra/v1
+kind: FileSet
+metadata:
+  owner: o
+  name: others
+spec:
+  repositories:
+    - other
+  files:
+    - path: README.md
+      content: other
+`
+	fileSet := strings.Replace(pullRequestFileSet, "    - new\n", "    - New\n", 1)
+	for _, tt := range []struct {
+		content  string
+		conflict bool
+	}{
+		{"hello", true},
+		{"hi", false},
+	} {
+		path := writeManifest(t, fileSet+"---\n"+fmt.Sprintf(fileForNew, tt.content)+"---\n"+otherFileSet)
+		result, err := Plan(context.Background(), PlanOptions{Runner: missingReposRunner{"o/new", "o/other"}, Paths: []string{path}, DryRun: true, Output: OutputJSON})
+		if err != nil {
+			t.Fatalf("content %q: Plan: %v", tt.content, err)
+		}
+		var targets []string
+		for _, c := range result.FileChanges {
+			targets = append(targets, c.Target)
+		}
+		if !tt.conflict {
+			if len(result.FailedTargets) != 0 || !slices.Contains(targets, "o/New") {
+				t.Errorf("content %q: failed %v, file changes to %v, want o/New planned", tt.content, result.TargetErrors, targets)
+			}
+			continue
+		}
+		if !slices.Equal(result.FailedTargets, []string{"o/New"}) {
+			t.Fatalf("content %q: failed targets = %v, want o/New", tt.content, result.FailedTargets)
+		}
+		if !slices.Equal(targets, []string{"o/other"}) {
+			t.Errorf("content %q: file changes to %v, want only o/other", tt.content, targets)
+		}
+		msg := result.TargetErrors[0].Err.Error()
+		for _, want := range []string{`"o/files" (`, `"o/new" (`, "two FileSets write different content to README.md: ", "document 2", "overrides"} {
+			if !strings.Contains(msg, want) {
+				t.Errorf("content %q: error = %q, want it to contain %q", tt.content, msg, want)
+			}
+		}
+		doc := result.PlanDocument(false)
+		if len(doc.Errors) != 1 || !strings.Contains(doc.Errors[0].Message, "write different content") {
+			t.Errorf("content %q: document errors = %+v, want the conflict", tt.content, doc.Errors)
+		}
+	}
+}
+
+// missingReposRunner is missingRepoRunner for several repositories.
+type missingReposRunner []string
+
+func (r missingReposRunner) Run(ctx context.Context, args ...string) ([]byte, error) {
+	for _, repo := range r {
+		if out, err := (missingRepoRunner{repo: repo}).Run(ctx, args...); out != nil || err != nil {
+			return out, err
+		}
+	}
+	return nil, nil
+}
+
+func (r missingReposRunner) RunWithStdin(ctx context.Context, _ []byte, args ...string) ([]byte, error) {
+	return r.Run(ctx, args...)
+}
+
+// Two conflicts in one repository are each listed in the plan document, so
+// the markdown comment, which cuts each error, shows both files.
+func TestPlan_TwoConflictsInOneRepositoryEachInTheDocument(t *testing.T) {
+	const manifests = `apiVersion: gh-infra/v1
+kind: FileSet
+metadata:
+  owner: o
+  name: shared
+spec:
+  repositories:
+    - new
+  files:
+    - path: CODEOWNERS
+      content: a
+    - path: LICENSE
+      content: a
+---
+apiVersion: gh-infra/v1
+kind: File
+metadata:
+  owner: o
+  name: new
+spec:
+  files:
+    - path: CODEOWNERS
+      content: b
+    - path: LICENSE
+      content: b
+`
+	path := writeManifest(t, manifests)
+	result, err := Plan(context.Background(), PlanOptions{Runner: missingRepoRunner{repo: "o/new"}, Paths: []string{path}, DryRun: true, Output: OutputMarkdown})
+	if err != nil {
+		t.Fatalf("Plan: %v", err)
+	}
+	var buf bytes.Buffer
+	if err := result.PlanDocument(false).WriteMarkdown(&buf); err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"different content to CODEOWNERS:", "different content to LICENSE:"} {
+		if !strings.Contains(buf.String(), want) {
+			t.Errorf("markdown lacks %q:\n%s", want, buf.String())
+		}
 	}
 }

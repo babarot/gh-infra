@@ -223,3 +223,66 @@ var errFetched = errors.New("remote source fetched")
 func sprintf(format string, args ...any) string {
 	return fmt.Sprintf(format, args...)
 }
+
+// With --changed-since, a changed FileSet that writes different content to a
+// file that an unchanged FileSet writes still leaves the repository out of
+// the plan, naming the unchanged one. An unchanged FileSet for another
+// repository is not read.
+func TestPlan_ChangedSinceComparesUnchangedFileSets(t *testing.T) {
+	fileSet := func(name, repo, content string) string {
+		return sprintf(`apiVersion: gh-infra/v1
+kind: FileSet
+metadata:
+  owner: o
+  name: %s
+spec:
+  repositories:
+    - %s
+  files:
+    - path: README.md
+      content: %s
+`, name, repo, content)
+	}
+	for _, tt := range []struct {
+		name    string
+		repo    string
+		content string
+		wantErr bool
+	}{
+		{"different content", "New", "changed", true},
+		{"same content", "new", "same", false},
+		{"another repository", "other", "changed", false},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			dir := gitRepo(t, map[string]string{
+				"shared.yaml": fileSet("shared", "new", "same"),
+				"mine.yaml":   fileSet("mine", tt.repo, "old"),
+			})
+			writeFile(t, filepath.Join(dir, "mine.yaml"), fileSet("mine", tt.repo, tt.content))
+			result, err := Plan(context.Background(), PlanOptions{
+				Runner: missingReposRunner{"o/new", "o/other"}, Paths: []string{dir}, ChangedSince: "HEAD", DryRun: true, Output: OutputJSON,
+			})
+			if err != nil {
+				t.Fatalf("Plan: %v", err)
+			}
+			if result.ChangedSince == nil || result.ChangedSince.Selected != 1 {
+				t.Errorf("changed since = %+v, want 1 selected", result.ChangedSince)
+			}
+			if !tt.wantErr {
+				if len(result.TargetErrors) != 0 {
+					t.Errorf("errors = %v, want none", result.TargetErrors)
+				}
+				return
+			}
+			if len(result.TargetErrors) != 1 || len(result.FileChanges) != 0 {
+				t.Fatalf("errors = %v, file changes = %+v, want the conflict and no changes", result.TargetErrors, result.FileChanges)
+			}
+			msg := result.TargetErrors[0].Err.Error()
+			for _, want := range []string{`"o/shared" (`, "shared.yaml, document 1)", `"o/mine" (`, "two FileSets write different content to README.md: "} {
+				if !strings.Contains(msg, want) {
+					t.Errorf("error = %q, want it to contain %q", msg, want)
+				}
+			}
+		})
+	}
+}

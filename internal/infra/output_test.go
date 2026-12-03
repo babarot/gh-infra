@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"strings"
 	"testing"
 	"time"
@@ -260,5 +261,21 @@ func TestAPIUsage(t *testing.T) {
 	}
 	if got := thousands(1234567); got != "1,234,567" {
 		t.Errorf("thousands = %s", got)
+	}
+}
+
+// Errors joined for one target are listed one by one; an error that wraps
+// several with fmt.Errorf keeps its message.
+func TestSplitJoined(t *testing.T) {
+	a, b := errors.New("a"), errors.New("b")
+	if got := splitJoined(errors.Join(a, b)); len(got) != 2 || got[0].Error() != "a" || got[1].Error() != "b" {
+		t.Errorf("joined: %v", got)
+	}
+	wrapped := fmt.Errorf("both: %w and %w", a, b)
+	if got := splitJoined(wrapped); len(got) != 1 || got[0].Error() != "both: a and b" {
+		t.Errorf("wrapped: %v", got)
+	}
+	if got := splitJoined(a); len(got) != 1 || got[0].Error() != "a" {
+		t.Errorf("single: %v", got)
 	}
 }

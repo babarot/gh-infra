@@ -182,13 +182,17 @@ func Plan(ctx context.Context, opts PlanOptions) (*PlanResult, error) {
 	}
 
 	// One spinner line per repository, done when each repository and FileSet
-	// unit planning it has reported.
+	// unit planning it has reported, and, for a repository FileSets write
+	// to, once more when they have been compared (see checkFileConflicts).
+	// A repository spelled two ways has one row, spelled as its first
+	// manifest (repositories first) does.
 	repoNames := repository.PlanTargetRepoNames(parsed.Repositories, opts.FilterRepo)
-	fileNames := fileset.PlanTargetRepoNames(parsed.FileSets, opts.FilterRepo)
-	allTasks := planTasks(append(repoNames, fileNames...))
+	names, spelling := rowNames(slices.Concat(repoNames, fileset.PlanTargetRepoNames(parsed.FileSets, opts.FilterRepo)))
+	repoNames, fileNames := names[:len(repoNames)], names[len(repoNames):]
+	allTasks := planTasks(slices.Concat(repoNames, fileNames, uniqueStrings(fileNames)))
 	tracker, ctx, stop := startRefresh(ctx, runner, fetchHeading("skipped"), allTasks)
 	defer stop()
-	rows := newPlanRows(tracker)
+	rows := newPlanRows(tracker, spelling)
 
 	var repoChanges []repository.Change
 	var targetRepos []*manifest.Repository
@@ -216,12 +220,24 @@ func Plan(ctx context.Context, opts PlanOptions) (*PlanResult, error) {
 	}
 
 	err = g.Wait()
+	var conflicted map[string]bool
+	var checkErr error
+	if err == nil && ctx.Err() == nil {
+		// Every later step ties FileSet changes to repositories by name.
+		spellTargetsAsManifests(fileChanges, parsed.Repositories)
+		conflicted, checkErr = checkFileConflicts(paths, parsed, fileChanges, changedSince != nil, parseOpt, rows, uniqueStrings(fileNames))
+	} else {
+		rows.checked(uniqueStrings(fileNames), nil)
+	}
 	tracker.Wait()
 	// Errors of interrupted work are not reported.
 	if ctx.Err() != nil {
 		return nil, context.Canceled
 	}
 	tracker.PrintErrors()
+	if checkErr != nil {
+		return nil, checkErr
+	}
 	if err != nil {
 		// Planning stops on an error that the tracker has shown for its
 		// target. Machine output silences the tracker, so there it is left
@@ -232,8 +248,9 @@ func Plan(ctx context.Context, opts PlanOptions) (*PlanResult, error) {
 		return nil, err
 	}
 
-	// Every later step ties FileSet changes to repositories by name.
-	spellTargetsAsManifests(fileChanges, parsed.Repositories)
+	// A repository with conflicting FileSets is skipped, as one that
+	// could not be read is: its row and the errors above say so.
+	repoChanges, fileChanges = withoutRepos(repoChanges, fileChanges, conflicted)
 
 	// A repository this apply creates has no commits when its FileSets
 	// write to it. The FileSet plan cannot know that it is created.
@@ -405,6 +422,64 @@ func spellTargetsAsManifests(changes []fileset.Change, repos []*manifest.Reposit
 		} else {
 			spelling[key] = changes[i].Target
 		}
+	}
+}
+
+// checkFileConflicts compares what the FileSets write to each repository
+// (fileset.Conflicts), with --changed-since also the FileSets left out, and
+// reports each repository with a conflict as an error on its row; the other
+// rows of names are done. It returns the repositories with a conflict, by
+// lowercase name. Two FileSets that leave one file different would
+// overwrite each other on every apply. The paths are known only after
+// sources and templates are expanded, so this is not in validate. Every row
+// of names is reported, whatever the outcome, since the spinner waits for
+// them.
+func checkFileConflicts(paths []string, parsed *manifest.ParseResult, fileChanges []fileset.Change, changedSince bool,
+	opt manifest.ParseOptions, rows *planRows, names []string) (map[string]bool, error) {
+	checked, docs := fileChanges, parsed.FileDocs
+	if changedSince {
+		extra, others, err := unplannedFileSetChanges(paths, parsed, fileChanges, opt)
+		if err != nil {
+			rows.checked(names, nil)
+			return nil, err
+		}
+		checked = append(slices.Clone(fileChanges), extra...)
+		spellTargetsAsManifests(checked, parsed.Repositories)
+		docs = append(slices.Clone(docs), others.FileDocs...)
+	}
+	byName := make(map[string]error)
+	for target, err := range fileset.Conflicts(checked, describeFileSet(docs)) {
+		byName[strings.ToLower(target)] = err
+	}
+	rows.checked(names, byName)
+	conflicted := make(map[string]bool, len(byName))
+	for name := range byName {
+		conflicted[name] = true
+	}
+	return conflicted, nil
+}
+
+// withoutRepos returns the changes but those to the repositories of skip,
+// named in lowercase.
+func withoutRepos(repoChanges []repository.Change, fileChanges []fileset.Change, skip map[string]bool) ([]repository.Change, []fileset.Change) {
+	if len(skip) == 0 {
+		return repoChanges, fileChanges
+	}
+	repoChanges = slices.DeleteFunc(repoChanges, func(c repository.Change) bool { return skip[strings.ToLower(c.Name)] })
+	fileChanges = slices.DeleteFunc(fileChanges, func(c fileset.Change) bool { return skip[strings.ToLower(c.Target)] })
+	return repoChanges, fileChanges
+}
+
+// describeFileSet returns a function that names a FileSet by its Identity
+// and the document of docs it was parsed from.
+func describeFileSet(docs []*manifest.FileDocument) func(*manifest.FileSet) string {
+	return func(fs *manifest.FileSet) string {
+		for _, doc := range docs {
+			if doc.Resource == fs {
+				return fmt.Sprintf("%q (%s, document %d)", fs.Identity(), tildePath(doc.SourcePath), doc.DocIndex+1)
+			}
+		}
+		return fmt.Sprintf("%q", fs.Identity())
 	}
 }
 

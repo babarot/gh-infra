@@ -173,7 +173,9 @@ func (r *PlanResult) PlanDocument(showDiff bool) Document {
 		}
 	}
 	for _, e := range r.TargetErrors {
-		doc.Errors = append(doc.Errors, Message{Target: e.Name, Message: e.Err.Error()})
+		for _, err := range splitJoined(e.Err) {
+			doc.Errors = append(doc.Errors, Message{Target: e.Name, Message: err.Error()})
+		}
 	}
 
 	entries := r.planEntries(showDiff)
@@ -406,4 +408,24 @@ func forEachTarget(repoChanges []repository.Change, fileChanges []fileset.Change
 // output where stdout must carry only the document.
 func discardPrinter() *ui.StandardPrinter {
 	return ui.NewStandardPrinterWith(io.Discard, io.Discard)
+}
+
+// splitJoined returns the errors that errors.Join joined into err, or err
+// alone. Several errors for one target (FileSet conflicts) are listed one by
+// one, so a markdown comment, which cuts each, shows them all. An error
+// that wraps several with fmt.Errorf keeps its own message and is not split.
+func splitJoined(err error) []error {
+	joined, ok := err.(interface{ Unwrap() []error })
+	if !ok {
+		return []error{err}
+	}
+	errs := joined.Unwrap()
+	msgs := make([]string, len(errs))
+	for i, e := range errs {
+		msgs[i] = e.Error()
+	}
+	if err.Error() != strings.Join(msgs, "\n") {
+		return []error{err}
+	}
+	return errs
 }
