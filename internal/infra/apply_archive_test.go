@@ -16,7 +16,7 @@ import (
 )
 
 // orderRunner records the commands it runs and fails those starting with
-// one of fail.
+// one of fail, compared without case as GitHub compares repository names.
 type orderRunner struct {
 	mu    sync.Mutex
 	calls []string
@@ -29,7 +29,7 @@ func (r *orderRunner) Run(ctx context.Context, args ...string) ([]byte, error) {
 	r.calls = append(r.calls, cmd)
 	r.mu.Unlock()
 	for _, f := range r.fail {
-		if strings.HasPrefix(cmd, f) {
+		if strings.HasPrefix(strings.ToLower(cmd), strings.ToLower(f)) {
 			return nil, errors.New("boom")
 		}
 	}
@@ -130,5 +130,21 @@ func TestApplyTasks_CountsTheArchiveStep(t *testing.T) {
 	want := []ui.RefreshTask{{Name: "o/r", Pending: 3, WaitLabel: "waiting for the next step...", Total: 3}}
 	if !slices.Equal(tasks, want) {
 		t.Errorf("tasks = %+v, want %+v", tasks, want)
+	}
+}
+
+// A FileSet that spells the repository differently from its manifest holds
+// back the archive when it fails, once the plan has spelled its target as the
+// manifest does.
+func TestApply_DoesNotArchiveAfterAFailedFileSetWhateverTheCase(t *testing.T) {
+	runner := &orderRunner{fail: []string{"repo view o/r --json defaultBranchRef"}}
+	result := archiveResult(runner)
+	result.FileChanges[0].Target = "o/R"
+	spellTargetsAsManifests(result.FileChanges, result.Parsed.Repositories)
+	if _, err := Apply(context.Background(), result, ApplyOptions{Stream: true}); err == nil {
+		t.Error("want an error")
+	}
+	if lastIndex(runner.calls, "repo archive") >= 0 {
+		t.Errorf("archived after a failed FileSet: %q", runner.calls)
 	}
 }

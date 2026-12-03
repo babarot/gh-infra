@@ -15,15 +15,17 @@ import (
 )
 
 // missingRepoRunner answers as GitHub does for a repository that does not
-// exist, and succeeds with no output for anything else.
+// exist, comparing its name without case, and succeeds with no output for
+// anything else.
 type missingRepoRunner struct{ repo string }
 
 func (r missingRepoRunner) Run(_ context.Context, args ...string) ([]byte, error) {
-	cmd := strings.Join(args, " ")
+	cmd := strings.ToLower(strings.Join(args, " "))
+	repo := strings.ToLower(r.repo)
 	switch {
-	case strings.HasPrefix(cmd, "repo view "+r.repo+" "):
+	case strings.HasPrefix(cmd, "repo view "+repo+" "):
 		return nil, fmt.Errorf("GraphQL: Could not resolve to a Repository with the name '%s'. (repository)", r.repo)
-	case strings.HasPrefix(cmd, "api repos/"+r.repo+"/"):
+	case strings.HasPrefix(cmd, "api repos/"+repo+"/"):
 		return nil, gh.ErrNotFound
 	}
 	return nil, nil
@@ -87,6 +89,23 @@ func TestPlan_PullRequestToNewRepoIsPush(t *testing.T) {
 		if c.Path == "README.md" && c.Via != manifest.ViaPush {
 			t.Errorf("document via = %q, want push", c.Via)
 		}
+	}
+}
+
+// A FileSet that spells the created repository differently from its
+// manifest still writes to a repository with no commits, and its changes
+// take the manifest's spelling.
+func TestPlan_PullRequestToNewRepoIsPushWhateverTheCase(t *testing.T) {
+	path := writeManifest(t, strings.Replace(newRepoWithPullRequestFileSet, "    - new\n", "    - New\n", 1))
+	result, err := Plan(context.Background(), PlanOptions{Runner: missingRepoRunner{repo: "o/new"}, Paths: []string{path}, DryRun: true, Output: OutputJSON})
+	if err != nil {
+		t.Fatalf("Plan: %v", err)
+	}
+	if len(result.FileChanges) != 1 {
+		t.Fatalf("file changes = %+v", result.FileChanges)
+	}
+	if c := result.FileChanges[0]; c.Target != "o/new" || c.Via != manifest.ViaPush || !c.NoCommits {
+		t.Errorf("Target = %q, Via = %q, NoCommits = %v, want o/new, push and true", c.Target, c.Via, c.NoCommits)
 	}
 }
 

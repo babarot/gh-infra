@@ -232,6 +232,9 @@ func Plan(ctx context.Context, opts PlanOptions) (*PlanResult, error) {
 		return nil, err
 	}
 
+	// Every later step ties FileSet changes to repositories by name.
+	spellTargetsAsManifests(fileChanges, parsed.Repositories)
+
 	// A repository this apply creates has no commits when its FileSets
 	// write to it. The FileSet plan cannot know that it is created.
 	for name := range createdRepos(repoChanges) {
@@ -376,6 +379,33 @@ func (r *PlanResult) PrintAPIUsage() {
 		return
 	}
 	printAPIUsage(r.Printer(), apiUsage(r.runner))
+}
+
+// spellTargetsAsManifests spells the target of each FileSet change as its
+// kind: Repository manifest does, or, for a repository without one, as the
+// first FileSet change for it does. GitHub compares repository names without
+// case, so My-Repo and my-repo are one repository, and the steps after the
+// plan (pushing to a repository the apply creates, waiting after a
+// visibility change, holding back an archive, counting changes per
+// repository) can then compare names as they are. File content, rendered
+// before this, keeps the FileSet's spelling; commit messages, pull request
+// titles and file descriptions, rendered at apply, take the new one.
+func spellTargetsAsManifests(changes []fileset.Change, repos []*manifest.Repository) {
+	spelling := make(map[string]string)
+	for _, r := range repos {
+		name := r.Metadata.FullName()
+		if _, ok := spelling[strings.ToLower(name)]; !ok {
+			spelling[strings.ToLower(name)] = name
+		}
+	}
+	for i := range changes {
+		key := strings.ToLower(changes[i].Target)
+		if name, ok := spelling[key]; ok {
+			changes[i].Target = name
+		} else {
+			spelling[key] = changes[i].Target
+		}
+	}
 }
 
 // createdRepos returns the repositories that the changes create.

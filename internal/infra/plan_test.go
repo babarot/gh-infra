@@ -8,9 +8,10 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/babarot/gh-infra/internal/ui"
-
+	"github.com/babarot/gh-infra/internal/fileset"
 	"github.com/babarot/gh-infra/internal/gh"
+	"github.com/babarot/gh-infra/internal/manifest"
+	"github.com/babarot/gh-infra/internal/ui"
 )
 
 func TestPlanResult_Printer_WithEngine(t *testing.T) {
@@ -188,5 +189,25 @@ func TestPlan_DoesNotMarkParseErrors(t *testing.T) {
 	}
 	if errors.Is(err, ErrAlreadyReported) {
 		t.Errorf("parse error was marked as reported: %v", err)
+	}
+}
+
+// FileSet targets take the spelling of the repository's manifest, or of the
+// first FileSet change for a repository without one.
+func TestSpellTargetsAsManifests(t *testing.T) {
+	repos := []*manifest.Repository{{Metadata: manifest.RepositoryMetadata{Owner: "o", Name: "my-repo"}}}
+	changes := []fileset.Change{
+		{Target: "o/My-Repo", Path: "a"},
+		{Target: "O/MY-REPO", Path: "b"},
+		{Target: "o/Other", Path: "c"},
+		{Target: "o/other", Path: "d"},
+		{Target: "o/third", Path: "e"},
+	}
+	spellTargetsAsManifests(changes, repos)
+	want := []string{"o/my-repo", "o/my-repo", "o/Other", "o/Other", "o/third"}
+	for i, c := range changes {
+		if c.Target != want[i] {
+			t.Errorf("%s: Target = %q, want %q", c.Path, c.Target, want[i])
+		}
 	}
 }
