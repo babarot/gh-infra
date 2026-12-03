@@ -19,6 +19,7 @@ const (
 	ResourceVariable         = "Variable"
 	ResourceRuleset          = "Ruleset"
 	ResourceActions          = "Actions"
+	ResourceActionsPolicy    = "ActionsPolicy"
 	ResourceLabel            = "Label"
 	ResourceMilestone        = "Milestone"
 	ResourceEnvironment      = "Environment"
@@ -124,9 +125,11 @@ type RepositorySpec struct {
 	Secrets             []Secret           `yaml:"secrets,omitempty"           validate:"unique=name"`
 	Variables           []Variable         `yaml:"variables,omitempty"         validate:"unique=name"`
 	Actions             *Actions           `yaml:"actions,omitempty"`
+	ActionsPolicies     []ActionsPolicy    `yaml:"actions_policies,omitempty"  validate:"unique=name"`
 	Environments        []Environment      `yaml:"environments,omitempty"`
 	Pages               *Pages             `yaml:"pages,omitempty"`
 
+	ActionsPoliciesSet  bool `yaml:"-"`
 	BranchProtectionSet bool `yaml:"-"`
 	EnvironmentsSet     bool `yaml:"-"`
 	LabelsSet           bool `yaml:"-"`
@@ -141,6 +144,9 @@ type RepositoryReconcile struct {
 	BranchProtection *string `yaml:"branch_protection,omitempty" validate:"omitempty,oneof=additive authoritative"`
 	Labels           *string `yaml:"labels,omitempty"            validate:"omitempty,oneof=additive authoritative"`
 	Rulesets         *string `yaml:"rulesets,omitempty"           validate:"omitempty,oneof=additive authoritative"`
+	// ActionsPolicies applies to the Actions policies of the repository
+	// itself; policies of the organization or the enterprise are not managed.
+	ActionsPolicies *string `yaml:"actions_policies,omitempty" validate:"omitempty,oneof=additive authoritative"`
 	// DeploymentBranchPolicies applies to the name patterns of each declared
 	// environment that sets custom_branch_policies; spec has no collection of
 	// this name.
@@ -191,6 +197,12 @@ func (s *RepositorySpec) UnmarshalYAML(unmarshal func(any) error) error {
 		s.RulesetsSet = true
 		if v == nil {
 			return fmt.Errorf("rulesets must be a sequence; use [] with reconcile.rulesets=authoritative to delete all rulesets")
+		}
+	}
+	if v, ok := fields["actions_policies"]; ok {
+		s.ActionsPoliciesSet = true
+		if v == nil {
+			return fmt.Errorf("actions_policies must be a sequence; use [] with reconcile.actions_policies=authoritative to delete all Actions policies")
 		}
 	}
 	if v, ok := fields["secrets"]; ok {
@@ -745,6 +757,13 @@ func RulesetsReconcileMode(r *RepositoryReconcile) string {
 		return CollectionReconcileAdditive
 	}
 	return *r.Rulesets
+}
+
+func ActionsPoliciesReconcileMode(r *RepositoryReconcile) string {
+	if r == nil || r.ActionsPolicies == nil {
+		return CollectionReconcileAdditive
+	}
+	return *r.ActionsPolicies
 }
 
 func DeploymentBranchPoliciesReconcileMode(r *RepositoryReconcile) string {

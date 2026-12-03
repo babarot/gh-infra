@@ -467,6 +467,7 @@ func Diff(ctx context.Context, desired *manifest.Repository, current *CurrentSta
 	changes = append(changes, diffLabels(name, desired, current, manifest.LabelsReconcileMode(desired.Reconcile, desired.Spec.LabelSync))...)
 	changes = append(changes, diffMilestones(name, desired, current)...)
 	changes = append(changes, diffActions(name, desired, current)...)
+	changes = append(changes, diffActionsPolicies(ctx, name, desired, current, opt.Resolver)...)
 	if !madeNotPublic(desired, current) {
 		changes = append(changes, security...)
 	}
@@ -499,6 +500,7 @@ func diffNew(ctx context.Context, desired *manifest.Repository, empty *CurrentSt
 	// one of them is updated by apply instead of created (see CreateNotes).
 	changes = append(changes, diffLabels(name, desired, empty, manifest.LabelsReconcileMode(desired.Reconcile, desired.Spec.LabelSync))...)
 	changes = append(changes, diffMilestones(name, desired, empty)...)
+	changes = append(changes, diffActionsPolicies(ctx, name, desired, empty, opt.Resolver)...)
 	// An archived repository is read-only, so the archive goes last.
 	appendChanged(diffContext{resource: manifest.ResourceRepository, name: name}, &changes, "archived", desired.Spec.Archived, false)
 	return changes

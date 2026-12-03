@@ -20,14 +20,14 @@ Every change `apply` makes is in the plan, and `apply` makes no other change.
 A field that is not in the manifest is not compared and not sent.
 
 - Omit a field to leave it as it is on GitHub. Write an empty value, such as `topics: []`, to clear it.
-- Collections are additive by default: declared entries are created or updated, and others are left alone. For labels, rulesets and branch protection, `reconcile: authoritative` deletes undeclared entries, and only when the collection is in the manifest. Secrets, variables and milestones are always additive. See [Reconcile](../../resources/repository/#reconcile).
-- Some settings, like branch protection and rulesets, are replaced as a whole by the GitHub API. `apply` reads the current settings and sends them back with only what the manifest sets changed, including settings gh-infra does not model.
+- Collections are additive by default: declared entries are created or updated, and others are left alone. For labels, rulesets, branch protection and Actions policies, `reconcile: authoritative` deletes undeclared entries, and only when the collection is in the manifest. Secrets, variables and milestones are always additive. See [Reconcile](../../resources/repository/#reconcile).
+- Some settings, like branch protection, rulesets and the rules of an Actions policy, are replaced as a whole by the GitHub API. `apply` reads the current settings and sends them back with only what the manifest sets changed, including settings gh-infra does not model.
 
 ## After `apply`, `plan` shows no changes
 
 One `apply` reaches what the manifest declares, so the next `plan` is empty. When a run cannot apply something, the plan says so instead of leaving it for a surprise later.
 
-- A repository that does not exist is created with its rulesets, secrets, variables, labels and milestones in the same run. Its branch protection, which needs a branch, and with authoritative label reconcile the deletion of GitHub's default labels, are left to the next plan, and the plan notes them. See [Creating Repositories](../../resources/repository/#creating-repositories).
+- A repository that does not exist is created with its rulesets, Actions policies, secrets, variables, labels and milestones in the same run. Its branch protection, which needs a branch, and with authoritative label reconcile the deletion of GitHub's default labels, are left to the next plan, and the plan notes them. See [Creating Repositories](../../resources/repository/#creating-repositories).
 - A FileSet with `via: pull_request` changes nothing until its pull request is merged, so the next plan shows the same file changes until then. This is by design: the pull request is the review.
 - gh-infra does not change a repository that is already archived, except to unarchive it. GitHub makes an archived repository read-only; a few of its APIs still accept writes, but gh-infra does not rely on them. Changes to an archived repository without `archived: false` make `plan` report the repository as an error and leave it out, so the other repositories are still planned and applied. FileSets for an archived repository are not caught at plan yet, and fail at `apply`.
 

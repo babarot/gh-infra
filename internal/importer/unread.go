@@ -31,6 +31,8 @@ func keepUnread(imported *manifest.RepositorySpec, local manifest.RepositorySpec
 			imported.BranchProtection, imported.BranchProtectionSet = local.BranchProtection, local.BranchProtectionSet
 		case "rulesets":
 			imported.Rulesets, imported.RulesetsSet = local.Rulesets, local.RulesetsSet
+		case "actions_policies":
+			imported.ActionsPolicies, imported.ActionsPoliciesSet = local.ActionsPolicies, local.ActionsPoliciesSet
 		case "variables":
 			imported.Variables, imported.VariablesSet = local.Variables, local.VariablesSet
 		case "labels":

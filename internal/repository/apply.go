@@ -118,6 +118,8 @@ func applyStatusTarget(c Change) string {
 			return fmt.Sprintf("branch protection %q", key)
 		case manifest.ResourceEnvironment:
 			return fmt.Sprintf("environment %q", key)
+		case manifest.ResourceActionsPolicy:
+			return fmt.Sprintf("actions policy %q", key)
 		}
 	}
 	switch c.Resource {
@@ -206,6 +208,8 @@ func (p *Processor) applyChange(ctx context.Context, c Change, repo *manifest.Re
 		err = p.applyRuleset(ctx, c, repo)
 	case strings.HasPrefix(c.Resource, manifest.ResourceEnvironment+"["):
 		err = p.applyEnvironment(ctx, c, repo)
+	case strings.HasPrefix(c.Resource, manifest.ResourceActionsPolicy+"["):
+		err = p.applyActionsPolicy(ctx, c, repo)
 	case c.Resource == manifest.ResourceSecret:
 		err = p.applySecret(ctx, c, repo)
 	case c.Resource == manifest.ResourceVariable:

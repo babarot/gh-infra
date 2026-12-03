@@ -315,6 +315,17 @@ func (f *fakeGitHub) apiAccount(path, method string) ([]byte, bool, bool, error)
 		return map[string]any{"name": name}
 	}
 	switch {
+	case strings.HasPrefix(path, "user/"):
+		id, err := strconv.Atoi(strings.TrimPrefix(path, "user/"))
+		if err != nil {
+			return nil, false, false, nil
+		}
+		for l, uid := range org.Users {
+			if uid == id {
+				return mustJSON(map[string]any{"login": l, "id": uid}), false, true, nil
+			}
+		}
+		return nil, false, true, fakeStatus(gh.ErrNotFound, "user "+strconv.Itoa(id))
 	case strings.HasPrefix(path, "users/"):
 		login := strings.TrimPrefix(path, "users/")
 		for l, id := range org.Users {

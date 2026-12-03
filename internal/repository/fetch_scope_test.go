@@ -31,6 +31,7 @@ func scopeResponses(visibility string) map[string][]byte {
 		"variable list --repo myorg/myrepo --json name,value":                        []byte(`[]`),
 		"api repos/myorg/myrepo/milestones?state=all&per_page=100 --paginate":        []byte(`[]`),
 		"api repos/myorg/myrepo/rulesets --paginate":                                 []byte(`[]`),
+		"api repos/myorg/myrepo/actions/policies?per_page=100&page=1":                []byte(`{"total_count":0,"policies":[]}`),
 		"api repos/myorg/myrepo/actions/permissions":                                 []byte(`{"enabled": true, "allowed_actions": "all"}`),
 		"api repos/myorg/myrepo/actions/permissions/workflow":                        []byte(`{"default_workflow_permissions": "read"}`),
 		"api repos/myorg/myrepo/actions/permissions/fork-pr-contributor-approval":    []byte(`{"approval_policy": "first_time_contributors"}`),
@@ -44,6 +45,7 @@ var authoritative = &manifest.RepositoryReconcile{
 	BranchProtection: manifest.Ptr(manifest.CollectionReconcileAuthoritative),
 	Labels:           manifest.Ptr(manifest.CollectionReconcileAuthoritative),
 	Rulesets:         manifest.Ptr(manifest.CollectionReconcileAuthoritative),
+	ActionsPolicies:  manifest.Ptr(manifest.CollectionReconcileAuthoritative),
 }
 
 const repoViewKey = "repo view myorg/myrepo --json description,homepageUrl,visibility,isArchived,repositoryTopics,hasIssuesEnabled,hasProjectsEnabled,hasWikiEnabled,hasDiscussionsEnabled,mergeCommitAllowed,squashMergeAllowed,rebaseMergeAllowed,deleteBranchOnMerge,defaultBranchRef"
@@ -64,6 +66,8 @@ func fetchedGroups(called [][]string) []string {
 			add("branch_protection")
 		case strings.Contains(c, "/rulesets"):
 			add("rulesets")
+		case strings.Contains(c, "/actions/policies"):
+			add("actions_policies")
 		case strings.HasPrefix(c, "secret list"):
 			add("secrets")
 		case strings.HasPrefix(c, "variable list"):
@@ -138,6 +142,8 @@ func TestFetchRepository_FetchesOnlyManagedSettings(t *testing.T) {
 		{"label_sync additive only", manifest.RepositorySpec{LabelSync: manifest.Ptr("additive")}, nil},
 		// An empty collection plans nothing unless it is authoritative.
 		{"rulesets []", manifest.RepositorySpec{RulesetsSet: true}, nil},
+		{"actions policies", manifest.RepositorySpec{ActionsPolicies: []manifest.ActionsPolicy{{Name: "p", Enforcement: "active"}}}, []string{"actions_policies"}},
+		{"actions policies []", manifest.RepositorySpec{ActionsPoliciesSet: true}, nil},
 		{"branch protection []", manifest.RepositorySpec{BranchProtectionSet: true}, nil},
 		{"labels []", manifest.RepositorySpec{LabelsSet: true}, nil},
 	} {
@@ -160,6 +166,7 @@ func TestFetchRepository_FetchesOnlyManagedSettings(t *testing.T) {
 		want []string
 	}{
 		{"rulesets [] authoritative", manifest.RepositorySpec{RulesetsSet: true}, []string{"rulesets"}},
+		{"actions policies [] authoritative", manifest.RepositorySpec{ActionsPoliciesSet: true}, []string{"actions_policies"}},
 		{"branch protection [] authoritative", manifest.RepositorySpec{BranchProtectionSet: true}, []string{"branch_protection"}},
 		{"labels [] authoritative", manifest.RepositorySpec{LabelsSet: true}, []string{"labels"}},
 	} {
@@ -180,8 +187,8 @@ func TestFetchRepository_FetchesOnlyManagedSettings(t *testing.T) {
 		if _, err := NewProcessor(mock, nil).FetchRepository(context.Background(), "myorg", "myrepo", nil, nil); err != nil {
 			t.Fatal(err)
 		}
-		if got := fetchedGroups(mock.Called); len(got) != 16 {
-			t.Errorf("fetched %v, want all 16 groups", got)
+		if got := fetchedGroups(mock.Called); len(got) != 17 {
+			t.Errorf("fetched %v, want all 17 groups", got)
 		}
 	})
 }

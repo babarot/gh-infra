@@ -422,6 +422,7 @@ func flattenState(s fakeState) map[string]string {
 	flattenEnvironments(out, s.Environments)
 	flattenProtections(out, s.Protections)
 	flattenRulesets(out, s.Rulesets)
+	flattenActionsPolicies(out, s.ActionsPolicies)
 	return out
 }
 

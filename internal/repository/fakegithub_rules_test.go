@@ -111,6 +111,13 @@ func (f *fakeGitHub) apiOrg(path, method string) ([]byte, bool, error) {
 		}
 		return mustJSON(map[string]any{"total_count": len(roles), "custom_roles": roles}), false, nil
 	}
+	if path == "orgs/"+f.owner+"/teams" {
+		var teams []map[string]any
+		for _, slug := range fakeSortedKeysInt(org.Teams) {
+			teams = append(teams, map[string]any{"id": org.Teams[slug], "slug": slug})
+		}
+		return mustJSON(teams), false, nil
+	}
 	if slug, ok := strings.CutPrefix(path, "orgs/"+f.owner+"/teams/"); ok {
 		if id, ok := org.Teams[slug]; ok {
 			return mustJSON(map[string]any{"id": id, "slug": slug}), false, nil

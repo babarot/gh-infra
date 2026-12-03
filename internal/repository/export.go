@@ -134,6 +134,8 @@ func ToManifest(ctx context.Context, r *CurrentState, resolver *manifest.Resolve
 		repo.Spec.Rulesets = append(repo.Spec.Rulesets, mrs)
 	}
 
+	repo.Spec.ActionsPolicies = exportActionsPolicies(ctx, r, resolver)
+
 	varNames := make([]string, 0, len(r.Variables))
 	for name := range r.Variables {
 		varNames = append(varNames, name)

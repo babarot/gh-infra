@@ -30,6 +30,7 @@ metadata:
 reconcile:           # optional; controls collection reconciliation
   rulesets: additive # additive (default) | authoritative
   labels: additive
+  actions_policies: additive
 spec:
   # declare only managed fields
 ```
@@ -108,17 +109,17 @@ Read [references/repository-set.md](./references/repository-set.md) for the exac
 
 - `actions.enabled` is required when setting any other `actions.*` field
 - `actions.selected_actions` is valid only with `allowed_actions: selected`
-- `reconcile.labels: authoritative`, `reconcile.rulesets: authoritative`, and `reconcile.branch_protection: authoritative` delete undeclared remote entries; review `plan` carefully
+- `reconcile.labels: authoritative`, `reconcile.rulesets: authoritative`, `reconcile.branch_protection: authoritative`, and `reconcile.actions_policies: authoritative` delete undeclared remote entries; review `plan` carefully
 - `reconcile` without a corresponding `spec` collection is no-op; a collection is managed only when it appears in `spec`
 - `label_sync: mirror` is deprecated; use `reconcile.labels: authoritative`
 - fields left out of the manifest are left as they are on GitHub (rulesets, branch protection, milestones, label descriptions, selected actions): to manage part of a ruleset, write only that part
-- in a RepositorySet entry, `labels: []` (or `rulesets`, `branch_protection`, `secrets`, `variables`, `topics`, `milestones`) means none: the defaults are not inherited; under `reconcile.<collection>: authoritative` it deletes every item on that repo. An entry cannot drop a single default item; change the defaults or use a standalone `Repository` (#215)
+- in a RepositorySet entry, `labels: []` (or `rulesets`, `branch_protection`, `actions_policies`, `secrets`, `variables`, `topics`, `milestones`) means none: the defaults are not inherited; under `reconcile.<collection>: authoritative` it deletes every item on that repo. An entry cannot drop a single default item; change the defaults or use a standalone `Repository` (#215)
 - label names are matched ignoring case, as on GitHub; changing only the case renames the label
 - environments are never deleted; undeclared deployment branch patterns are deleted only with `reconcile.deployment_branch_policies: authoritative`
 - for `gh infra import --into`, use the dedicated `import-into` skill
 - Repository deletion is not supported
 - plan reads only the settings the manifest sets; a managed setting that cannot be read (403, 404, 422, or a response that does not parse) fails the repo instead of being treated as empty or at its default; a 403 says `cannot read ...` and the permission it needs (declared rulesets on GitHub Free private repos fail this way)
-- an empty `labels`, `rulesets` or `branch_protection` that is not authoritative is not read: it plans nothing whatever GitHub has, so `rulesets: []` that only opts out of the defaults never fails on an unreadable list
+- an empty `labels`, `rulesets`, `branch_protection` or `actions_policies` that is not authoritative is not read: it plans nothing whatever GitHub has, so `rulesets: []` that only opts out of the defaults never fails on an unreadable list
 - Actions: a 404 or unparsable response of an Actions endpoint fails the repo only when the manifest sets a field that endpoint reads; `fork_pr_approval` on a private repository (GitHub answers 422) fails plan even without `visibility: private` in the manifest
 
 ## Verification
