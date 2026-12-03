@@ -102,7 +102,7 @@ The diff runs immediately after each repo fetch completes (within the same gorou
 
 ## Apply Phase
 
-Repository changes are applied first, then FileSet changes, so a FileSet can write to a repository that the same apply creates. Archiving a repository comes last, after FileSets, since an archived repository is read-only; a repository with a failed change or FileSet is not archived. Within each step, repositories run in parallel, and so do FileSets. The steps and their concurrency are the same with the spinner and with `GH_INFRA_OUTPUT=stream`; only how progress is shown differs. Results are listed in a fixed order: repositories as planned, then FileSets in manifest order, each by target repository name.
+Repository changes are applied first, then FileSet changes, so a FileSet can write to a repository that the same apply creates. Archiving a repository comes last, after FileSets, since an archived repository is read-only; a repository with a failed change or FileSet is not archived. Within each step, repositories run in parallel. FileSets for different repositories run in parallel too, but the FileSets for one repository run one at a time, in manifest order: two commits to the same branch at once conflict, and the Contents API used for a repository with no commits does not retry (see [ADR-008](https://github.com/babarot/gh-infra/blob/main/docs/adr/008-fileset-writes-to-a-repository-one-at-a-time.md)). Repository names are compared without case, as GitHub does. The steps and their concurrency are the same with the spinner and with `GH_INFRA_OUTPUT=stream`; only how progress is shown differs. Results are listed in a fixed order: repositories as planned, then FileSets in manifest order, each by target repository name.
 
 ### Repository Apply — `Processor.Apply`
 
@@ -167,6 +167,7 @@ flowchart TB
 - A single verified commit bundles all file changes for one repo
 - An empty repository (no commits yet) has no branch for a pull request, so its files are pushed through the Contents API whatever `via` says, and the result reports `push`
 - Spinner display shows per-repo progress
+- `infra` calls it once per FileSet and repository, so that the FileSets for one repository run one at a time (see Apply Phase)
 
 ### Import — `infra.Import`
 
