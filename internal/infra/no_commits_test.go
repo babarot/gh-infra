@@ -219,3 +219,48 @@ func (r missingReposRunner) Run(ctx context.Context, args ...string) ([]byte, er
 func (r missingReposRunner) RunWithStdin(ctx context.Context, _ []byte, args ...string) ([]byte, error) {
 	return r.Run(ctx, args...)
 }
+
+// Two conflicts in one repository are each listed in the plan document, so
+// the markdown comment, which cuts each error, shows both files.
+func TestPlan_TwoConflictsInOneRepositoryEachInTheDocument(t *testing.T) {
+	const manifests = `apiVersion: gh-infra/v1
+kind: FileSet
+metadata:
+  owner: o
+  name: shared
+spec:
+  repositories:
+    - new
+  files:
+    - path: CODEOWNERS
+      content: a
+    - path: LICENSE
+      content: a
+---
+apiVersion: gh-infra/v1
+kind: File
+metadata:
+  owner: o
+  name: new
+spec:
+  files:
+    - path: CODEOWNERS
+      content: b
+    - path: LICENSE
+      content: b
+`
+	path := writeManifest(t, manifests)
+	result, err := Plan(context.Background(), PlanOptions{Runner: missingRepoRunner{repo: "o/new"}, Paths: []string{path}, DryRun: true, Output: OutputMarkdown})
+	if err != nil {
+		t.Fatalf("Plan: %v", err)
+	}
+	var buf bytes.Buffer
+	if err := result.PlanDocument(false).WriteMarkdown(&buf); err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"different content to CODEOWNERS:", "different content to LICENSE:"} {
+		if !strings.Contains(buf.String(), want) {
+			t.Errorf("markdown lacks %q:\n%s", want, buf.String())
+		}
+	}
+}
