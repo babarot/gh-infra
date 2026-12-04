@@ -56,7 +56,7 @@ spec:
       enforcement: active        # required: active | evaluate | disabled
       workflow_path:             # optional; left out: new = every workflow, existing = kept
         include: [".github/workflows/auto-merge.yml"]   # fnmatch patterns, or ["~ALL"] alone
-        exclude: []              # [] clears; a list left out keeps its value
+        exclude: []              # [] clears; a list left out keeps its value. include: [] + exclude = every workflow except those
       rules:
         restrict_action_events:
           allowed_events: [pull_request_target]   # compared without regard to order

@@ -144,7 +144,9 @@ func (f *fakeGitHub) apiActionsPolicies(sub, method string, body []byte) ([]byte
 // parseFakePolicy reads a POST body (current nil) or a PUT body. A field a
 // PUT leaves out keeps its value; the name and the enforcement are required
 // to create. A new policy applies to every workflow unless it says
-// otherwise (documented, not observed).
+// otherwise (documented, not observed). Observed on GitHub: include: []
+// with an exclude list means every workflow except those; an include left out
+// is a 422 (the fake stores the lists and does not match workflows).
 func parseFakePolicy(body []byte, current *fakeActionsPolicy) (*fakeActionsPolicy, error) {
 	var in map[string]json.RawMessage
 	if err := json.Unmarshal(body, &in); err != nil {

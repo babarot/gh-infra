@@ -104,7 +104,12 @@ func validateActionsPolicy(where string, p ActionsPolicy) error {
 			}
 		}
 	}
+	// A key with no value is null, not []: it is almost always a mistake, and
+	// it would stop every workflow. An explicit [] is allowed for that.
 	if ac := p.Rules.RestrictActionsActors; ac != nil {
+		if ac.AllowedActors == nil {
+			return fmt.Errorf("%s (%s): rules.restrict_actions_actors.allowed_actors is empty; list the actors, or write [] to allow none", where, p.Name)
+		}
 		for i, a := range ac.AllowedActors {
 			if err := validateActionsPolicyActor(a); err != nil {
 				return fmt.Errorf("%s (%s): rules.restrict_actions_actors.allowed_actors[%d]: %w", where, p.Name, i, err)
@@ -112,6 +117,9 @@ func validateActionsPolicy(where string, p ActionsPolicy) error {
 		}
 	}
 	if ev := p.Rules.RestrictActionEvents; ev != nil {
+		if ev.AllowedEvents == nil {
+			return fmt.Errorf("%s (%s): rules.restrict_action_events.allowed_events is empty; list the events, or write [] to allow none", where, p.Name)
+		}
 		seen := make(map[string]struct{}, len(ev.AllowedEvents))
 		for _, e := range ev.AllowedEvents {
 			if strings.TrimSpace(e) == "" {

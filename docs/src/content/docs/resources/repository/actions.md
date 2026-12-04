@@ -186,14 +186,14 @@ spec:
 | `workflow_path` | object | | The workflows the policy applies to. Left out, a new policy applies to every workflow and an existing one keeps its workflows |
 | `rules` | object | | The rules of the policy, below |
 
-`workflow_path` takes `include` and `exclude` lists of [fnmatch](https://docs.github.com/en/actions/how-tos/administer/control-workflow-execution) patterns on the path of the workflow (`.github/workflows/deploy.yml`, `.github/workflows/release-*.yml`, `.github/workflows/**`), or `"~ALL"` alone in `include` for every workflow. It needs at least one pattern. A list you leave out keeps its current value; `[]` clears it.
+`workflow_path` takes `include` and `exclude` lists of [fnmatch](https://docs.github.com/en/actions/how-tos/administer/control-workflow-execution) patterns on the path of the workflow (`.github/workflows/deploy.yml`, `.github/workflows/release-*.yml`, `.github/workflows/**`), or `"~ALL"` alone in `include` for every workflow. It needs at least one pattern. A list you leave out keeps its current value; `[]` clears it. `include: []` with an `exclude` list applies the policy to every workflow except those, so to exempt a few workflows write only `exclude` (a new policy gets `include: []`).
 
 | Rule | Description |
 |------|-------------|
 | `restrict_action_events` | Only the events in `allowed_events` can start a workflow |
 | `restrict_actions_actors` | Only the actors in `allowed_actors` can start a workflow |
 
-A rule you leave out is left as it is on GitHub, including rules gh-infra does not manage: `apply` reads the policy and sends its rules back with only the ones you declare changed. `allowed_events` and `allowed_actors` are compared without regard to order, and the list you declare replaces the whole list, so an actor you leave out is removed.
+A rule you leave out is left as it is on GitHub, including rules gh-infra does not manage: `apply` reads the policy and sends its rules back with only the ones you declare changed. `allowed_events` and `allowed_actors` are compared without regard to order, and the list you declare replaces the whole list, so an actor you leave out is removed. An empty list (`[]`) means nobody, or no event, can start a workflow; a key with no value is refused as a likely mistake.
 
 Each actor takes exactly one of these keys:
 

@@ -446,7 +446,7 @@ func (p *Processor) applyActionsPolicy(ctx context.Context, c Change, repo *mani
 		// The plan refused a policy with require_lockfile, but it can be set
 		// between plan and apply; the PUT would drop it without a word.
 		if current.RequireLockfile {
-			return fmt.Errorf("actions policy %q gained the require_lockfile rule after plan, which the API cannot write: changing the policy would remove it. Plan again", policyName)
+			return fmt.Errorf("actions policy %q gained the require_lockfile rule after plan, which the API cannot write: changing the policy would remove it. Change it on GitHub, or leave it out of the manifest", policyName)
 		}
 		id := current.ID
 		payload := map[string]any{

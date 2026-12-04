@@ -94,6 +94,9 @@ func TestActionsPolicy_Validate(t *testing.T) {
 		{name: "type without id", spec: "      enforcement: active\n      rules:\n        restrict_actions_actors:\n          allowed_actors:\n            - {type: Bot}\n", want: "go together"},
 		{name: "role that is not built in", spec: "      enforcement: active\n      rules:\n        restrict_actions_actors:\n          allowed_actors:\n            - role: root\n", want: "invalid role"},
 		{name: "type the API does not have", spec: "      enforcement: active\n      rules:\n        restrict_actions_actors:\n          allowed_actors:\n            - {type: Foo, id: 3}\n", want: "invalid type"},
+		{name: "actors key with no value", spec: "      enforcement: active\n      rules:\n        restrict_actions_actors:\n          allowed_actors:\n", want: "allowed_actors is empty"},
+		{name: "events key with no value", spec: "      enforcement: active\n      rules:\n        restrict_action_events:\n          allowed_events:\n", want: "allowed_events is empty"},
+		{name: "explicit empty lists", spec: "      enforcement: active\n      rules:\n        restrict_actions_actors:\n          allowed_actors: []\n        restrict_action_events:\n          allowed_events: []\n"},
 		{name: "empty event", spec: "      enforcement: active\n      rules:\n        restrict_action_events:\n          allowed_events: [\"\"]\n", want: "empty event"},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
