@@ -402,3 +402,36 @@ func TestImportActionsPolicyReadErrors(t *testing.T) {
 		})
 	}
 }
+
+// require_lockfile set on GitHub between plan and apply: the PUT would drop
+// it without a word, so apply refuses and the policy keeps the rule.
+func TestActionsPolicyGainsLockfileAfterPlan(t *testing.T) {
+	ctx := context.Background()
+	fake := newFakeGitHub("o", "r", propPoliciesState())
+	p := NewProcessor(fake, manifest.NewResolver(fake))
+	repo := &manifest.Repository{Metadata: manifest.RepositoryMetadata{Owner: "o", Name: "r"},
+		Spec: manifest.RepositorySpec{ActionsPolicies: []manifest.ActionsPolicy{{Name: "deploy", Enforcement: "active"}}}}
+	changes, targets, err := p.Plan(ctx, []*manifest.Repository{repo}, PlanOptions{}, nil)
+	if err != nil || len(changes) == 0 {
+		t.Fatalf("plan: changes = %s, err = %v", formatChanges(changes), err)
+	}
+	for _, cp := range fake.s.ActionsPolicies {
+		if cp.Name == "deploy" {
+			cp.Rules = append(cp.Rules, map[string]any{"type": "require_lockfile"})
+		}
+	}
+	failed := false
+	for _, r := range p.Apply(ctx, changes, targets, nil) {
+		if r.Err != nil && strings.Contains(r.Err.Error(), "require_lockfile") {
+			failed = true
+		}
+	}
+	if !failed {
+		t.Error("apply did not refuse a policy that gained require_lockfile")
+	}
+	for _, cp := range fake.s.ActionsPolicies {
+		if cp.Name == "deploy" && (cp.Enforcement != "evaluate" || len(cp.Rules) != 2) {
+			t.Errorf("deploy = %+v, want it untouched", cp)
+		}
+	}
+}

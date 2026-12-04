@@ -310,6 +310,9 @@ func actionsPolicyDeleteChildren(cp *CurrentActionsPolicy) []Change {
 	if cp.WorkflowPath != nil && len(cp.WorkflowPath.Include) > 0 {
 		children = append(children, Change{Type: ChangeDelete, Field: "workflow_path.include", OldValue: cp.WorkflowPath.Include})
 	}
+	if cp.WorkflowPath != nil && len(cp.WorkflowPath.Exclude) > 0 {
+		children = append(children, Change{Type: ChangeDelete, Field: "workflow_path.exclude", OldValue: cp.WorkflowPath.Exclude})
+	}
 	if cp.HasEventsRule {
 		children = append(children, Change{Type: ChangeDelete, Field: "rules.restrict_action_events.allowed_events", OldValue: cp.AllowedEvents})
 	}
@@ -439,6 +442,11 @@ func (p *Processor) applyActionsPolicy(ctx context.Context, c Change, repo *mani
 		current := policies[policyName]
 		if current == nil {
 			return fmt.Errorf("actions policy %q no longer exists on %s/%s", policyName, owner, name)
+		}
+		// The plan refused a policy with require_lockfile, but it can be set
+		// between plan and apply; the PUT would drop it without a word.
+		if current.RequireLockfile {
+			return fmt.Errorf("actions policy %q gained the require_lockfile rule after plan, which the API cannot write: changing the policy would remove it. Plan again", policyName)
 		}
 		id := current.ID
 		payload := map[string]any{
