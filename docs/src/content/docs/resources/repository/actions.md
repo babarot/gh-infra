@@ -4,7 +4,7 @@ sidebar:
   order: 8
 ---
 
-Manage GitHub Actions permissions, SHA pinning, workflow defaults, allowed actions, and fork PR approval policies and workflow settings.
+Manage GitHub Actions permissions, SHA pinning, workflow defaults, allowed actions, fork PR approval policies and workflow settings, and Actions policies (which events may start a workflow).
 
 ## Example
 
@@ -144,6 +144,81 @@ Turning `run_workflows_from_fork_pull_requests` off turns the other three off wi
 
 A repository the same plan makes private or internal is planned with every field the manifest sets, since GitHub has none while it is public; `apply` changes the visibility first.
 
+## Actions Policies
+
+Actions policies (GitHub calls them workflow execution protections) decide which events and which actors may start a workflow in the repository. They are declared in `spec.actions_policies`, next to `actions`, and matched with the policies of the repository by `name`.
+
+```yaml
+reconcile:
+  actions_policies: additive
+
+spec:
+  actions_policies:
+    - name: Allow pull_request_target for auto-merge
+      enforcement: active
+      workflow_path:
+        include:
+          - ".github/workflows/auto-merge.yml"
+      rules:
+        restrict_action_events:
+          allowed_events:
+            - pull_request_target
+        restrict_actions_actors:
+          allowed_actors:
+            - user: octocat
+            - role: write
+            - team: platform
+    - name: Block everything but main
+      enforcement: evaluate
+      workflow_path:
+        include:
+          - "~ALL"
+      rules:
+        restrict_action_events:
+          allowed_events:
+            - push
+```
+
+| Field | Type | Values | Description |
+|-------|------|--------|-------------|
+| `name` | string | | Name of the policy. It is the key: policies are matched by name, and two policies of a repository cannot share one |
+| `enforcement` | string | `active`, `evaluate`, `disabled` | `evaluate` records what the policy would block without blocking it |
+| `workflow_path` | object | | The workflows the policy applies to. Left out, a new policy applies to every workflow and an existing one keeps its workflows |
+| `rules` | object | | The rules of the policy, below |
+
+`workflow_path` takes `include` and `exclude` lists of [fnmatch](https://docs.github.com/en/actions/how-tos/administer/control-workflow-execution) patterns on the path of the workflow (`.github/workflows/deploy.yml`, `.github/workflows/release-*.yml`, `.github/workflows/**`), or `"~ALL"` alone in `include` for every workflow. It needs at least one pattern. A list you leave out keeps its current value; `[]` clears it. `include: []` with an `exclude` list applies the policy to every workflow except those, so to exempt a few workflows write only `exclude` (a new policy gets `include: []`).
+
+| Rule | Description |
+|------|-------------|
+| `restrict_action_events` | Only the events in `allowed_events` can start a workflow |
+| `restrict_actions_actors` | Only the actors in `allowed_actors` can start a workflow |
+
+A rule you leave out is left as it is on GitHub, including rules gh-infra does not manage: `apply` reads the policy and sends its rules back with only the ones you declare changed. `allowed_events` and `allowed_actors` are compared without regard to order, and the list you declare replaces the whole list, so an actor you leave out is removed. An empty list (`[]`) means nobody, or no event, can start a workflow; a key with no value is refused as a likely mistake.
+
+Each actor takes exactly one of these keys:
+
+| Key | Value |
+|-----|-------|
+| `user` | Login of a user |
+| `role` | `admin`, `write` or `maintain` |
+| `custom-role` | Enterprise Cloud custom role name (resolved via API) |
+| `team` | Team slug |
+| `ai` | Slug of a GitHub App, or `id:<number>`: the "AI" tab of GitHub (agents such as Copilot are Apps) |
+| `automation` | `id:<number>`: the "Automations" tab of GitHub (app installations such as Renovate). GitHub has no name for it, so only the ID is accepted |
+| `type` and `id` | The type (`User`, `Bot`, `Team`, `BusinessTeam`, `EnterpriseTeam`, `IntegrationInstallation`, `App`, `RepositoryRole`) and ID GitHub uses, for what the keys above do not cover |
+
+Names are resolved to IDs the way the actors of a [ruleset](../rulesets/) are, and a name GitHub cannot resolve fails `plan`. `id:<number>` is accepted where a name is.
+
+Policies are not deleted unless `reconcile.actions_policies: authoritative` is set and `spec.actions_policies` is in the manifest, as for [rulesets](../rulesets/). `actions_policies: []` with authoritative reconcile deletes every policy of the repository.
+
+:::note
+Only the policies of the repository itself are managed. Policies that apply from the organization or the enterprise, and the default rule GitHub adds to public repositories that blocks `pull_request_target`, are neither read nor changed.
+:::
+
+:::caution
+The `require_lockfile` rule (in preview on GitHub) cannot be managed: GitHub shows it in its UI and returns it from the API, but rejects it in a write, and a write without it removes it. A manifest that declares it is rejected. A policy that has it is read and left alone, but `plan` fails the repository if the manifest would change that policy, because applying the change would remove the rule. Change such a policy on GitHub, or leave it out of the manifest. `import` does not export the rule, and exports Actions policies; actors are written by name where GitHub can say them, and as `id:<number>` or `type` and `id` where it cannot.
+:::
+
 ## What Is Not Managed
 
 The following Actions settings are **not yet supported** by gh-infra:
@@ -153,3 +228,4 @@ The following Actions settings are **not yet supported** by gh-infra:
 - OIDC subject claim customization
 - Custom deployment protection rules of environments (GitHub Apps); environments themselves are managed under [Environments](./environments/)
 - Self-hosted runner configuration
+- Actions policies of organizations and enterprises

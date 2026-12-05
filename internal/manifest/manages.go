@@ -38,6 +38,11 @@ func (s RepositorySpec) ManagesMilestones() bool { return len(s.Milestones) > 0 
 // ManagesActions reports whether Actions settings are managed.
 func (s RepositorySpec) ManagesActions() bool { return s.Actions != nil }
 
+// ManagesActionsPolicies reports whether Actions policies are managed.
+func (s RepositorySpec) ManagesActionsPolicies() bool {
+	return s.ActionsPoliciesSet || len(s.ActionsPolicies) > 0
+}
+
 // ManagesCommitMessageSettings reports whether any setting read from
 // GET /repos/{owner}/{repo} (rather than gh repo view) is managed: auto-merge,
 // the merge and squash commit title and message, and pull requests.

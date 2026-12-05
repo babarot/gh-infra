@@ -139,6 +139,9 @@ func addKeyedPaths(set pathSet, resource, key string, c Change) {
 		base = "branch_protection." + key
 	case manifest.ResourceRuleset:
 		base = "rulesets." + key
+	case manifest.ResourceActionsPolicy:
+		addActionsPolicyPaths(set, "actions_policies."+key, c)
+		return
 	case manifest.ResourceEnvironment:
 		// An environment change may change anything of the environment;
 		// what it shows is checked by its own tests.

@@ -53,6 +53,8 @@ func TestPlanUnreadableManagedSettings(t *testing.T) {
 		labelsCmd     = "label list --repo o/r --json name,color,description --limit 1000"
 		milestonesCmd = "api repos/o/r/milestones?state=all&per_page=100 --paginate"
 		rulesetsCmd   = "api repos/o/r/rulesets --paginate"
+		policiesCmd   = "api repos/o/r/actions/policies?per_page=100&page=1"
+		policyCmd     = "api repos/o/r/actions/policies/1"
 		actionsCmd    = "api repos/o/r/actions/permissions"
 		workflowCmd   = "api repos/o/r/actions/permissions/workflow"
 		selectedCmd   = "api repos/o/r/actions/permissions/selected-actions"
@@ -70,6 +72,14 @@ func TestPlanUnreadableManagedSettings(t *testing.T) {
 	authoritative := &manifest.RepositoryReconcile{
 		Labels:   manifest.Ptr(manifest.CollectionReconcileAuthoritative),
 		Rulesets: manifest.Ptr(manifest.CollectionReconcileAuthoritative),
+		// Actions policies are read the same way.
+		ActionsPolicies: manifest.Ptr(manifest.CollectionReconcileAuthoritative),
+	}
+	policy := manifest.RepositorySpec{ActionsPolicies: []manifest.ActionsPolicy{{Name: "main", Enforcement: "active"}}}
+	onePolicy := func(s *fakeState) {
+		s.ActionsPolicies = []*fakeActionsPolicy{{ID: 1, Name: "main", Enforcement: "active", SourceType: "Repository",
+			Conditions: map[string]any{"workflow_path": map[string]any{"include": []any{"~ALL"}, "exclude": []any{}}},
+			Rules:      []map[string]any{}}}
 	}
 	enabled := func(a manifest.Actions) *manifest.Actions {
 		a.Enabled = manifest.Ptr(true)
@@ -103,6 +113,14 @@ func TestPlanUnreadableManagedSettings(t *testing.T) {
 		{name: "rulesets unparsable", spec: manifest.RepositorySpec{Rulesets: []manifest.Ruleset{{Name: "main", Enforcement: manifest.Ptr("active")}}}, cmd: rulesetsCmd, wantErr: true},
 		{name: "rulesets [] authoritative 404", spec: manifest.RepositorySpec{RulesetsSet: true}, recon: authoritative, cmd: rulesetsCmd, err: notFound, wantErr: true},
 		{name: "rulesets [] additive 404", spec: manifest.RepositorySpec{RulesetsSet: true}, cmd: rulesetsCmd, err: notFound},
+		{name: "actions policies 404", spec: policy, cmd: policiesCmd, err: notFound, wantErr: true},
+		{name: "actions policies 403", spec: policy, cmd: policiesCmd, err: forbidden, wantErr: true},
+		{name: "actions policies 422", spec: policy, cmd: policiesCmd, err: invalid, wantErr: true},
+		{name: "actions policies unparsable", spec: policy, cmd: policiesCmd, wantErr: true},
+		{name: "actions policy 403", spec: policy, cmd: policyCmd, err: forbidden, state: onePolicy, wantErr: true},
+		{name: "actions policy unparsable", spec: policy, cmd: policyCmd, state: onePolicy, wantErr: true},
+		{name: "actions policies [] authoritative 404", spec: manifest.RepositorySpec{ActionsPoliciesSet: true}, recon: authoritative, cmd: policiesCmd, err: notFound, wantErr: true},
+		{name: "actions policies [] additive 404", spec: manifest.RepositorySpec{ActionsPoliciesSet: true}, cmd: policiesCmd, err: notFound},
 		{name: "actions permissions 404", spec: manifest.RepositorySpec{Actions: enabled(manifest.Actions{})}, cmd: actionsCmd, err: notFound, wantErr: true},
 		{name: "actions permissions unparsable", spec: manifest.RepositorySpec{Actions: enabled(manifest.Actions{})}, cmd: actionsCmd, wantErr: true},
 		{name: "workflow permissions 404", spec: manifest.RepositorySpec{Actions: enabled(manifest.Actions{WorkflowPermissions: manifest.Ptr("read")})}, cmd: workflowCmd, err: notFound, wantErr: true},

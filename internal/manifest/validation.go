@@ -76,6 +76,11 @@ func (r *Repository) Validate() error {
 			}
 		}
 	}
+	for i, p := range r.Spec.ActionsPolicies {
+		if err := validateActionsPolicy(fmt.Sprintf("%s: actions_policies[%d]", name, i), p); err != nil {
+			return err
+		}
+	}
 	// Secrets/Variables: element tag validation (unique handled by tags)
 	for i, s := range r.Spec.Secrets {
 		if err := ValidateStruct(fmt.Sprintf("%s: spec.secrets[%d]", name, i), &s); err != nil {

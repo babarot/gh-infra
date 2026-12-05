@@ -1,6 +1,9 @@
 package repository
 
-import "time"
+import (
+	"encoding/json"
+	"time"
+)
 
 // LabelUsage holds usage statistics for a label (for mirror mode display).
 type LabelUsage struct {
@@ -31,6 +34,7 @@ type CurrentState struct {
 	Milestones       map[string]*CurrentMilestone        // title → milestone
 	Environments     map[string]*CurrentEnvironment      // lowercase name → environment; nil when not read
 	Actions          CurrentActions
+	ActionsPolicies  map[string]*CurrentActionsPolicy // name → policy of the repository; nil when not read
 	Pages            CurrentPages
 
 	// Unread is what import (a fetch without a spec) could not read, by
@@ -242,4 +246,43 @@ type CurrentSelectedActions struct {
 	GithubOwnedAllowed bool
 	VerifiedAllowed    bool
 	PatternsAllowed    []string
+}
+
+// CurrentActionsPolicy is an Actions policy of the repository as GitHub
+// reports it. Rules keeps every rule as GitHub has it, so that an update
+// sends back the ones the manifest leaves out, and the types gh-infra does not model.
+type CurrentActionsPolicy struct {
+	ID          int
+	Name        string
+	Enforcement string
+	// WorkflowPath is the workflow_path condition; nil when GitHub reports
+	// none.
+	WorkflowPath *CurrentActionsPolicyPaths
+	Rules        []CurrentActionsPolicyRule
+
+	// What gh-infra models of Rules.
+	AllowedEvents   []string // restrict_action_events; nil without the rule
+	HasEventsRule   bool
+	Actors          []CurrentPolicyActor // restrict_actions_actors; nil without the rule
+	HasActorsRule   bool
+	RequireLockfile bool
+}
+
+// CurrentPolicyActor is an allowed actor of a policy: an ID and the type
+// that says what the ID is.
+type CurrentPolicyActor struct {
+	ID   int
+	Type string
+}
+
+// CurrentActionsPolicyPaths are the workflow_path patterns of a policy.
+type CurrentActionsPolicyPaths struct {
+	Include []string
+	Exclude []string
+}
+
+// CurrentActionsPolicyRule is a rule as GitHub reports it.
+type CurrentActionsPolicyRule struct {
+	Type       string
+	Parameters json.RawMessage // empty for a rule without parameters
 }

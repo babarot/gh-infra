@@ -42,3 +42,36 @@ spec:
 - `fork_pr_workflows.*`: four bools, API names; left-out fields keep their value; `apply` reads the current four and PUTs all of them (`run_workflows_from_fork_pull_requests` is required in every PUT), then reads again and fails if GitHub did not keep them. A repo the same plan makes private is planned with every field the manifest sets
 
 Prefer `workflow_permissions: read` and `can_approve_pull_requests: false` unless the repo needs stronger automation.
+
+## Actions Policies
+
+`spec.actions_policies` (workflow execution protections), matched with the repository's own policies by `name`. Policies of the organization or enterprise, and GitHub's default `pull_request_target` block for public repos, are neither read nor changed.
+
+```yaml
+reconcile:
+  actions_policies: additive     # authoritative deletes undeclared policies
+spec:
+  actions_policies:
+    - name: Allow pull_request_target for auto-merge
+      enforcement: active        # required: active | evaluate | disabled
+      workflow_path:             # optional; left out: new = every workflow, existing = kept
+        include: [".github/workflows/auto-merge.yml"]   # fnmatch patterns, or ["~ALL"] alone
+        exclude: []              # [] clears; a list left out keeps its value. include: [] + exclude = every workflow except those
+      rules:
+        restrict_action_events:
+          allowed_events: [pull_request_target]   # compared without regard to order
+        restrict_actions_actors:
+          allowed_actors:        # replaces the whole list; order ignored
+            - user: octocat      # exactly one key per actor
+            - role: write        # admin | write | maintain
+            - team: platform     # also: custom-role, ai (slug or id:N), automation (id:N only)
+            - {type: Bot, id: 5} # the API's own form, for any other type
+```
+
+- `rules` is keyed by rule type: `restrict_action_events` and `restrict_actions_actors` only; `require_lockfile` is rejected (the API reads it but rejects it in a write). A rule left out is left alone, including rules gh-infra does not model: `apply` reads the policy and PUTs the full rules array with only the declared rules changed
+- `validate` rejects: a missing or unknown `enforcement`; `workflow_path` with no pattern; `~ALL` mixed with other `include` patterns or in `exclude`; empty or repeated events
+- A policy's conditions and rules are not in the list API, so `plan` reads each policy on its own; two policies with one name fail the repo (matched by name)
+- `evaluate` is accepted on a user-owned public repo (the docs say Enterprise only; observed to work)
+- Actor names resolve like ruleset bypass actors; an unresolvable name fails `plan`. `automation` (the "Automations" tab) has no name, so it is `id:N` only; `validate` rejects an actor with no key or more than one
+- A policy that has `require_lockfile` (set in the GitHub UI) is read and left alone, but changing it fails `plan` (a write cannot carry the rule and without it the rule is removed); delete is fine. `import` does not export the rule
+- Exported by `import` (actors by name where possible, else `id:N` or `type`+`id`)

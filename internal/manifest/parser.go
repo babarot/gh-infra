@@ -443,6 +443,7 @@ func emptyOverrideWarnings(defaults *RepositorySetDefaults, entry RepositorySpec
 	check("labels", "label", entry.LabelsSet, len(entry.Labels), len(defaults.Spec.Labels), LabelsReconcileMode(repo.Reconcile, repo.Spec.LabelSync))
 	check("rulesets", "ruleset", entry.RulesetsSet, len(entry.Rulesets), len(defaults.Spec.Rulesets), RulesetsReconcileMode(repo.Reconcile))
 	check("branch_protection", "branch protection rule", entry.BranchProtectionSet, len(entry.BranchProtection), len(defaults.Spec.BranchProtection), BranchProtectionReconcileMode(repo.Reconcile))
+	check("actions_policies", "Actions policy", entry.ActionsPoliciesSet, len(entry.ActionsPolicies), len(defaults.Spec.ActionsPolicies), ActionsPoliciesReconcileMode(repo.Reconcile))
 	return warnings
 }
 
@@ -560,6 +561,10 @@ func mergeSpecs(defaults *RepositorySetDefaults, override RepositorySpec) Reposi
 		result.Rulesets = mergeOrEmpty(result.Rulesets, override.Rulesets, mergeRulesets)
 		result.RulesetsSet = true
 	}
+	if override.ActionsPoliciesSet {
+		result.ActionsPolicies = mergeOrEmpty(result.ActionsPolicies, override.ActionsPolicies, mergeActionsPolicies)
+		result.ActionsPoliciesSet = true
+	}
 	if override.SecretsSet {
 		result.Secrets = mergeOrEmpty(result.Secrets, override.Secrets, mergeSecrets)
 		result.SecretsSet = true
@@ -609,6 +614,9 @@ func mergeReconcile(defaults *RepositorySetDefaults, override *RepositoryReconci
 	}
 	if override.Rulesets != nil {
 		result.Rulesets = override.Rulesets
+	}
+	if override.ActionsPolicies != nil {
+		result.ActionsPolicies = override.ActionsPolicies
 	}
 	if override.DeploymentBranchPolicies != nil {
 		result.DeploymentBranchPolicies = override.DeploymentBranchPolicies
@@ -886,6 +894,13 @@ func mergeBranchProtectionEntry(base, override BranchProtection) BranchProtectio
 // for entries with the same name; new rulesets are appended.
 func mergeRulesets(base, override []Ruleset) []Ruleset {
 	return mergeByKey(base, override, func(rs Ruleset) string { return rs.Name })
+}
+
+// mergeActionsPolicies merges two Actions policy slices by name. Override
+// policies take precedence for entries with the same name; new policies are
+// appended.
+func mergeActionsPolicies(base, override []ActionsPolicy) []ActionsPolicy {
+	return mergeByKey(base, override, func(p ActionsPolicy) string { return p.Name })
 }
 
 // mergeSecrets merges two secret slices by name. Override secrets take precedence

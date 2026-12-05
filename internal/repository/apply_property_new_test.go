@@ -62,6 +62,12 @@ func TestApplyPropertiesNewRepository(t *testing.T) {
 				},
 			},
 		}}}},
+		{name: "actions policies", spec: manifest.RepositorySpec{ActionsPolicies: []manifest.ActionsPolicy{
+			{Name: "lock", Enforcement: "active"},
+			{Name: "events", Enforcement: "evaluate",
+				WorkflowPath: &manifest.ActionsPolicyWorkflowPath{Include: []string{".github/workflows/*.yml"}},
+				Rules:        manifest.ActionsPolicyRules{RestrictActionEvents: &manifest.ActionsPolicyEvents{AllowedEvents: []string{"push"}}}},
+		}}},
 		{name: "branch protection waits for a branch",
 			spec: manifest.RepositorySpec{BranchProtection: []manifest.BranchProtection{{Pattern: "main", RequiredReviews: iptr(1)}}},
 			deferred: func(c Change) bool {
