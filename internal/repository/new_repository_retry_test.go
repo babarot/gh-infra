@@ -36,9 +36,11 @@ func TestIsWriteCommand(t *testing.T) {
 	}
 }
 
-// notFoundRunner answers the first failures commands with 404.
+// notFoundRunner answers the first failures commands with 404, or with
+// GraphQL's answer for a repository it cannot resolve.
 type notFoundRunner struct {
 	failures int
+	graphQL  bool
 	calls    int
 }
 
@@ -49,6 +51,9 @@ func (r *notFoundRunner) Run(ctx context.Context, args ...string) ([]byte, error
 func (r *notFoundRunner) RunWithStdin(context.Context, []byte, ...string) ([]byte, error) {
 	r.calls++
 	if r.calls <= r.failures {
+		if r.graphQL {
+			return nil, errors.New("GraphQL: Could not resolve to a Repository with the name 'o/r'. (repository)")
+		}
 		return nil, fmt.Errorf("%w: Not Found", gh.ErrNotFound)
 	}
 	return []byte("ok"), nil
@@ -61,16 +66,18 @@ func TestNewRepositoryRunnerRetries(t *testing.T) {
 	for _, tt := range []struct {
 		name      string
 		args      []string
+		graphQL   bool
 		failures  int
 		wantCalls int
 		wantErr   bool
 	}{
-		{"write retried until it succeeds", write, 2, 3, false},
-		{"write gives up after the last delay", write, n + 5, n + 1, true},
-		{"read not retried", read, 1, 1, true},
+		{"write retried until it succeeds", write, false, 2, 3, false},
+		{"gh repo edit retried on GraphQL's not found", []string{"repo", "edit", "o/r", "--add-topic", "go"}, true, 2, 3, false},
+		{"write gives up after the last delay", write, false, n + 5, n + 1, true},
+		{"read not retried", read, false, 1, 1, true},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
-			inner := &notFoundRunner{failures: tt.failures}
+			inner := &notFoundRunner{failures: tt.failures, graphQL: tt.graphQL}
 			var sleeps []time.Duration
 			p := NewProcessor(inner, nil)
 			p.sleep = func(_ context.Context, d time.Duration) error {
@@ -78,7 +85,7 @@ func TestNewRepositoryRunnerRetries(t *testing.T) {
 				return nil
 			}
 			_, err := p.forNewRepository().runner.Run(context.Background(), tt.args...)
-			if (err != nil) != tt.wantErr || err != nil && !errors.Is(err, gh.ErrNotFound) {
+			if (err != nil) != tt.wantErr || err != nil && !gh.IsRepoNotFound(err) {
 				t.Fatalf("err = %v, want error %v", err, tt.wantErr)
 			}
 			if inner.calls != tt.wantCalls {

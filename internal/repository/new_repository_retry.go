@@ -2,7 +2,6 @@ package repository
 
 import (
 	"context"
-	"errors"
 	"slices"
 	"time"
 
@@ -49,7 +48,9 @@ func (r newRepositoryRunner) RunWithStdin(ctx context.Context, body []byte, args
 func (r newRepositoryRunner) retry(ctx context.Context, args []string, run func() ([]byte, error)) ([]byte, error) {
 	for attempt := 0; ; attempt++ {
 		out, err := run()
-		if err == nil || !errors.Is(err, gh.ErrNotFound) || attempt >= len(newRepositoryRetryDelays) {
+		// gh repo edit resolves the repository through GraphQL first, which
+		// says "Could not resolve to a Repository" rather than 404.
+		if err == nil || !gh.IsRepoNotFound(err) || attempt >= len(newRepositoryRetryDelays) {
 			return out, err
 		}
 		logger.Debug("404 from a new repository, retrying", "args", args, "attempt", attempt+1)
