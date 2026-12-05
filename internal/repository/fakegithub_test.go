@@ -39,6 +39,11 @@ type fakeGitHub struct {
 	// defaultLabels are the labels GitHub creates in a new repository; an
 	// organization can change them.
 	defaultLabels []fakeLabel
+	// unknownWrites is how many writes after gh repo create are answered
+	// with 404 and not made: GitHub does not know a new repository on every
+	// endpoint for a few seconds (seen 2026-12, on Actions permissions).
+	unknownWrites int
+	created       bool
 }
 
 type fakeState struct {
@@ -231,7 +236,8 @@ func (f *fakeGitHub) handle(body []byte, args []string) ([]byte, error) {
 	// too, so restore a deep copy.
 	var before []byte
 	readOnly := f.s.Repo.Archived && !strings.HasPrefix(cmd, "repo unarchive ")
-	if readOnly {
+	unknown := f.created && f.unknownWrites > 0 && f.aboutRepository(args)
+	if readOnly || unknown {
 		before, _ = json.Marshal(f.s)
 	}
 	if f.missing && f.aboutRepository(args) && !strings.HasPrefix(cmd, "repo create ") {
@@ -243,6 +249,12 @@ func (f *fakeGitHub) handle(body []byte, args []string) ([]byte, error) {
 		return nil, fakeStatus(gh.ErrNotFound, "Not Found")
 	}
 	out, wrote, err := f.dispatch(body, args)
+	if unknown && wrote {
+		f.unknownWrites--
+		f.s = fakeState{}
+		_ = json.Unmarshal(before, &f.s)
+		return nil, fakeStatus(gh.ErrNotFound, "Not Found")
+	}
 	if readOnly && wrote {
 		f.s = fakeState{}
 		_ = json.Unmarshal(before, &f.s)
@@ -387,6 +399,7 @@ func (f *fakeGitHub) repoCmd(args []string) ([]byte, bool, error) {
 		// A new repository has no commit, so no branch yet.
 		f.s.Repo.DefaultBranch = ""
 		f.missing = false
+		f.created = true
 		return nil, true, nil
 	case "archive", "unarchive":
 		if !slices.Contains(args, "--yes") {

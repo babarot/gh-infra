@@ -61,11 +61,11 @@ func (p *Processor) Apply(ctx context.Context, changes []Change, repos []*manife
 				continue
 			}
 			reporter.UpdateStatus(g.name, "applying "+applyStatusTarget(c)+"...")
-			cctx := ctx
+			cctx, cp := ctx, p
 			if created {
-				cctx = withNewRepository(ctx)
+				cctx, cp = withNewRepository(ctx), p.forNewRepository()
 			}
-			result := p.applyChange(cctx, c, repoMap[c.Name])
+			result := cp.applyChange(cctx, c, repoMap[c.Name])
 			results = append(results, result)
 			if result.Err != nil {
 				reporter.Step(g.name, StepFailed)
@@ -289,8 +289,9 @@ func (p *Processor) createRepo(ctx context.Context, repo *manifest.Repository) e
 		return notCreatedError{wrapError(err, fullName, "create")}
 	}
 
-	// Apply remaining settings via gh repo edit
-	return p.applyAllSettings(ctx, repo)
+	// GitHub may answer the first writes to the repository it has just
+	// made with 404: forNewRepository retries them.
+	return p.forNewRepository().applyAllSettings(ctx, repo)
 }
 
 func (p *Processor) applyAllSettings(ctx context.Context, repo *manifest.Repository) error {
@@ -1486,15 +1487,15 @@ func wrapError(err error, repo, field string) error {
 	if err == nil {
 		return nil
 	}
-	if errors.Is(err, gh.ErrNotFound) {
-		return fmt.Errorf("%s not found", repo)
-	}
 	if errors.Is(err, gh.ErrForbidden) {
 		return fmt.Errorf("no permission to edit %s %s: check token scopes: %w", repo, field, err)
 	}
 	if errors.Is(err, gh.ErrValidation) {
 		return fmt.Errorf("validation failed for %s %s: %w", repo, field, err)
 	}
+	// A 404 falls here too: the repository may exist while a setting of it
+	// does not, or GitHub does not know it yet, so say which setting and
+	// keep GitHub's answer rather than "<repo> not found".
 	return fmt.Errorf("update %s %s: %w", repo, field, err)
 }
 
