@@ -5,6 +5,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/babarot/gh-infra/internal/manifest"
 )
@@ -107,58 +108,72 @@ func TestApplyPropertiesNewRepository(t *testing.T) {
 			Archived: bptr(true), Labels: []manifest.Label{{Name: "feature", Color: "00ff00"}},
 		}},
 	} {
-		t.Run(tt.name, func(t *testing.T) {
-			ctx := context.Background()
-			labels := tt.defaultLabels
-			if labels == nil {
-				labels = githubDefaultLabels
+		// unknownWrites: GitHub answers the first writes after the create
+		// with 404, which apply retries.
+		for _, unknownWrites := range []int{0, 2} {
+			name := tt.name
+			if unknownWrites > 0 {
+				name += " while GitHub does not know the repository yet"
 			}
-			fake := newMissingFakeGitHub("o", "r", labels)
-			fake.s.Org = propRulesState().Org
-			fake.s.NoSecretScanning = tt.noSecretScanning
-			p := NewProcessor(fake, manifest.NewResolver(fake))
-			repo := &manifest.Repository{
-				Metadata:  manifest.RepositoryMetadata{Owner: "o", Name: "r"},
-				Reconcile: tt.recon,
-				Spec:      tt.spec,
-			}
+			t.Run(name, func(t *testing.T) {
+				ctx := context.Background()
+				labels := tt.defaultLabels
+				if labels == nil {
+					labels = githubDefaultLabels
+				}
+				fake := newMissingFakeGitHub("o", "r", labels)
+				fake.s.Org = propRulesState().Org
+				fake.s.NoSecretScanning = tt.noSecretScanning
+				fake.unknownWrites = unknownWrites
+				p := NewProcessor(fake, manifest.NewResolver(fake))
+				p.sleep = func(context.Context, time.Duration) error { return nil }
+				repo := &manifest.Repository{
+					Metadata:  manifest.RepositoryMetadata{Owner: "o", Name: "r"},
+					Reconcile: tt.recon,
+					Spec:      tt.spec,
+				}
 
-			changes, targets, err := p.Plan(ctx, []*manifest.Repository{repo}, PlanOptions{}, nil)
-			if err != nil {
-				t.Fatal(err)
-			}
-			if len(changes) == 0 || !isRepositoryCreate(changes[0]) {
-				t.Fatalf("plan = %s, want the create first", formatChanges(changes))
-			}
-			// An archive goes last, after everything else of the run.
-			var others, archives []Change
-			for _, c := range changes {
-				if IsArchive(c) {
-					archives = append(archives, c)
-				} else {
-					others = append(others, c)
+				changes, targets, err := p.Plan(ctx, []*manifest.Repository{repo}, PlanOptions{}, nil)
+				if err != nil {
+					t.Fatal(err)
 				}
-			}
-			results := append(p.Apply(ctx, others, targets, nil), p.Apply(ctx, archives, targets, nil)...)
-			for _, r := range results {
-				if r.Err != nil {
-					t.Errorf("apply %s %s: %v\nwrites: %s", r.Change.Resource, r.Change.Field, r.Err, strings.Join(fake.writes, "\n  "))
+				if len(changes) == 0 || !isRepositoryCreate(changes[0]) {
+					t.Fatalf("plan = %s, want the create first", formatChanges(changes))
 				}
-			}
+				// An archive goes last, after everything else of the run.
+				var others, archives []Change
+				for _, c := range changes {
+					if IsArchive(c) {
+						archives = append(archives, c)
+					} else {
+						others = append(others, c)
+					}
+				}
+				results := append(p.Apply(ctx, others, targets, nil), p.Apply(ctx, archives, targets, nil)...)
+				for _, r := range results {
+					if r.Err != nil {
+						t.Errorf("apply %s %s: %v\nwrites: %s", r.Change.Resource, r.Change.Field, r.Err, strings.Join(fake.writes, "\n  "))
+					}
+				}
 
-			next, _, err := p.Plan(ctx, []*manifest.Repository{repo}, PlanOptions{}, nil)
-			if err != nil {
-				t.Fatal(err)
-			}
-			for _, c := range next {
-				if tt.deferred == nil || !tt.deferred(c) {
-					t.Errorf("the next plan shows %s %s %s, which the create should have applied", c.Type, c.Resource, c.Field)
+				next, _, err := p.Plan(ctx, []*manifest.Repository{repo}, PlanOptions{}, nil)
+				if err != nil {
+					t.Fatal(err)
 				}
-			}
-			if tt.deferred != nil && len(next) == 0 {
-				t.Error("the next plan shows nothing, but the create leaves something to it")
-			}
-		})
+				for _, c := range next {
+					if tt.deferred == nil || !tt.deferred(c) {
+						t.Errorf("the next plan shows %s %s %s, which the create should have applied", c.Type, c.Resource, c.Field)
+					}
+				}
+				if tt.deferred != nil && len(next) == 0 {
+					t.Error("the next plan shows nothing, but the create leaves something to it")
+				}
+				// The create is the only write when nothing follows it.
+				if fake.unknownWrites > 0 && len(fake.writes) > 1 {
+					t.Errorf("%d writes were not tried while GitHub did not know the repository", fake.unknownWrites)
+				}
+			})
+		}
 	}
 }
 
