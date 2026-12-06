@@ -32,6 +32,20 @@ type fakeActionsPolicy struct {
 // returns require_lockfile (set in its UI) but rejects it in a POST or PUT.
 var fakePolicyRuleTypes = []string{"restrict_action_events", "restrict_actions_actors"}
 
+// fakePolicyEvents are the events restrict_action_events takes, as the REST
+// docs list them. Any other is a 422 (observed: "Invalid property /rules/0:
+// data matches no possible input").
+var fakePolicyEvents = []string{
+	"branch_protection_rule", "check_run", "check_suite", "create", "delete",
+	"deployment", "deployment_status", "discussion", "discussion_comment", "fork",
+	"gollum", "image_version", "issue_comment", "issues", "label", "merge_group",
+	"milestone", "page_build", "project", "project_card", "project_column",
+	"public", "pull_request", "pull_request_review", "pull_request_review_comment",
+	"pull_request_target", "push", "registry_package", "release",
+	"repository_dispatch", "schedule", "status", "watch", "workflow_call",
+	"workflow_dispatch", "workflow_run",
+}
+
 func (f *fakeGitHub) policyResponse(p *fakeActionsPolicy, full bool) map[string]any {
 	out := map[string]any{
 		"id":          p.ID,
@@ -98,7 +112,7 @@ func (f *fakeGitHub) apiActionsPolicies(sub, method string, body []byte) ([]byte
 			}
 			return mustJSON(map[string]any{"total_count": len(all), "policies": list}), false, nil
 		case "POST":
-			p, err := parseFakePolicy(body, nil)
+			p, err := f.parseFakePolicy(body, nil)
 			if err != nil {
 				return nil, false, err
 			}
@@ -127,7 +141,7 @@ func (f *fakeGitHub) apiActionsPolicies(sub, method string, body []byte) ([]byte
 	}
 	switch method {
 	case "PUT":
-		next, err := parseFakePolicy(body, p)
+		next, err := f.parseFakePolicy(body, p)
 		if err != nil {
 			return nil, false, err
 		}
@@ -147,7 +161,7 @@ func (f *fakeGitHub) apiActionsPolicies(sub, method string, body []byte) ([]byte
 // otherwise (documented, not observed). Observed on GitHub: include: []
 // with an exclude list means every workflow except those; an include left out
 // is a 422 (the fake stores the lists and does not match workflows).
-func parseFakePolicy(body []byte, current *fakeActionsPolicy) (*fakeActionsPolicy, error) {
+func (f *fakeGitHub) parseFakePolicy(body []byte, current *fakeActionsPolicy) (*fakeActionsPolicy, error) {
 	var in map[string]json.RawMessage
 	if err := json.Unmarshal(body, &in); err != nil {
 		return nil, errUnknown
@@ -193,7 +207,7 @@ func parseFakePolicy(body []byte, current *fakeActionsPolicy) (*fakeActionsPolic
 		p.Conditions = conditions
 	}
 	if raw, ok := in["rules"]; ok {
-		rules, err := parseFakePolicyRules(raw)
+		rules, err := f.parseFakePolicyRules(raw)
 		if err != nil {
 			return nil, err
 		}
@@ -258,8 +272,9 @@ func toAnyList(in []string) []any {
 }
 
 // parseFakePolicyRules reads the rules array. restrict_action_events needs
-// its allowed_events; a type may appear once.
-func parseFakePolicyRules(raw json.RawMessage) ([]map[string]any, error) {
+// its allowed_events, each one GitHub knows; a type may appear once. GitHub
+// stores a bot sent as a User actor as a Bot (observed), so the fake does too.
+func (f *fakeGitHub) parseFakePolicyRules(raw json.RawMessage) ([]map[string]any, error) {
 	var in []map[string]any
 	if err := json.Unmarshal(raw, &in); err != nil {
 		return nil, fakeStatus(gh.ErrValidation, "rules must be a list of objects")
@@ -277,8 +292,27 @@ func parseFakePolicyRules(raw json.RawMessage) ([]map[string]any, error) {
 		seen[typ] = true
 		if typ == "restrict_action_events" {
 			params, _ := rule["parameters"].(map[string]any)
-			if _, ok := params["allowed_events"].([]any); !ok {
+			events, ok := params["allowed_events"].([]any)
+			if !ok {
 				return nil, fakeStatus(gh.ErrValidation, "restrict_action_events requires allowed_events")
+			}
+			for _, e := range events {
+				if s, _ := e.(string); !slices.Contains(fakePolicyEvents, s) {
+					return nil, fakeStatus(gh.ErrValidation, "Invalid property /rules: data matches no possible input")
+				}
+			}
+		}
+		if typ == "restrict_actions_actors" {
+			params, _ := rule["parameters"].(map[string]any)
+			actors, _ := params["allowed_actors"].([]any)
+			for _, a := range actors {
+				actor, _ := a.(map[string]any)
+				if actor["type"] != "User" {
+					continue
+				}
+				if id, ok := actor["id"].(float64); ok && isFakeBot(f.userLogin(int(id))) {
+					actor["type"] = "Bot"
+				}
 			}
 		}
 		rules = append(rules, rule)

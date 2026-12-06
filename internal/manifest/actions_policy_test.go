@@ -98,6 +98,7 @@ func TestActionsPolicy_Validate(t *testing.T) {
 		{name: "events key with no value", spec: "      enforcement: active\n      rules:\n        restrict_action_events:\n          allowed_events:\n", want: "allowed_events is empty"},
 		{name: "explicit empty lists", spec: "      enforcement: active\n      rules:\n        restrict_actions_actors:\n          allowed_actors: []\n        restrict_action_events:\n          allowed_events: []\n"},
 		{name: "empty event", spec: "      enforcement: active\n      rules:\n        restrict_action_events:\n          allowed_events: [\"\"]\n", want: "empty event"},
+		{name: "unknown event", spec: "      enforcement: active\n      rules:\n        restrict_action_events:\n          allowed_events: [push, pull_requests]\n", want: `unknown event "pull_requests"`},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			_, err := parseEnvironmentsYAML(t, "  actions_policies:\n    - name: p\n"+tt.spec)

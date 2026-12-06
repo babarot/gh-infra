@@ -125,6 +125,9 @@ func validateActionsPolicy(where string, p ActionsPolicy) error {
 			if strings.TrimSpace(e) == "" {
 				return fmt.Errorf("%s (%s): rules.restrict_action_events.allowed_events must not contain an empty event", where, p.Name)
 			}
+			if !slices.Contains(actionsPolicyEvents, e) {
+				return fmt.Errorf("%s (%s): rules.restrict_action_events.allowed_events: unknown event %q; see https://docs.github.com/en/rest/actions/policies for the events GitHub takes", where, p.Name, e)
+			}
 			if _, dup := seen[e]; dup {
 				return fmt.Errorf("%s (%s): rules.restrict_action_events.allowed_events lists %q twice", where, p.Name, e)
 			}
@@ -132,6 +135,20 @@ func validateActionsPolicy(where string, p ActionsPolicy) error {
 		}
 	}
 	return nil
+}
+
+// actionsPolicyEvents are the events restrict_action_events takes, as the
+// REST docs list them (https://docs.github.com/en/rest/actions/policies).
+// GitHub rejects any other with a 422 at apply.
+var actionsPolicyEvents = []string{
+	"branch_protection_rule", "check_run", "check_suite", "create", "delete",
+	"deployment", "deployment_status", "discussion", "discussion_comment", "fork",
+	"gollum", "image_version", "issue_comment", "issues", "label", "merge_group",
+	"milestone", "page_build", "project", "project_card", "project_column",
+	"public", "pull_request", "pull_request_review", "pull_request_review_comment",
+	"pull_request_target", "push", "registry_package", "release",
+	"repository_dispatch", "schedule", "status", "watch", "workflow_call",
+	"workflow_dispatch", "workflow_run",
 }
 
 // policyActorTypes are the actor types the API takes.

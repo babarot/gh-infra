@@ -63,7 +63,7 @@ func propPoliciesState() fakeState {
 	}
 	s.NextPolicyID = 4
 	s.Org = fakeOrg{
-		Users:       map[string]int{"alice": 1, "bob": 2},
+		Users:       map[string]int{"alice": 1, "bob": 2, "renovate[bot]": 29139614},
 		Teams:       map[string]int{"platform": 11},
 		Apps:        map[string]int{"ci": 7},
 		CustomRoles: map[string]int{"triage-plus": 99},
@@ -136,6 +136,21 @@ func TestApplyPropertiesActionsPolicies(t *testing.T) {
 				manifest.ActionsPolicyActor{User: "alice"}, manifest.ActionsPolicyActor{Team: "platform"},
 				manifest.ActionsPolicyActor{AI: "ci"}, manifest.ActionsPolicyActor{Automation: "id:122930585"},
 				manifest.ActionsPolicyActor{CustomRole: "triage-plus"}, manifest.ActionsPolicyActor{Type: "Bot", ID: 5})}},
+		}}},
+		// GitHub stores a bot written as user: as a Bot; plan must send it so.
+		{name: "a bot as a user", spec: manifest.RepositorySpec{ActionsPolicies: []manifest.ActionsPolicy{
+			{Name: "main", Enforcement: "active", Rules: manifest.ActionsPolicyRules{RestrictActionsActors: actors(
+				manifest.ActionsPolicyActor{User: "renovate[bot]"})}},
+		}}},
+		{name: "a bot as a user by ID", spec: manifest.RepositorySpec{ActionsPolicies: []manifest.ActionsPolicy{
+			{Name: "new", Enforcement: "active", Rules: manifest.ActionsPolicyRules{RestrictActionsActors: actors(
+				manifest.ActionsPolicyActor{User: "id:29139614"}, manifest.ActionsPolicyActor{User: "alice"})}},
+		}}},
+		// import writes a user GitHub cannot name (deleted) as id:<number>;
+		// plan takes it as a User, as before the lookup of its type.
+		{name: "a user GitHub cannot find, by ID", spec: manifest.RepositorySpec{ActionsPolicies: []manifest.ActionsPolicy{
+			{Name: "main", Enforcement: "active", Rules: manifest.ActionsPolicyRules{RestrictActionsActors: actors(
+				manifest.ActionsPolicyActor{User: "id:777"})}},
 		}}},
 		{name: "actors added to a policy without them", spec: manifest.RepositorySpec{ActionsPolicies: []manifest.ActionsPolicy{
 			{Name: "deploy", Enforcement: "evaluate", Rules: manifest.ActionsPolicyRules{RestrictActionsActors: actors(manifest.ActionsPolicyActor{Role: "admin"})}},
@@ -239,7 +254,9 @@ func TestActionsPolicyUnknownActorFailsPlan(t *testing.T) {
 }
 
 // Export writes the actors by name where GitHub can say them, and by ID
-// where it cannot.
+// where it cannot. A bot GitHub can name is written as user:, the form plan
+// sends as a Bot, so import --into keeps a manifest that says it so; one it
+// cannot stays type and id, since user: id:<number> would be sent as a User.
 func TestExportActionsPolicyActors(t *testing.T) {
 	fake := newFakeGitHub("o", "r", propPoliciesState())
 	p := NewProcessor(fake, manifest.NewResolver(fake))
@@ -249,7 +266,8 @@ func TestExportActionsPolicyActors(t *testing.T) {
 	}
 	cur.ActionsPolicies["main"].Actors = append(cur.ActionsPolicies["main"].Actors,
 		CurrentPolicyActor{ID: 11, Type: "Team"}, CurrentPolicyActor{ID: 7, Type: "App"},
-		CurrentPolicyActor{ID: 55, Type: "IntegrationInstallation"}, CurrentPolicyActor{ID: 9, Type: "Bot"})
+		CurrentPolicyActor{ID: 55, Type: "IntegrationInstallation"}, CurrentPolicyActor{ID: 9, Type: "Bot"},
+		CurrentPolicyActor{ID: 29139614, Type: "Bot"})
 	got := ToManifest(context.Background(), cur, manifest.NewResolver(fake))
 	var main manifest.ActionsPolicy
 	for _, mp := range got.Spec.ActionsPolicies {
@@ -259,7 +277,7 @@ func TestExportActionsPolicyActors(t *testing.T) {
 	}
 	want := []manifest.ActionsPolicyActor{
 		{User: "alice"}, {Role: "write"}, {Team: "platform"}, {AI: "ci"},
-		{Automation: "id:55"}, {Type: "Bot", ID: 9},
+		{Automation: "id:55"}, {Type: "Bot", ID: 9}, {User: "renovate[bot]"},
 	}
 	if main.Rules.RestrictActionsActors == nil || !slices.Equal(main.Rules.RestrictActionsActors.AllowedActors, want) {
 		t.Errorf("actors = %+v, want %+v", main.Rules.RestrictActionsActors, want)

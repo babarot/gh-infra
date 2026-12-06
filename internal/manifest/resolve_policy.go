@@ -3,12 +3,16 @@ package manifest
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
+
+	"github.com/babarot/gh-infra/internal/gh"
 )
 
 // Actor types of an Actions policy, as the GitHub API names them.
 const (
 	PolicyActorUser         = "User"
+	PolicyActorBot          = "Bot"
 	PolicyActorRole         = "RepositoryRole"
 	PolicyActorTeam         = "Team"
 	PolicyActorApp          = "App"
@@ -45,14 +49,11 @@ func (r *Resolver) resolveActionsPolicyActor(ctx context.Context, a ActionsPolic
 	switch {
 
 	case a.User != "":
-		if id, ok := parseIDPrefix(a.User); ok {
-			return ResolvedPolicyActor{ID: id, Type: PolicyActorUser}, nil
-		}
-		id, err := r.resolveUserID(ctx, a.User)
+		ra, err := r.resolvePolicyUser(ctx, a.User)
 		if err != nil {
 			return ResolvedPolicyActor{}, fmt.Errorf("resolve user %q: %w", a.User, err)
 		}
-		return ResolvedPolicyActor{ID: id, Type: PolicyActorUser}, nil
+		return ra, nil
 
 	case a.Role != "":
 		id, ok := roleIDs[a.Role]
@@ -92,6 +93,40 @@ func (r *Resolver) resolveActionsPolicyActor(ctx context.Context, a ActionsPolic
 	return ResolvedPolicyActor{}, fmt.Errorf("actor has none of user, role, custom-role, team, ai, automation, or type with id")
 }
 
+// resolvePolicyUser looks up a user, by login or as id:<number>, with its
+// type: GitHub stores a bot sent as a User as a Bot, so a bot is sent as one
+// or the next plan would show it changed again.
+//
+// An id:<number> GitHub cannot find is sent as a User, as it was before the
+// lookup: import writes a user it cannot name (one deleted, say) in that
+// form, and a manifest import writes must plan. A bot it cannot name is
+// exported as type and id instead.
+func (r *Resolver) resolvePolicyUser(ctx context.Context, user string) (ResolvedPolicyActor, error) {
+	path := "users/" + user
+	id, byID := parseIDPrefix(user)
+	if byID {
+		path = fmt.Sprintf("user/%d", id)
+	}
+	out, err := r.runner.Run(ctx, "api", path)
+	if byID && errors.Is(err, gh.ErrNotFound) {
+		return ResolvedPolicyActor{ID: id, Type: PolicyActorUser}, nil
+	}
+	if err != nil {
+		return ResolvedPolicyActor{}, fmt.Errorf("fetch user: %w", err)
+	}
+	var resp struct {
+		ID   int    `json:"id"`
+		Type string `json:"type"`
+	}
+	if err := json.Unmarshal(out, &resp); err != nil || resp.ID == 0 {
+		return ResolvedPolicyActor{}, fmt.Errorf("parse user response: %s", out)
+	}
+	if resp.Type == PolicyActorBot {
+		return ResolvedPolicyActor{ID: resp.ID, Type: PolicyActorBot}, nil
+	}
+	return ResolvedPolicyActor{ID: resp.ID, Type: PolicyActorUser}, nil
+}
+
 // ReverseActionsPolicyActor converts a numeric actor back to name-based form
 // for export. What cannot be named is written as "id:<number>", or as its
 // type and ID for a type the name keys do not cover.
@@ -103,6 +138,13 @@ func (r *Resolver) ReverseActionsPolicyActor(ctx context.Context, id int, actorT
 			return ActionsPolicyActor{User: login}
 		}
 		return ActionsPolicyActor{User: idForm}
+	case PolicyActorBot:
+		// user: is how a manifest names a bot (sent as a Bot); a bot
+		// GitHub cannot name stays type and id, as user: id:<number>
+		// would be sent as a User.
+		if login, err := r.reverseUserID(ctx, id); err == nil {
+			return ActionsPolicyActor{User: login}
+		}
 	case PolicyActorRole:
 		if name, ok := roleNames[id]; ok {
 			return ActionsPolicyActor{Role: name}

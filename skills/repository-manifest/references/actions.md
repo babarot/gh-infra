@@ -69,9 +69,9 @@ spec:
 ```
 
 - `rules` is keyed by rule type: `restrict_action_events` and `restrict_actions_actors` only; `require_lockfile` is rejected (the API reads it but rejects it in a write). A rule left out is left alone, including rules gh-infra does not model: `apply` reads the policy and PUTs the full rules array with only the declared rules changed
-- `validate` rejects: a missing or unknown `enforcement`; `workflow_path` with no pattern; `~ALL` mixed with other `include` patterns or in `exclude`; empty or repeated events
+- `validate` rejects: a missing or unknown `enforcement`; `workflow_path` with no pattern; `~ALL` mixed with other `include` patterns or in `exclude`; empty, repeated or unknown events (only the 36 the REST API lists, e.g. `pull_request`, not `pull_requests`)
 - A policy's conditions and rules are not in the list API, so `plan` reads each policy on its own; two policies with one name fail the repo (matched by name)
 - `evaluate` is accepted on a user-owned public repo (the docs say Enterprise only; observed to work)
-- Actor names resolve like ruleset bypass actors; an unresolvable name fails `plan`. `automation` (the "Automations" tab) has no name, so it is `id:N` only; `validate` rejects an actor with no key or more than one
+- Actor names resolve like ruleset bypass actors; an unresolvable name fails `plan`. `user:` (login or `id:N`) is looked up for its type: a bot (`renovate[bot]`) is sent as `Bot`, since GitHub stores it so and a `User` would never converge. `automation` (the "Automations" tab) has no name, so it is `id:N` only; `validate` rejects an actor with no key or more than one
 - A policy that has `require_lockfile` (set in the GitHub UI) is read and left alone, but changing it fails `plan` (a write cannot carry the rule and without it the rule is removed); delete is fine. `import` does not export the rule
-- Exported by `import` (actors by name where possible, else `id:N` or `type`+`id`)
+- Exported by `import` (actors by name where possible, a bot as `user: <login>`, else `id:N` or `type`+`id`). A `user: id:N` GitHub cannot find (deleted user) is sent as a `User` without failing `plan`

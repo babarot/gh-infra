@@ -190,7 +190,7 @@ spec:
 
 | Rule | Description |
 |------|-------------|
-| `restrict_action_events` | Only the events in `allowed_events` can start a workflow |
+| `restrict_action_events` | Only the events in `allowed_events` can start a workflow. `validate` rejects an event that is not one of [the API's](https://docs.github.com/en/rest/actions/policies) |
 | `restrict_actions_actors` | Only the actors in `allowed_actors` can start a workflow |
 
 A rule you leave out is left as it is on GitHub, including rules gh-infra does not manage: `apply` reads the policy and sends its rules back with only the ones you declare changed. `allowed_events` and `allowed_actors` are compared without regard to order, and the list you declare replaces the whole list, so an actor you leave out is removed. An empty list (`[]`) means nobody, or no event, can start a workflow; a key with no value is refused as a likely mistake.
@@ -199,7 +199,7 @@ Each actor takes exactly one of these keys:
 
 | Key | Value |
 |-----|-------|
-| `user` | Login of a user |
+| `user` | Login of a user or a bot (`renovate[bot]`). A bot is sent as a `Bot`, as GitHub stores it |
 | `role` | `admin`, `write` or `maintain` |
 | `custom-role` | Enterprise Cloud custom role name (resolved via API) |
 | `team` | Team slug |
