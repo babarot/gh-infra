@@ -4,9 +4,14 @@ import mermaid from 'astro-mermaid';
 import { satteri } from '@astrojs/markdown-satteri';
 import sincePlugin from './src/plugins/since.mjs';
 
+const site = process.env.SITE_URL || 'http://localhost:4321';
+const base = process.env.BASE_PATH || '/';
+// The share image, drawn by `mise run docs:ogimage` (scripts/ogimage.sh).
+const ogImage = new URL(`${base.replace(/\/$/, '')}/ogimage/plan.png`, site).href;
+
 export default defineConfig({
-  site: process.env.SITE_URL || 'http://localhost:4321',
-  base: process.env.BASE_PATH || '/',
+  site,
+  base,
   markdown: {
     // Marks the rows of field and flag tables with the release they arrived in.
     processor: satteri({ mdastPlugins: [sincePlugin()] }),
@@ -17,6 +22,13 @@ export default defineConfig({
     starlight({
       title: 'gh-infra',
       description: 'Declarative GitHub infrastructure management via YAML',
+      head: [
+        { tag: 'meta', attrs: { property: 'og:image', content: ogImage } },
+        { tag: 'meta', attrs: { property: 'og:image:width', content: '1200' } },
+        { tag: 'meta', attrs: { property: 'og:image:height', content: '630' } },
+        { tag: 'meta', attrs: { property: 'og:image:alt', content: 'gh-infra: a repository manifest in YAML and the plan it produces' } },
+        { tag: 'meta', attrs: { name: 'twitter:image', content: ogImage } },
+      ],
       social: [
         { icon: 'github', label: 'GitHub', href: 'https://github.com/babarot/gh-infra' },
       ],

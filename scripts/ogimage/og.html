@@ -1,0 +1,97 @@
+<!DOCTYPE html>
+<!--
+  The share images of the docs site (og:image), 1200x630. scripts/ogimage.sh
+  takes a screenshot of each pattern into docs/public/ogimage/PATTERN.png.
+  ?v= picks the pattern: mark or plan. The colors are the site's dark tokens
+  (docs/src/styles/custom.css).
+-->
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>gh-infra og:image</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600;700&family=Geist+Mono:wght@400;500&display=swap">
+<style>
+:root {
+  --bg: #0a0a0a; --code: #141414; --fg: #ededed; --fg2: #a1a1a1; --fg3: #808080;
+  --line: #232323; --line2: #2e2e2e; --accbg: #1f1f1f; --chg: #d29922;
+  --sans: 'Geist', sans-serif; --mono: 'Geist Mono', monospace;
+}
+html, body { margin: 0; width: 1200px; height: 630px; overflow: hidden; background: var(--bg); }
+body { color: var(--fg); font: 28px/1.4 var(--sans); -webkit-font-smoothing: antialiased; }
+.card { position: relative; width: 1200px; height: 630px; box-sizing: border-box; overflow: hidden; }
+.card[hidden] { display: none; }
+/* a faint grid, as the blocks of the mark are laid out on one */
+.card::before { content: ""; position: absolute; inset: 0; pointer-events: none;
+  background-image: linear-gradient(var(--line) 1px, transparent 1px), linear-gradient(90deg, var(--line) 1px, transparent 1px);
+  background-size: 48px 48px; background-position: -1px -1px; opacity: .45;
+  mask-image: radial-gradient(ellipse at 75% 50%, #000 0%, transparent 70%); }
+.card > * { position: relative; }
+.lockup { display: flex; align-items: center; gap: 18px; font: 600 44px/1 var(--sans); letter-spacing: -0.03em; }
+.lockup img { width: 52px; height: 52px; }
+h1 { margin: 0; font-weight: 600; letter-spacing: -0.04em; }
+p { margin: 0; color: var(--fg2); }
+p code { font: 500 .88em var(--mono); color: var(--fg); background: var(--accbg); border: 1px solid var(--line2); border-radius: 6px; padding: 1px 8px; }
+.url { font: 500 26px var(--mono); color: var(--fg3); }
+.url b { color: var(--fg); font-weight: 500; }
+
+/* mark: the mark large, the headline beside it */
+.v-mark { display: grid; grid-template-columns: 1fr 400px; align-items: center; gap: 40px; padding: 0 90px; }
+.v-mark h1 { margin-top: 44px; font-size: 72px; line-height: 1.04; }
+.v-mark p { margin-top: 26px; font-size: 28px; line-height: 1.45; }
+.v-mark .url { margin-top: 44px; }
+.v-mark .big { width: 400px; height: 400px; }
+
+/* plan: the headline, and a manifest with its plan as on the landing page */
+.v-plan { display: grid; grid-template-columns: 470px 1fr; align-items: center; gap: 44px; padding: 0 60px 0 80px; }
+.v-plan h1 { margin-top: 40px; font-size: 58px; line-height: 1.06; }
+.v-plan p { margin-top: 22px; font-size: 26px; line-height: 1.45; }
+.v-plan .url { margin-top: 38px; font-size: 24px; }
+.win { border: 1px solid var(--line2); border-radius: 14px; background: var(--code); overflow: hidden;
+  box-shadow: 0 30px 80px rgba(0,0,0,.6); }
+.win-title { height: 46px; display: flex; align-items: center; padding: 0 20px; border-bottom: 1px solid var(--line);
+  font: 400 19px var(--mono); color: var(--fg3); }
+.win-title.split { border-top: 1px solid var(--line); }
+.win pre { margin: 0; padding: 16px 20px; font: 400 19px/1.6 var(--mono); color: var(--fg2); white-space: pre; }
+.t-w { color: var(--fg); } .t-dim { color: var(--fg3); } .t-key { color: var(--fg2); } .t-chg { color: var(--chg); }
+.ln-chg { display: block; margin-inline: -20px; padding-inline: 20px;
+  background: color-mix(in srgb, var(--chg) 8%, transparent); box-shadow: inset 3px 0 0 var(--chg); }
+</style>
+</head>
+<body>
+<section class="card v-mark" data-v="mark" hidden>
+  <div>
+    <div class="lockup"><img src="../../docs/src/assets/logo-dark.svg" alt="">gh-infra</div>
+    <h1>Declarative GitHub infrastructure</h1>
+    <p>Settings, labels, rulesets and files in YAML. Review with <code>plan</code>, then <code>apply</code> exactly that.</p>
+    <div class="url">babarot.me/<b>gh-infra</b></div>
+  </div>
+  <img class="big" src="../../docs/src/assets/logo-dark.svg" alt="">
+</section>
+
+<section class="card v-plan" data-v="plan" hidden>
+  <div>
+    <div class="lockup"><img src="../../docs/src/assets/logo-dark.svg" alt="">gh-infra</div>
+    <h1>Declarative GitHub infrastructure</h1>
+    <p>Review the changes with <code>plan</code>, then <code>apply</code> exactly those.</p>
+    <div class="url">babarot.me/<b>gh-infra</b></div>
+  </div>
+  <div class="win">
+    <div class="win-title">repos/my-project.yaml</div>
+<pre><span class="t-key">spec:</span>
+  <span class="t-key">visibility:</span> <span class="t-w">public</span>
+  <span class="t-key">features:</span>
+<span class="ln-chg">    <span class="t-key">wiki:</span> <span class="t-w">false</span></span><span class="ln-chg">    <span class="t-key">discussions:</span> <span class="t-w">true</span></span><span class="ln-chg">  <span class="t-key">topics:</span> <span class="t-w">[go, cli]</span></span></pre>
+    <div class="win-title split">gh infra plan ./repos/</div>
+<pre><span class="t-chg">~</span> <span class="t-w">babarot/my-project</span>  <span class="t-dim">3 to update</span>
+    <span class="t-chg">~</span> features.wiki         true  <span class="t-dim">→</span> <span class="t-w">false</span>
+    <span class="t-chg">~</span> features.discussions  false <span class="t-dim">→</span> <span class="t-w">true</span>
+    <span class="t-chg">~</span> topics                [] <span class="t-dim">→</span> <span class="t-w">[go, cli]</span></pre>
+  </div>
+</section>
+
+<script>
+const v = new URLSearchParams(location.search).get('v') || 'mark';
+document.querySelector('[data-v="' + v + '"]').hidden = false;
+</script>
+</body>
+</html>
