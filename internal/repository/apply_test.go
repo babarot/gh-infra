@@ -424,9 +424,11 @@ func TestApplyWithErrNotFound(t *testing.T) {
 	if results[0].Err == nil {
 		t.Fatal("expected error, got nil")
 	}
+	// The setting and GitHub's answer are kept: a 404 can be about a
+	// setting of a repository that exists.
 	errMsg := results[0].Err.Error()
-	if !strings.Contains(errMsg, "not found") {
-		t.Errorf("expected user-friendly not found message, got %q", errMsg)
+	if !errors.Is(results[0].Err, gh.ErrNotFound) || !strings.Contains(errMsg, "description") || !strings.Contains(errMsg, "HTTP 404") {
+		t.Errorf("error %q does not say the setting and keep GitHub's 404", errMsg)
 	}
 }
 
