@@ -1,5 +1,9 @@
 # Changelog
 
+## [v0.22.2](https://github.com/babarot/gh-infra/compare/v0.22.1...v0.22.2) - 2026-12-06
+### Bug fixes
+- Retry writes to a repository GitHub has just created by @babarot in https://github.com/babarot/gh-infra/pull/360
+
 ## [v0.22.1](https://github.com/babarot/gh-infra/compare/v0.22.0...v0.22.1) - 2026-12-03
 ### Bug fixes
 - fix(fileset): retry on GitHub's current stale-head commit error by @wpfleger96 in https://github.com/babarot/gh-infra/pull/349
