@@ -90,7 +90,7 @@ repositories:
 
 gh-infra never deletes an environment, so `environments: []` only means the repository inherits none of the defaults' environments.
 
-With `reconcile.labels`, `reconcile.rulesets` or `reconcile.branch_protection` set to `authoritative`, `[]` plans the deletion of every label, ruleset or branch protection rule on that repository, as it does in a single `Repository`. `plan` warns when an entry's `[]` drops the defaults this way.
+With `reconcile.labels`, `reconcile.rulesets`, `reconcile.branch_protection` or `reconcile.actions_policies` set to `authoritative`, `[]` plans the deletion of every label, ruleset, branch protection rule or Actions policy on that repository, as it does in a single `Repository`. `plan` warns when an entry's `[]` drops the defaults this way.
 
 :::caution[Changed in v0.15.1]
 Before v0.15.1, an entry's `[]` inherited the defaults. If you wrote `[]` to inherit them, remove the line.

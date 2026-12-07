@@ -69,6 +69,20 @@ func (f *fakeGitHub) userLogin(id int) string {
 	return ""
 }
 
+// isFakeBot reports whether a login is a bot's: GitHub names every bot
+// account <name>[bot].
+func isFakeBot(login string) bool {
+	return strings.HasSuffix(login, "[bot]")
+}
+
+// fakeUserType is the type users/{login} and user/{id} return for an account.
+func fakeUserType(login string) string {
+	if isFakeBot(login) {
+		return "Bot"
+	}
+	return "User"
+}
+
 func (f *fakeGitHub) teamSlug(id int) string {
 	for slug, tid := range f.s.Org.Teams {
 		if tid == id {
@@ -315,11 +329,22 @@ func (f *fakeGitHub) apiAccount(path, method string) ([]byte, bool, bool, error)
 		return map[string]any{"name": name}
 	}
 	switch {
+	case strings.HasPrefix(path, "user/"):
+		id, err := strconv.Atoi(strings.TrimPrefix(path, "user/"))
+		if err != nil {
+			return nil, false, false, nil
+		}
+		for l, uid := range org.Users {
+			if uid == id {
+				return mustJSON(map[string]any{"login": l, "id": uid, "type": fakeUserType(l)}), false, true, nil
+			}
+		}
+		return nil, false, true, fakeStatus(gh.ErrNotFound, "user "+strconv.Itoa(id))
 	case strings.HasPrefix(path, "users/"):
 		login := strings.TrimPrefix(path, "users/")
 		for l, id := range org.Users {
 			if strings.EqualFold(l, login) {
-				return mustJSON(map[string]any{"login": l, "id": id}), false, true, nil
+				return mustJSON(map[string]any{"login": l, "id": id, "type": fakeUserType(l)}), false, true, nil
 			}
 		}
 		return nil, false, true, fakeStatus(gh.ErrNotFound, "user "+login)

@@ -95,11 +95,12 @@ func (p *Processor) FetchRepository(ctx context.Context, owner, name string, des
 	}
 
 	var (
-		bp       map[string]*CurrentBranchProtection
-		rulesets map[string]*CurrentRuleset
-		secrets  []string
-		vars     map[string]string
-		labels   map[string]*CurrentLabel
+		bp              map[string]*CurrentBranchProtection
+		rulesets        map[string]*CurrentRuleset
+		actionsPolicies map[string]*CurrentActionsPolicy
+		secrets         []string
+		vars            map[string]string
+		labels          map[string]*CurrentLabel
 	)
 
 	g, ctx := errgroup.WithContext(ctx)
@@ -119,6 +120,15 @@ func (p *Processor) FetchRepository(ctx context.Context, owner, name string, des
 			var err error
 			rulesets, err = p.fetchRulesets(ctx, owner, name, strict)
 			return record("rulesets", err)
+		})
+	}
+
+	if spec == nil || wantCollection(manifest.RepositorySpec.ManagesActionsPolicies, len(spec.ActionsPolicies), manifest.ActionsPoliciesReconcileMode(reconcile)) {
+		g.Go(func() error {
+			status("fetching actions policies...")
+			var err error
+			actionsPolicies, err = p.fetchActionsPolicies(ctx, owner, name, strict)
+			return record("actions_policies", err)
 		})
 	}
 
@@ -316,6 +326,7 @@ func (p *Processor) FetchRepository(ctx context.Context, owner, name string, des
 
 	repo.BranchProtection = bp
 	repo.Rulesets = rulesets
+	repo.ActionsPolicies = actionsPolicies
 	repo.Secrets = secrets
 	repo.Variables = vars
 	repo.Labels = labels

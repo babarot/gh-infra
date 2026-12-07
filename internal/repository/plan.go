@@ -86,6 +86,12 @@ func (p *Processor) Plan(ctx context.Context, repos []*manifest.Repository, opts
 			tracker.Error(fullName, err)
 			return repoResult{index: idx, repo: r, err: err, fatal: true}
 		}
+		// A name in an Actions policy that GitHub cannot resolve.
+		if err := p.checkActionsPolicies(ctx, r, diffOpts.Resolver); err != nil {
+			logger.Error("actions policy check failed", "repo", fullName, "err", err)
+			tracker.Error(fullName, err)
+			return repoResult{index: idx, repo: r, err: err, fatal: true}
+		}
 		if err := p.checkPagesPlan(ctx, r, current, changes); err != nil {
 			logger.Error("pages check failed", "repo", fullName, "err", err)
 			tracker.Error(fullName, err)
@@ -95,6 +101,12 @@ func (p *Processor) Plan(ctx context.Context, repos []*manifest.Repository, opts
 		// it: report the repository instead of planning changes to it.
 		if err := archivedChangesError(current, changes); err != nil {
 			logger.Error("changes to an archived repository", "repo", fullName, "err", err)
+			tracker.Error(fullName, err)
+			return repoResult{index: idx, repo: r, err: err}
+		}
+		// A policy set to require a lockfile in the UI cannot be updated.
+		if err := lockedActionsPolicyError(current, changes); err != nil {
+			logger.Error("update of a policy with the lockfile rule", "repo", fullName, "err", err)
 			tracker.Error(fullName, err)
 			return repoResult{index: idx, repo: r, err: err}
 		}

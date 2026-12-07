@@ -482,7 +482,7 @@ func fieldDiffsToDiffGroups(diffs []importer.FieldDiff) []ui.DiffGroup {
 		"features": true, "merge_strategy": true, "actions": true, "security": true, "pages": true,
 	}
 	keyedCollection := map[string]bool{
-		"branch_protection": true, "rulesets": true,
+		"branch_protection": true, "rulesets": true, "actions_policies": true,
 	}
 	flatCollection := map[string]bool{
 		"labels": true, "variables": true, "milestones": true,
@@ -594,6 +594,8 @@ func keyedCollectionHeader(prefix, key string) string {
 		return fmt.Sprintf("ruleset %q", key)
 	case "branch_protection":
 		return fmt.Sprintf("branch protection %q", key)
+	case "actions_policies":
+		return fmt.Sprintf("actions policy %q", key)
 	default:
 		return fmt.Sprintf("%s[%s]", prefix, key)
 	}

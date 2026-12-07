@@ -595,6 +595,8 @@ func namedItem(c repository.Change) (string, bool) {
 		return fmt.Sprintf("branch protection %q", key), true
 	case manifest.ResourceEnvironment:
 		return fmt.Sprintf("environment %q", key), true
+	case manifest.ResourceActionsPolicy:
+		return fmt.Sprintf("actions policy %q", key), true
 	}
 	return "", false
 }

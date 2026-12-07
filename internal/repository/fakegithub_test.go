@@ -77,6 +77,11 @@ type fakeState struct {
 	// a repository that is not public only.
 	ForkPRWorkflows fakeForkPRWorkflows
 
+	// ActionsPolicies are the policies the list returns: the repository's
+	// own, and the ones that apply from its organization.
+	ActionsPolicies []*fakeActionsPolicy
+	NextPolicyID    int
+
 	Labels     []fakeLabel
 	Secrets    map[string]string // name -> value; GitHub returns names only
 	Variables  map[string]string
@@ -551,8 +556,18 @@ func (f *fakeGitHub) api(body []byte, args []string) ([]byte, bool, error) {
 		return f.apiEnvironments(sub, method, body, rest)
 	case strings.HasPrefix(sub, "collaborators/"):
 		return f.apiCollaborator(strings.TrimPrefix(sub, "collaborators/"), method)
+	case sub == "commits/HEAD/check-runs" && method == "GET":
+		// The apps that reported a check; the fake has every app of the
+		// organization report one. The jq of the command is applied.
+		var runs []map[string]any
+		for _, slug := range fakeSortedKeysInt(f.s.Org.Apps) {
+			runs = append(runs, map[string]any{"app": map[string]any{"id": f.s.Org.Apps[slug], "slug": slug}})
+		}
+		return mustJSON(runs), false, nil
 	case sub == "rulesets" || strings.HasPrefix(sub, "rulesets/"):
 		return f.apiRulesets(sub, method, body)
+	case sub == "actions/policies" || strings.HasPrefix(sub, "actions/policies?") || strings.HasPrefix(sub, "actions/policies/"):
+		return f.apiActionsPolicies(sub, method, body)
 	case sub == "labels" || strings.HasPrefix(sub, "labels/"):
 		return f.apiLabel(strings.TrimPrefix(sub, "labels/"), method, body)
 	case sub == "milestones?state=all&per_page=100" && method == "GET" && slices.Contains(rest, "--paginate"):

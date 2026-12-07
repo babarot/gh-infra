@@ -745,6 +745,15 @@ var repositoryFieldDescriptors = []repositoryFieldDescriptor{
 		isSet: func(spec manifest.RepositorySpec) bool { return spec.RulesetsSet },
 	},
 	{
+		prefix: "actions_policies.",
+		key:    "actions_policies",
+		kind:   fieldCollection,
+		valueVal: func(spec manifest.RepositorySpec) any {
+			return spec.ActionsPolicies
+		},
+		isSet: func(spec manifest.RepositorySpec) bool { return spec.ActionsPoliciesSet },
+	},
+	{
 		prefix: "variables.",
 		key:    "variables",
 		kind:   fieldCollection,
@@ -1152,6 +1161,9 @@ func compareSpecs(local, imported manifest.RepositorySpec) []FieldDiff {
 
 	// Rulesets (Phase 2c)
 	diffs = append(diffs, compareRulesets(local.Rulesets, imported.Rulesets)...)
+
+	// Actions policies
+	diffs = append(diffs, compareActionsPolicies(local.ActionsPolicies, imported.ActionsPolicies)...)
 
 	// Variables (Phase 2d)
 	diffs = append(diffs, compareVariables(local.Variables, imported.Variables)...)
@@ -1957,6 +1969,9 @@ func minimalOverride(defaults, imported manifest.RepositorySpec) manifest.Reposi
 	// Rulesets: only include rulesets that differ from or are absent in defaults.
 	override.Rulesets = minimalRulesets(defaults.Rulesets, imported.Rulesets)
 
+	// Actions policies: only the policies that differ from or are absent in defaults.
+	override.ActionsPolicies = minimalActionsPolicies(defaults.ActionsPolicies, imported.ActionsPolicies)
+
 	// Actions: key-level comparison (matches mergeActions behavior).
 	override.Actions = minimalActions(defaults.Actions, imported.Actions)
 
@@ -2000,6 +2015,9 @@ func minimalOverride(defaults, imported manifest.RepositorySpec) manifest.Reposi
 	if len(defaults.Rulesets) > 0 && len(imported.Rulesets) == 0 {
 		override.Rulesets, override.RulesetsSet = []manifest.Ruleset{}, true
 	}
+	if len(defaults.ActionsPolicies) > 0 && len(imported.ActionsPolicies) == 0 {
+		override.ActionsPolicies, override.ActionsPoliciesSet = []manifest.ActionsPolicy{}, true
+	}
 	if len(defaults.Variables) > 0 && len(imported.Variables) == 0 {
 		override.Variables, override.VariablesSet = []manifest.Variable{}, true
 	}
@@ -2028,6 +2046,7 @@ func emptyOverrideDiffs(entry, override manifest.RepositorySpec) []FieldDiff {
 	add("topics", entry.TopicsSet, override.TopicsSet, len(override.Topics))
 	add("branch_protection", entry.BranchProtectionSet, override.BranchProtectionSet, len(override.BranchProtection))
 	add("rulesets", entry.RulesetsSet, override.RulesetsSet, len(override.Rulesets))
+	add("actions_policies", entry.ActionsPoliciesSet, override.ActionsPoliciesSet, len(override.ActionsPolicies))
 	add("variables", entry.VariablesSet, override.VariablesSet, len(override.Variables))
 	add("labels", entry.LabelsSet, override.LabelsSet, len(override.Labels))
 	add("milestones", entry.MilestonesSet, override.MilestonesSet, len(override.Milestones))
@@ -2075,6 +2094,9 @@ func missingDefaultsWarnings(defaults, imported manifest.RepositorySpec) []RepoW
 	check("rulesets",
 		keys(len(defaults.Rulesets), func(i int) string { return defaults.Rulesets[i].Name }),
 		keys(len(imported.Rulesets), func(i int) string { return imported.Rulesets[i].Name }))
+	check("actions_policies",
+		keys(len(defaults.ActionsPolicies), func(i int) string { return defaults.ActionsPolicies[i].Name }),
+		keys(len(imported.ActionsPolicies), func(i int) string { return imported.ActionsPolicies[i].Name }))
 	check("variables",
 		keys(len(defaults.Variables), func(i int) string { return defaults.Variables[i].Name }),
 		keys(len(imported.Variables), func(i int) string { return imported.Variables[i].Name }))
