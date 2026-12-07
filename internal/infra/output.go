@@ -324,6 +324,9 @@ func repoChangeEntry(c repository.Change) ChangeEntry {
 		e.Resource = kind
 		e.Name = strings.TrimSuffix(name, "]")
 		e.Field = ""
+	} else if repository.IsDefaultLabelsDeletion(c) {
+		// It names no label: which ones it deletes is known only at apply.
+		e.After = nil
 	} else {
 		switch c.Resource {
 		case manifest.ResourceLabel, manifest.ResourceMilestone, manifest.ResourceSecret, manifest.ResourceVariable:

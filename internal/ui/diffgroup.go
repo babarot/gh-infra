@@ -89,6 +89,10 @@ func DiffGroupFieldWidth(groups []DiffGroup) int {
 func itemFieldWidth(items []DiffItem) int {
 	w := 0
 	for _, item := range items {
+		// An item without a value has no value to line up.
+		if item.Value == nil && (item.Icon == IconAdd || item.Icon == IconRemove) {
+			continue
+		}
 		w = max(w, len(item.Field))
 	}
 	return w

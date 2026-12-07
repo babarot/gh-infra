@@ -1404,7 +1404,8 @@ func normalizeDueOn(raw string) string {
 func (p *Processor) enrichLabelDeleteInfo(ctx context.Context, changes []Change) {
 	for i := range changes {
 		c := &changes[i]
-		if c.Resource != manifest.ResourceLabel || c.Type != ChangeDelete {
+		// The deletion of a new repository's default labels names no label.
+		if c.Resource != manifest.ResourceLabel || c.Type != ChangeDelete || IsDefaultLabelsDeletion(*c) {
 			continue
 		}
 		// c.Name is "owner/repo"

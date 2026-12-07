@@ -81,7 +81,7 @@ With `--output json`, stdout has only the JSON document; the progress, the plan 
 | `target` | Repository (`owner/repo`) |
 | `resource` | `Repository`, `Actions`, `BranchProtection`, `Ruleset`, `Label`, `Milestone`, `Secret`, `Variable`, or `File` |
 | `action` | `create`, `update`, or `delete` |
-| `name` | Name of a named resource: the ruleset, branch protection pattern, label, milestone, secret, or variable |
+| `name` | Name of a named resource: the ruleset, branch protection pattern, label, milestone, secret, or variable. The deletion of a new repository's default labels names no label: it is a `Label` `delete` with `field` set to `GitHub's default labels not declared here` |
 | `field` | Setting name for repository settings, such as `description` or `features` |
 | `path` | File path, for `File` |
 | `before`, `after` | The values `plan` shows. They are display values, not API payloads (for example `"3 actors"` for bypass actors). Secret values never appear |

@@ -60,7 +60,11 @@ func (p *Processor) Apply(ctx context.Context, changes []Change, repos []*manife
 				reporter.Step(g.name, StepFailed)
 				continue
 			}
-			reporter.UpdateStatus(g.name, "applying "+applyStatusTarget(c)+"...")
+			if IsDefaultLabelsDeletion(c) {
+				reporter.UpdateStatus(g.name, "waiting for GitHub's default labels...")
+			} else {
+				reporter.UpdateStatus(g.name, "applying "+applyStatusTarget(c)+"...")
+			}
 			cctx, cp := ctx, p
 			if created {
 				cctx, cp = withNewRepository(ctx), p.forNewRepository()
@@ -167,6 +171,9 @@ func splitApplyResource(resource string) (name, key string, ok bool) {
 type ApplyResult struct {
 	Change Change
 	Err    error
+	// LabelDeletions are the labels the deletion of GitHub's default labels
+	// deleted or failed to delete (IsDefaultLabelsDeletion), in order.
+	LabelDeletions []LabelDeletion
 }
 
 type rulesetLookup struct {
@@ -198,6 +205,8 @@ func (p *Processor) applyChange(ctx context.Context, c Change, repo *manifest.Re
 	var err error
 
 	switch {
+	case IsDefaultLabelsDeletion(c):
+		return p.deleteDefaultLabels(ctx, c, repo)
 	case isRepositoryCreate(c):
 		err = p.createRepo(ctx, repo)
 	case c.Resource == manifest.ResourceRepository:

@@ -17,6 +17,9 @@ type ChangeLine struct {
 	New    string // an update's new value, or a create's or delete's value, cut to fit
 	// Aligned is set on an update whose arrow is at the block's old column.
 	Aligned bool
+	// NoValue is set on a create or delete that has no value, such as the
+	// deletion of a new repository's default labels: the field alone.
+	NoValue bool
 }
 
 // alignWidth is the terminal width the old column's cap is worked out for
@@ -72,6 +75,10 @@ func layoutChangesAligned(items []DiffItem, level IndentLevel, width int, align 
 				l.Old, l.New = truncateChangeValues(item.Old, item.New, width, prefix)
 			}
 		case IconAdd, IconRemove:
+			if item.Value == nil {
+				l.Field, l.NoValue = item.Field, true
+				break
+			}
 			l.New = FormatValue(item.Value)
 			if width > 0 {
 				l.New = fitValue(l.New, width-prefix)

@@ -2,6 +2,7 @@ package infra
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"strings"
 
@@ -301,6 +302,14 @@ func printApplyResults(p ui.Printer, repoResults []repository.ApplyResult, fileR
 		// Compute column width for this group
 		w := 0
 		for _, r := range repoByName[name] {
+			// The deletion of GitHub's default labels is a long sentence:
+			// its labels set the column, not its field.
+			if repository.IsDefaultLabelsDeletion(r.Change) {
+				for _, d := range r.LabelDeletions {
+					w = max(w, len(d.Name))
+				}
+				continue
+			}
 			w = max(w, len(applyResultField(r.Change)))
 		}
 		for _, r := range fileByTarget[name] {
@@ -353,6 +362,10 @@ func printApplyResults(p ui.Printer, repoResults []repository.ApplyResult, fileR
 		for _, resource := range groupResultOrder {
 			p.SubGroupHeader(ui.IconSuccess, strings.ToLower(resource)+"s")
 			for _, r := range groupedResults[resource] {
+				if repository.IsDefaultLabelsDeletion(r.Change) {
+					printDefaultLabelsResult(p, r)
+					continue
+				}
 				if r.Err != nil {
 					p.PrintResult(ui.ResultItem{Icon: ui.IconError, Field: r.Change.Field, Detail: r.Err.Error(), Level: ui.IndentSub})
 				} else {
@@ -604,6 +617,68 @@ func namedItem(c repository.Change) (string, bool) {
 // applyResultField is what an apply result's line shows for a change: the
 // item's name, as the plan shows it, for a ruleset, branch protection rule
 // or environment, and the change's field otherwise.
+// printDefaultLabelsResult prints the deletion of GitHub's default labels:
+// its line, with how many it deleted, then each label it deleted or failed
+// to delete. An error that is not about one label (the labels could not be
+// read, GitHub was still creating them) is on its line.
+func printDefaultLabelsResult(p ui.Printer, r repository.ApplyResult) {
+	deleted, failed := 0, 0
+	for _, d := range r.LabelDeletions {
+		if d.Err != nil {
+			failed++
+		} else {
+			deleted++
+		}
+	}
+	icon, detail := ui.IconSuccess, fmt.Sprintf("deleted %d", deleted)
+	switch {
+	case r.Err == nil && len(r.LabelDeletions) == 0:
+		detail = "none found"
+	case r.Err != nil:
+		icon = ui.IconError
+		var msgs []string
+		if failed > 0 {
+			msgs = append(msgs, fmt.Sprintf("%d failed", failed))
+		}
+		// The errors of single labels are on their own lines.
+		for _, e := range unwrapJoined(r.Err) {
+			if !labelDeletionError(r.LabelDeletions, e) {
+				msgs = append(msgs, e.Error())
+			}
+		}
+		if len(r.LabelDeletions) > 0 {
+			msgs = append([]string{detail}, msgs...)
+		}
+		detail = strings.Join(msgs, "; ")
+	}
+	p.PrintResult(ui.ResultItem{Icon: icon, Field: r.Change.Field, Detail: detail, Level: ui.IndentSub})
+	for _, d := range r.LabelDeletions {
+		if d.Err != nil {
+			p.PrintResult(ui.ResultItem{Icon: ui.IconError, Field: d.Name, Detail: d.Err.Error(), Level: ui.IndentDetail})
+		} else {
+			p.PrintResult(ui.ResultItem{Icon: ui.IconSuccess, Field: d.Name, Detail: "deleted", Level: ui.IndentDetail})
+		}
+	}
+}
+
+// unwrapJoined returns the errors errors.Join put together in err, or err.
+func unwrapJoined(err error) []error {
+	if j, ok := err.(interface{ Unwrap() []error }); ok {
+		return j.Unwrap()
+	}
+	return []error{err}
+}
+
+// labelDeletionError reports whether e is the error of one of deletions.
+func labelDeletionError(deletions []repository.LabelDeletion, e error) bool {
+	for _, d := range deletions {
+		if d.Err != nil && errors.Is(e, d.Err) {
+			return true
+		}
+	}
+	return false
+}
+
 func applyResultField(c repository.Change) string {
 	if named, ok := namedItem(c); ok {
 		return named

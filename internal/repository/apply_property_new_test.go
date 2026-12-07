@@ -11,8 +11,7 @@ import (
 )
 
 // A repository that does not exist yet: every planned change applies, and the
-// next plan shows only what CreateNotes leaves to it (branch protection, and
-// the deletion of default labels under authoritative reconcile).
+// next plan shows only what CreateNotes leaves to it (branch protection).
 func TestApplyPropertiesNewRepository(t *testing.T) {
 	ptr := manifest.Ptr[string]
 	bptr := manifest.Ptr[bool]
@@ -25,6 +24,10 @@ func TestApplyPropertiesNewRepository(t *testing.T) {
 		spec          manifest.RepositorySpec
 		recon         *manifest.RepositoryReconcile
 		defaultLabels []fakeLabel
+		// labelsAfter is how many label commands come before GitHub makes
+		// the default labels; unknownLabelReads, how many label reads after
+		// the create answer 404.
+		labelsAfter, unknownLabelReads int
 		// noSecretScanning: the owner lacks GitHub Secret Protection.
 		noSecretScanning bool
 		// deferred is what the second plan may still show.
@@ -40,8 +43,20 @@ func TestApplyPropertiesNewRepository(t *testing.T) {
 			{Name: "feature", Color: "00ff00", Description: ptr("new thing")}, // not a default: created
 		}}},
 		{name: "labels authoritative", recon: &manifest.RepositoryReconcile{Labels: authoritative},
-			spec:     manifest.RepositorySpec{Labels: []manifest.Label{{Name: "bug", Color: "ff0000"}}},
-			deferred: func(c Change) bool { return c.Resource == manifest.ResourceLabel && c.Type == ChangeDelete }},
+			spec: manifest.RepositorySpec{Labels: []manifest.Label{{Name: "bug", Color: "ff0000"}, {Name: "Documentation", Color: "0075ca"}}}},
+		// No label is created first, so the reads of the deletion are the
+		// first label commands, before GitHub has made the defaults and
+		// while it does not know the repository.
+		{name: "no labels, authoritative, defaults made late", recon: &manifest.RepositoryReconcile{Labels: authoritative},
+			spec: manifest.RepositorySpec{LabelsSet: true}, labelsAfter: 5, unknownLabelReads: 2},
+		// A declared label created before GitHub makes the defaults: GitHub
+		// makes none, and there is nothing to delete.
+		{name: "labels authoritative, declared label before the defaults", recon: &manifest.RepositoryReconcile{Labels: authoritative},
+			spec: manifest.RepositorySpec{Labels: []manifest.Label{{Name: "feature", Color: "00ff00"}}}, labelsAfter: 3},
+		{name: "an organization's default labels, authoritative", defaultLabels: orgLabels, recon: &manifest.RepositoryReconcile{Labels: authoritative},
+			spec: manifest.RepositorySpec{Labels: []manifest.Label{{Name: "bug", Color: "d73a4a"}}}},
+		{name: "an organization without default labels, authoritative", defaultLabels: []fakeLabel{}, recon: &manifest.RepositoryReconcile{Labels: authoritative},
+			spec: manifest.RepositorySpec{Labels: []manifest.Label{{Name: "bug", Color: "d73a4a"}}}},
 		{name: "an organization's default labels", defaultLabels: orgLabels,
 			spec: manifest.RepositorySpec{Labels: []manifest.Label{{Name: "triage", Color: "111111"}, {Name: "bug", Color: "d73a4a"}}}},
 		{name: "milestones", spec: manifest.RepositorySpec{
@@ -131,6 +146,8 @@ func TestApplyPropertiesNewRepository(t *testing.T) {
 				fake.s.Org = propRulesState().Org
 				fake.s.NoSecretScanning = tt.noSecretScanning
 				fake.unknownWrites = unknownWrites
+				fake.defaultLabelsAfter = tt.labelsAfter
+				fake.unknownLabelReads = tt.unknownLabelReads
 				p := NewProcessor(fake, manifest.NewResolver(fake))
 				p.sleep = func(context.Context, time.Duration) error { return nil }
 				repo := &manifest.Repository{
