@@ -127,6 +127,16 @@ func TestApplyPropertiesActionsPolicies(t *testing.T) {
 			Name: "deploy", Enforcement: "evaluate",
 			WorkflowPath: &manifest.ActionsPolicyWorkflowPath{Include: []string{".github/workflows/build.yml"}},
 		}}}},
+		// GitHub requires include even when only exclude is declared; a new
+		// policy gets include: [] (every workflow except the excluded ones).
+		{name: "workflow path exclude only on a new policy", spec: manifest.RepositorySpec{ActionsPolicies: []manifest.ActionsPolicy{{
+			Name: "new", Enforcement: "evaluate",
+			WorkflowPath: &manifest.ActionsPolicyWorkflowPath{Exclude: []string{".github/workflows/release.yml"}},
+		}}}},
+		{name: "workflow path exclude only keeps include", spec: manifest.RepositorySpec{ActionsPolicies: []manifest.ActionsPolicy{{
+			Name: "deploy", Enforcement: "evaluate",
+			WorkflowPath: &manifest.ActionsPolicyWorkflowPath{Exclude: []string{".github/workflows/deploy-canary.yml"}},
+		}}}},
 		{name: "actors in another order and by name", noPlan: true, spec: manifest.RepositorySpec{ActionsPolicies: []manifest.ActionsPolicy{
 			{Name: "main", Enforcement: "active", Rules: manifest.ActionsPolicyRules{RestrictActionsActors: actors(
 				manifest.ActionsPolicyActor{Role: "write"}, manifest.ActionsPolicyActor{User: "id:1"})}},

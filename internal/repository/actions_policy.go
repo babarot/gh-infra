@@ -500,7 +500,7 @@ func workflowPathPayload(wp *manifest.ActionsPolicyWorkflowPath, current *Curren
 // actionsPolicyRules builds the rules to send: the current ones, in their
 // order and as GitHub has them, with the rules the manifest declares changed
 // or added. A require_lockfile rule is not sent: the API rejects it, and
-// plan refuses to update a policy that has it (checkActionsPolicies).
+// plan refuses to update a policy that has it (lockedActionsPolicyError).
 func actionsPolicyRules(current []CurrentActionsPolicyRule, want manifest.ActionsPolicyRules, actors []manifest.ResolvedPolicyActor) []map[string]any {
 	rules := make([]map[string]any, 0, len(current)+3)
 	hasEvents, hasActors := false, false

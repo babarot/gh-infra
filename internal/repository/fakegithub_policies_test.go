@@ -232,12 +232,14 @@ func parseFakePolicyConditions(raw json.RawMessage) (map[string]any, error) {
 	if !ok {
 		return map[string]any{}, nil
 	}
+	// Both lists are required: an include left out is a 422 (observed), and
+	// the REST docs mark exclude required too. [] is how to say "none".
 	lists := map[string][]string{}
 	for _, key := range []string{"include", "exclude"} {
 		lists[key] = []string{}
 		v, ok := wp[key]
 		if !ok || v == nil {
-			continue
+			return nil, fakeStatus(gh.ErrValidation, "Invalid property /conditions/workflow_path: "+key+" is required")
 		}
 		items, ok := v.([]any)
 		if !ok {
