@@ -116,6 +116,7 @@ func ToManifest(ctx context.Context, r *CurrentState, resolver *manifest.Resolve
 				RequireCodeOwnerReview:         manifest.Ptr(rs.Rules.PullRequest.RequireCodeOwnerReview),
 				RequireLastPushApproval:        manifest.Ptr(rs.Rules.PullRequest.RequireLastPushApproval),
 				RequiredReviewThreadResolution: manifest.Ptr(rs.Rules.PullRequest.RequiredReviewThreadResolution),
+				AllowedMergeMethods:            rs.Rules.PullRequest.AllowedMergeMethods,
 			}
 		}
 		if rs.Rules.RequiredStatusChecks != nil {

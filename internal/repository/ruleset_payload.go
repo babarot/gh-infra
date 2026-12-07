@@ -82,6 +82,9 @@ func ruleIntents(ctx context.Context, rs *manifest.Ruleset, resolver *manifest.R
 		if pr.RequiredReviewThreadResolution != nil {
 			params["required_review_thread_resolution"] = *pr.RequiredReviewThreadResolution
 		}
+		if pr.AllowedMergeMethods != nil {
+			params["allowed_merge_methods"] = pr.AllowedMergeMethods
+		}
 		intents["pull_request"] = ruleIntent{params: params}
 	}
 

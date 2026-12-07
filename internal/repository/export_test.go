@@ -249,6 +249,7 @@ func TestToManifest_Rulesets(t *testing.T) {
 					PullRequest: &CurrentRulesetPullRequest{
 						RequiredApprovingReviewCount: 1,
 						DismissStaleReviewsOnPush:    true,
+						AllowedMergeMethods:          []string{"squash"},
 					},
 					RequiredStatusChecks: &CurrentRulesetStatusChecks{
 						StrictRequiredStatusChecksPolicy: true,
@@ -287,6 +288,9 @@ func TestToManifest_Rulesets(t *testing.T) {
 		t.Errorf("review count: got %d, want 1", *rs.Rules.PullRequest.RequiredApprovingReviewCount)
 	}
 	assertBoolPtr(t, "dismiss_stale_reviews", rs.Rules.PullRequest.DismissStaleReviewsOnPush, true)
+	if got := rs.Rules.PullRequest.AllowedMergeMethods; len(got) != 1 || got[0] != "squash" {
+		t.Errorf("allowed_merge_methods: got %v, want [squash]", got)
+	}
 
 	if rs.Rules.RequiredStatusChecks == nil {
 		t.Fatal("expected required_status_checks rule")

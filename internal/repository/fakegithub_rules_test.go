@@ -546,8 +546,20 @@ func fillRuleDefaults(rule map[string]any) error {
 		if err := require("required_approving_review_count", "dismiss_stale_reviews_on_push", "require_code_owner_review", "require_last_push_approval", "required_review_thread_resolution"); err != nil {
 			return err
 		}
-		if _, ok := params["allowed_merge_methods"]; !ok {
+		methods, ok := params["allowed_merge_methods"]
+		if !ok {
 			params["allowed_merge_methods"] = []any{"merge", "squash", "rebase"}
+			break
+		}
+		// GitHub takes at least one of merge, squash and rebase.
+		list, _ := methods.([]any)
+		if len(list) == 0 {
+			return fakeStatus(gh.ErrValidation, "allowed_merge_methods must have at least one method")
+		}
+		for _, m := range list {
+			if m != "merge" && m != "squash" && m != "rebase" {
+				return fakeStatus(gh.ErrValidation, fmt.Sprintf("allowed_merge_methods: unknown method %v", m))
+			}
 		}
 	case "required_status_checks":
 		if err := require("required_status_checks", "strict_required_status_checks_policy"); err != nil {

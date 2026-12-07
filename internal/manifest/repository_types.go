@@ -555,6 +555,11 @@ type RulesetPullRequest struct {
 	RequireCodeOwnerReview         *bool `yaml:"require_code_owner_review,omitempty"`
 	RequireLastPushApproval        *bool `yaml:"require_last_push_approval,omitempty"`
 	RequiredReviewThreadResolution *bool `yaml:"required_review_thread_resolution,omitempty"`
+	// AllowedMergeMethods restricts the merge methods of pull requests to the
+	// target branches. Unlike the other parameters, GitHub does not require
+	// it: left out, a new rule gets every method and an existing rule keeps
+	// its own.
+	AllowedMergeMethods []string `yaml:"allowed_merge_methods,omitempty"`
 
 	Disabled bool `yaml:"-"` // set by `pull_request: false`
 }

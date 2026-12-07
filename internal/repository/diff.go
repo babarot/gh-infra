@@ -888,6 +888,15 @@ func diffRulesets(ctx context.Context, name string, desired *manifest.Repository
 				appendChildChanged(&fieldChanges, "rules.pull_request.require_code_owner_review", pr.RequireCodeOwnerReview, cpr.RequireCodeOwnerReview)
 				appendChildChanged(&fieldChanges, "rules.pull_request.require_last_push_approval", pr.RequireLastPushApproval, cpr.RequireLastPushApproval)
 				appendChildChanged(&fieldChanges, "rules.pull_request.required_review_thread_resolution", pr.RequiredReviewThreadResolution, cpr.RequiredReviewThreadResolution)
+				// A set of methods: the order does not matter.
+				if pr.AllowedMergeMethods != nil && !stringSliceEqual(pr.AllowedMergeMethods, cpr.AllowedMergeMethods) {
+					fieldChanges = append(fieldChanges, Change{
+						Type:     ChangeUpdate,
+						Field:    "rules.pull_request.allowed_merge_methods",
+						OldValue: cpr.AllowedMergeMethods,
+						NewValue: pr.AllowedMergeMethods,
+					})
+				}
 			}
 		}
 

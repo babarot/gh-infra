@@ -67,6 +67,11 @@ func (r *Repository) Validate() error {
 				return fmt.Errorf("%s: rulesets[%s].conditions.ref_name.include must not be empty", name, rs.Name)
 			}
 		}
+		if rs.Rules.PullRequestEnabled() {
+			if err := validateAllowedMergeMethods(rs.Rules.PullRequest.AllowedMergeMethods); err != nil {
+				return fmt.Errorf("%s: rulesets[%s].rules.pull_request.allowed_merge_methods %w", name, rs.Name, err)
+			}
+		}
 		if update := rs.Rules.Update; update != nil && update.AllowsFetchAndMerge != nil {
 			if update.Enabled != nil && !*update.Enabled {
 				return fmt.Errorf("%s: rulesets[%s].rules.update.allows_fetch_and_merge requires update to be enabled", name, rs.Name)
@@ -359,4 +364,29 @@ func (r *ParseResult) describeFileSet(fs *FileSet) string {
 		}
 	}
 	return fmt.Sprintf("%q", fs.Identity())
+}
+
+// validateAllowedMergeMethods checks a ruleset's allowed_merge_methods, which
+// GitHub rejects when it is empty or names a method it does not know. nil is
+// a list the manifest leaves out.
+func validateAllowedMergeMethods(methods []string) error {
+	if methods == nil {
+		return nil
+	}
+	if len(methods) == 0 {
+		return fmt.Errorf("is empty; list at least one of merge, squash, rebase, or leave it out")
+	}
+	seen := make(map[string]bool, len(methods))
+	for _, m := range methods {
+		switch m {
+		case "merge", "squash", "rebase":
+		default:
+			return fmt.Errorf("has unknown method %q; use merge, squash or rebase", m)
+		}
+		if seen[m] {
+			return fmt.Errorf("lists %q twice", m)
+		}
+		seen[m] = true
+	}
+	return nil
 }
