@@ -46,8 +46,10 @@ type fakeGitHub struct {
 	created       bool
 	// defaultLabelsAfter is how many label commands after gh repo create
 	// come before GitHub makes the default labels (seen 2026-12: none right
-	// after the create, all of them two to four seconds later). GitHub makes
-	// none if the repository has a label by then (seen 2026-12).
+	// after the create, all of them two to four seconds later). The fake makes
+	// none if the repository has a label by then: GitHub made none after a
+	// label with a default's name was created first (seen once, 2026-12; a
+	// label with another name was not tried).
 	defaultLabelsAfter int
 	pendingLabels      []fakeLabel
 	// unknownLabelReads is how many reads of the labels after gh repo create

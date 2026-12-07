@@ -14,9 +14,9 @@ import (
 
 // GitHub creates the default labels of a new repository a few seconds after
 // gh repo create returns (seen 2026-12: none right after it, all of them
-// two to four seconds later), and none at all once the repository has a
-// label. deleteDefaultLabels reads the labels until the ones the manifest
-// does not declare stop changing.
+// two to four seconds later), and none at all after a label with a default's
+// name was created first (seen once). deleteDefaultLabels reads the labels
+// until the ones the manifest does not declare stop changing.
 var (
 	// defaultLabelsPoll is the time between two reads.
 	defaultLabelsPoll = time.Second

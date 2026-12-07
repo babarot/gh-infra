@@ -19,7 +19,9 @@ was merged (#327). That breaks the principle that one `apply` converges.
 
 Checked on GitHub (2026-12, a user account and an organization): the default
 labels do not exist when `gh repo create` returns; GitHub makes them a few
-seconds later, and makes none if the repository already has a label by then.
+seconds later. When a label with the name of a default label was created
+right after the create, GitHub made none of the defaults (seen once; a label
+with another name was not tried).
 GraphQL (`gh label list`) was seen returning only some of them while REST
 returned all.
 
@@ -82,8 +84,8 @@ against a fake GitHub that makes the default labels late, and by
 - An `apply` that creates a repository with authoritative label reconcile can
   wait for GitHub, and waits the whole limit when there is nothing to delete:
   an owner with no default labels, a manifest that declares all of them, or a
-  declared label created before GitHub makes its defaults (GitHub then makes
-  none).
+  declared label created before GitHub makes its defaults, when GitHub then
+  makes none (as seen above).
 - A new kind of change whose targets are read at apply needs its own
   decision; this ADR does not open the way for others.
 - The fake GitHub has to keep making default labels late, as GitHub does, so
