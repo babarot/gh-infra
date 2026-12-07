@@ -1,5 +1,15 @@
 # Changelog
 
+## [v0.23.0](https://github.com/babarot/gh-infra/compare/v0.22.2...v0.23.0) - 2026-12-07
+### New Features
+- Manage Actions policies (workflow execution protections) by @yagihash in https://github.com/babarot/gh-infra/pull/359
+- Support allowed_merge_methods in the pull_request rule of a ruleset by @babarot in https://github.com/babarot/gh-infra/pull/367
+### Improvements
+- Delete undeclared default labels in the apply that creates a repository by @babarot in https://github.com/babarot/gh-infra/pull/369
+### Refactorings
+- Make the fake GitHub refuse a workflow_path without include or exclude by @babarot in https://github.com/babarot/gh-infra/pull/365
+- Share the handling of local-only fields between import kinds by @babarot in https://github.com/babarot/gh-infra/pull/366
+
 ## [v0.22.2](https://github.com/babarot/gh-infra/compare/v0.22.1...v0.22.2) - 2026-12-06
 ### Bug fixes
 - Retry writes to a repository GitHub has just created by @babarot in https://github.com/babarot/gh-infra/pull/360
