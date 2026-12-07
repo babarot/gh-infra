@@ -22,7 +22,7 @@ spec:
 A manifest for a repository that does not exist plans `+ repository` and, under it, the rulesets, secrets, variables, labels and milestones; one apply creates it and applies all of them (settings, features, merge strategy, topics, security and Actions go with the create; `archived: true` last).
 
 - GitHub's default labels (`bug`, `documentation`, ...; org-specific) exist in a new repository: a declared label with one of their names is updated, not created, and an omitted description stays as GitHub's
-- with `reconcile.labels: authoritative`, undeclared default labels are deleted by the next plan/apply, not the creating one
+- with `reconcile.labels: authoritative`, the creating apply deletes undeclared default labels: the plan shows one `- GitHub's default labels not declared here` line, and apply waits (up to 20s) for GitHub to make them, then deletes and lists each; none found in 20s is not an error, still changing after 20s fails the change (apply again)
 - branch protection needs a branch, which a new repository lacks: the next plan after the branch exists adds it (rulesets don't need one)
 - a new repository has no commits, so a `via: pull_request` FileSet for it is planned and applied as `push`
 - these notes appear under the repository in the text plan and as `warnings` with a `target` in `-o json` / markdown

@@ -44,6 +44,31 @@ type fakeGitHub struct {
 	// endpoint for a few seconds (seen 2026-12, on Actions permissions).
 	unknownWrites int
 	created       bool
+	// defaultLabelsAfter is how many label commands after gh repo create
+	// come before GitHub makes the default labels (seen 2026-12: none right
+	// after the create, all of them two to four seconds later). GitHub makes
+	// none if the repository has a label by then (seen 2026-12).
+	defaultLabelsAfter int
+	pendingLabels      []fakeLabel
+	// unknownLabelReads is how many reads of the labels after gh repo create
+	// are answered with 404.
+	unknownLabelReads int
+}
+
+// labelTick counts a label command toward defaultLabelsAfter, and makes the
+// default labels when it is reached.
+func (f *fakeGitHub) labelTick() {
+	if f.pendingLabels == nil {
+		return
+	}
+	f.defaultLabelsAfter--
+	if f.defaultLabelsAfter > 0 {
+		return
+	}
+	if len(f.s.Labels) == 0 {
+		f.s.Labels = f.pendingLabels
+	}
+	f.pendingLabels = nil
 }
 
 type fakeState struct {
@@ -401,6 +426,9 @@ func (f *fakeGitHub) repoCmd(args []string) ([]byte, bool, error) {
 			NoSecretScanning:             f.s.NoSecretScanning,
 		}
 		f.s = newFakeGitHub(f.owner, f.name, f.s).s
+		if f.defaultLabelsAfter > 0 && len(f.s.Labels) > 0 {
+			f.pendingLabels, f.s.Labels = f.s.Labels, nil
+		}
 		// A new repository has no commit, so no branch yet.
 		f.s.Repo.DefaultBranch = ""
 		f.missing = false
@@ -568,6 +596,23 @@ func (f *fakeGitHub) api(body []byte, args []string) ([]byte, bool, error) {
 		return f.apiRulesets(sub, method, body)
 	case sub == "actions/policies" || strings.HasPrefix(sub, "actions/policies?") || strings.HasPrefix(sub, "actions/policies/"):
 		return f.apiActionsPolicies(sub, method, body)
+	case sub == "labels?per_page=100":
+		if method != "GET" || !slices.Contains(rest, "--paginate") {
+			return nil, false, errUnknown
+		}
+		if jq, _ := fakeFlag(rest, "--jq"); jq != ".[].name" {
+			return nil, false, errUnknown
+		}
+		f.labelTick()
+		if f.unknownLabelReads > 0 {
+			f.unknownLabelReads--
+			return nil, false, fakeStatus(gh.ErrNotFound, "repository "+f.fullName())
+		}
+		names := make([]string, 0, len(f.s.Labels))
+		for _, l := range f.s.Labels {
+			names = append(names, l.Name)
+		}
+		return fakeLines(names), false, nil
 	case sub == "labels" || strings.HasPrefix(sub, "labels/"):
 		return f.apiLabel(strings.TrimPrefix(sub, "labels/"), method, body)
 	case sub == "milestones?state=all&per_page=100" && method == "GET" && slices.Contains(rest, "--paginate"):
@@ -953,6 +998,7 @@ func (f *fakeGitHub) labelCmd(args []string) ([]byte, bool, error) {
 	if repo, _ := fakeFlag(args, "--repo"); repo != f.fullName() {
 		return nil, false, errUnknown
 	}
+	f.labelTick()
 	switch args[0] {
 	case "list":
 		if j, _ := fakeFlag(args, "--json"); j != "name,color,description" {

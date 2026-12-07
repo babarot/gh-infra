@@ -11,6 +11,7 @@
 #     contents/{path}            — raw file content (base64-encoded on the fly)
 #     pr-number                  — number of the pull request gh-infra opens (default 42)
 #     labels.json                — gh label list --json name,color,description response
+#                                  (also the REST label names apply reads after a create)
 #
 # Files are optional. When missing, sensible defaults are returned.
 set -euo pipefail
@@ -104,7 +105,7 @@ repo="${repo:-${GH_REPO:-}}"
 is_write() {
   [[ "$args" =~ (--method|-X)[[:space:]]+(POST|PUT|PATCH|DELETE) ]] && return 0
   case "$args" in
-    *"repo edit"* | *"repo create"* | *"pr create"* | *"secret set"* | *"variable set"* | *"label create"* | *"label edit"*) return 0 ;;
+    *"repo edit"* | *"repo create"* | *"pr create"* | *"secret set"* | *"variable set"* | *"label create"* | *"label edit"* | *"label delete"*) return 0 ;;
   esac
   return 1
 }
@@ -248,6 +249,14 @@ fi
 if [[ "$args" == *"label list"* ]]; then
   delay
   read_data "$repo" "labels.json" '[]'
+  exit 0
+fi
+
+# Label names through REST, as apply reads a new repository's default labels
+# (gh api repos/{owner}/{repo}/labels?per_page=100 --paginate --jq '.[].name').
+if [[ "$args" == *"/labels?per_page=100"* ]]; then
+  delay
+  read_data "$repo" "labels.json" '[]' | jq -r '.[].name'
   exit 0
 fi
 

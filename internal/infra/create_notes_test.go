@@ -31,10 +31,14 @@ func newRepoWithNotes() (*manifest.Repository, []repository.Change) {
 func TestCreateNotes(t *testing.T) {
 	repo, changes := newRepoWithNotes()
 	notes := planNotes(changes, []*manifest.Repository{repo})["o/new"]
-	for _, want := range []string{"updated instead of created", "branch protection for main", "default labels not declared here are deleted"} {
+	for _, want := range []string{"updated instead of created", "branch protection for main"} {
 		if !slices.ContainsFunc(notes, func(n string) bool { return strings.Contains(n, want) }) {
 			t.Errorf("notes = %q, want one about %q", notes, want)
 		}
+	}
+	// The create deletes them itself (repository.IsDefaultLabelsDeletion).
+	if slices.ContainsFunc(notes, func(n string) bool { return strings.Contains(n, "default labels not declared here") }) {
+		t.Errorf("notes = %q, still leave the default labels to the next plan", notes)
 	}
 
 	existing := []repository.Change{{Type: repository.ChangeUpdate, Resource: manifest.ResourceRepository, Name: "o/new", Field: "description"}}

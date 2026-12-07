@@ -497,8 +497,14 @@ func diffNew(ctx context.Context, desired *manifest.Repository, empty *CurrentSt
 	changes = append(changes, diffVariables(name, desired, empty)...)
 	changes = append(changes, diffEnvironments(name, desired, empty, opt.ForceSecrets)...)
 	// GitHub's default labels are not known here: a label with the name of
-	// one of them is updated by apply instead of created (see CreateNotes).
-	changes = append(changes, diffLabels(name, desired, empty, manifest.LabelsReconcileMode(desired.Reconcile, desired.Spec.LabelSync))...)
+	// one of them is updated by apply instead of created (see CreateNotes),
+	// and under authoritative reconcile the ones not declared are deleted by
+	// one change, whose labels apply reads once GitHub has made them.
+	labelsMode := manifest.LabelsReconcileMode(desired.Reconcile, desired.Spec.LabelSync)
+	changes = append(changes, diffLabels(name, desired, empty, labelsMode)...)
+	if desired.Spec.ManagesLabels() && labelsMode == manifest.CollectionReconcileAuthoritative {
+		changes = append(changes, DefaultLabelsDeletion(name))
+	}
 	changes = append(changes, diffMilestones(name, desired, empty)...)
 	changes = append(changes, diffActionsPolicies(ctx, name, desired, empty, opt.Resolver)...)
 	// An archived repository is read-only, so the archive goes last.
@@ -510,9 +516,7 @@ func diffNew(ctx context.Context, desired *manifest.Repository, empty *CurrentSt
 // differs from what its plan shows: GitHub creates default labels, so one
 // with the name of a declared label is updated instead of created; and what
 // the creating run cannot apply, so a later plan does: branch protection,
-// since a new repository has no branch, and the deletion of default labels
-// the manifest leaves out, since which ones GitHub creates is not known; and
-// what the run may fail to apply: secret scanning on a repository that is
+// since a new repository has no branch; and what the run may fail to apply: secret scanning on a repository that is
 // not public.
 func CreateNotes(desired *manifest.Repository) []string {
 	var notes []string
@@ -521,9 +525,6 @@ func CreateNotes(desired *manifest.Repository) []string {
 	}
 	for _, bp := range desired.Spec.BranchProtection {
 		notes = append(notes, fmt.Sprintf("branch protection for %s is applied by a later plan, once the branch exists", bp.Pattern))
-	}
-	if desired.Spec.ManagesLabels() && manifest.LabelsReconcileMode(desired.Reconcile, desired.Spec.LabelSync) == manifest.CollectionReconcileAuthoritative {
-		notes = append(notes, "GitHub's default labels not declared here are deleted by the next plan")
 	}
 	notes = append(notes, environmentCreateNotes(desired)...)
 	notes = append(notes, pagesCreateNotes(desired)...)
@@ -542,6 +543,36 @@ func CreateNotes(desired *manifest.Repository) []string {
 }
 
 // IsArchive reports whether c archives a repository.
+// DefaultLabelsField is the field of the change that deletes the labels
+// GitHub creates in a new repository and the manifest does not declare.
+const DefaultLabelsField = "GitHub's default labels not declared here"
+
+// defaultLabelsMarker is the NewValue of that change, so that a label with
+// the same name as DefaultLabelsField is not taken for it.
+type defaultLabelsMarker struct{}
+
+// DefaultLabelsDeletion is the change, planned under the create of a
+// repository with authoritative label reconcile, that deletes GitHub's
+// default labels the manifest does not declare. Which labels GitHub creates
+// is not known before the repository exists, so apply reads them then
+// (deleteDefaultLabels); the plan shows the deletion as this one change.
+func DefaultLabelsDeletion(name string) Change {
+	return Change{
+		Type:     ChangeDelete,
+		Resource: manifest.ResourceLabel,
+		Name:     name,
+		Field:    DefaultLabelsField,
+		NewValue: defaultLabelsMarker{},
+	}
+}
+
+// IsDefaultLabelsDeletion reports whether c is the change that deletes
+// GitHub's default labels in a new repository.
+func IsDefaultLabelsDeletion(c Change) bool {
+	_, ok := c.NewValue.(defaultLabelsMarker)
+	return ok && c.Resource == manifest.ResourceLabel && c.Type == ChangeDelete
+}
+
 func IsArchive(c Change) bool {
 	archived, _ := c.NewValue.(bool)
 	return c.Resource == manifest.ResourceRepository && c.Field == "archived" && archived

@@ -152,7 +152,7 @@ func (p *Processor) Plan(ctx context.Context, repos []*manifest.Repository, opts
 
 func hasLabelDeleteChanges(changes []Change) bool {
 	for _, c := range changes {
-		if c.Resource == manifest.ResourceLabel && c.Type == ChangeDelete {
+		if c.Resource == manifest.ResourceLabel && c.Type == ChangeDelete && !IsDefaultLabelsDeletion(c) {
 			return true
 		}
 	}
