@@ -36,16 +36,7 @@ func DiffRepository(input DiffInput) (RepoResult, error) {
 		local := doc.Resource.Spec
 		imported := input.Imported.Spec
 
-		// Preserve local secrets — GitHub API cannot return secret values.
-		imported.Secrets = local.Secrets
-		// Preserve local label_sync — this is a local policy, not GitHub state.
-		imported.LabelSync = local.LabelSync
-		// Preserve ruleset parameters GitHub accepts but may not return.
-		imported.Rulesets = preserveUnreturnedRulesetParams(local.Rulesets, imported.Rulesets)
-		// Preserve the environments' secrets, as the repository's.
-		imported.Environments, imported.EnvironmentsSet = importedEnvironments(local, imported)
-		// Keep what could not be read as the manifest has it.
-		keepUnread(&imported, local, input.Unread)
+		keepLocalOnly(&imported, local, input.Unread)
 
 		fullName := doc.Resource.Metadata.FullName()
 		for _, w := range unreadWarnings(input.Unread) {
@@ -86,6 +77,20 @@ func DiffRepository(input DiffInput) (RepoResult, error) {
 	}
 
 	return plan, nil
+}
+
+// keepLocalOnly copies into the imported spec what GitHub cannot return, from
+// local, so that import does not report it as removed: secrets (their values
+// cannot be read), label_sync (a local policy), ruleset parameters GitHub
+// accepts but may not return, environment secrets, and every field that could
+// not be read. Both DiffRepository and DiffRepositorySet use it, so a new field
+// of this kind is added here once.
+func keepLocalOnly(imported *manifest.RepositorySpec, local manifest.RepositorySpec, unread map[string]error) {
+	imported.Secrets = local.Secrets
+	imported.LabelSync = local.LabelSync
+	imported.Rulesets = preserveUnreturnedRulesetParams(local.Rulesets, imported.Rulesets)
+	imported.Environments, imported.EnvironmentsSet = importedEnvironments(local, *imported)
+	keepUnread(imported, local, unread)
 }
 
 // preserveUnreturnedRulesetParams carries local ruleset parameters over to
@@ -199,13 +204,9 @@ func DiffRepositorySet(input DiffInput) (RepoResult, error) {
 		}
 
 		imported := input.Imported.Spec
-		imported.Secrets = doc.Resource.Spec.Secrets
-		imported.LabelSync = doc.Resource.Spec.LabelSync
-		imported.Rulesets = preserveUnreturnedRulesetParams(doc.Resource.Spec.Rulesets, imported.Rulesets)
-		imported.Environments, imported.EnvironmentsSet = importedEnvironments(doc.Resource.Spec, imported)
-		// Keep what could not be read as the merged spec has it, so the
-		// entry's override is computed back to what it is.
-		keepUnread(&imported, doc.Resource.Spec, input.Unread)
+		// Against the merged spec, so that the entry's override is computed
+		// back to what it is for what GitHub does not return.
+		keepLocalOnly(&imported, doc.Resource.Spec, input.Unread)
 
 		newOverride := minimalOverride(defaults, imported)
 
