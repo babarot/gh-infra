@@ -198,6 +198,7 @@ type CurrentRulesetPullRequest struct {
 	RequireCodeOwnerReview         bool
 	RequireLastPushApproval        bool
 	RequiredReviewThreadResolution bool
+	AllowedMergeMethods            []string // nil when GitHub does not return it
 }
 
 type CurrentRulesetStatusChecks struct {

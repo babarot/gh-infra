@@ -4,6 +4,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 
@@ -2485,5 +2486,74 @@ func TestKeepLocalOnly(t *testing.T) {
 	}
 	if imported.Description == nil || *imported.Description != "new" {
 		t.Errorf("description = %v, want the imported value", imported.Description)
+	}
+}
+
+// allowed_merge_methods is a set: import keeps the manifest's order when
+// GitHub has the same methods, and writes GitHub's list when they differ.
+func TestDiffRepository_AllowedMergeMethods(t *testing.T) {
+	tests := []struct {
+		name      string
+		imported  []string
+		wantDiff  bool
+		wantInYML string
+	}{
+		{name: "the same order", imported: []string{"squash", "rebase"}},
+		{name: "another order", imported: []string{"rebase", "squash"}},
+		{name: "other methods", imported: []string{"merge"}, wantDiff: true, wantInYML: "- merge"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			yamlData := `apiVersion: gh-infra/v1
+kind: Repository
+metadata:
+  name: test
+  owner: org
+spec:
+  rulesets:
+    - name: main
+      rules:
+        pull_request:
+          required_approving_review_count: 1
+          allowed_merge_methods:
+            - squash
+            - rebase
+`
+			path := filepath.Join(t.TempDir(), "test.yaml")
+			if err := os.WriteFile(path, []byte(yamlData), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			parsed, err := manifest.ParseAll(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			importedRulesets := []manifest.Ruleset{{
+				Name: "main",
+				Rules: manifest.RulesetRules{PullRequest: &manifest.RulesetPullRequest{
+					RequiredApprovingReviewCount: manifest.Ptr(1),
+					AllowedMergeMethods:          tt.imported,
+				}},
+			}}
+			imported := &manifest.Repository{Spec: manifest.RepositorySpec{Rulesets: importedRulesets}}
+			mb := map[string][]byte{path: []byte(yamlData)}
+			rp, err := DiffRepository(DiffInput{Repos: parsed.RepositoryDocs, Imported: imported, ManifestBytes: mb})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := len(rp.Diffs) > 0; got != tt.wantDiff {
+				t.Fatalf("diffs = %+v, want a diff: %v", rp.Diffs, tt.wantDiff)
+			}
+			if tt.wantDiff {
+				if rp.Diffs[0].Field != "rulesets.main.rules.pull_request" {
+					t.Errorf("diff field = %s", rp.Diffs[0].Field)
+				}
+				if updated := string(rp.ManifestEdits[path]); !strings.Contains(updated, tt.wantInYML) || strings.Contains(updated, "- squash") {
+					t.Errorf("updated manifest does not have GitHub's methods:\n%s", updated)
+				}
+			}
+			if !slices.Equal(importedRulesets[0].Rules.PullRequest.AllowedMergeMethods, tt.imported) {
+				t.Error("imported rulesets must not be modified")
+			}
+		})
 	}
 }

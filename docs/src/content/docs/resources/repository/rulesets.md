@@ -47,6 +47,7 @@ spec:
           require_code_owner_review: false
           require_last_push_approval: false
           required_review_thread_resolution: false
+          allowed_merge_methods: [squash, rebase]
         required_status_checks:
           strict_required_status_checks_policy: true
           contexts:
@@ -117,7 +118,7 @@ GitHub replaces the whole ruleset on update, so gh-infra reads the current rules
 
 - `target`, `enforcement`, `bypass_actors`, and `conditions`
 - rules the manifest does not mention, including rule types gh-infra does not model (such as `merge_queue` or `commit_message_pattern`)
-- parameters the manifest does not set, including ones gh-infra does not model (such as `pull_request.allowed_merge_methods`)
+- parameters the manifest does not set, including ones gh-infra does not model (such as `required_status_checks.do_not_enforce_on_create`)
 
 `plan` compares only what the manifest sets, which is what `apply` changes.
 
@@ -192,8 +193,11 @@ Require pull request reviews before merging:
 | `require_code_owner_review` | bool | `false` | Require review from code owners |
 | `require_last_push_approval` | bool | `false` | Last pusher cannot self-approve |
 | `required_review_thread_resolution` | bool | `false` | All review threads must be resolved |
+| `allowed_merge_methods` | list | all three | Merge methods allowed for pull requests: `merge`, `squash`, `rebase` |
 
-GitHub requires every parameter of this rule. When the rule is created, the ones you leave out are sent with the defaults above. On an existing rule, the ones you leave out keep their current values. Set `pull_request: false` to remove the rule.
+GitHub requires every parameter of this rule except `allowed_merge_methods`. When the rule is created, the ones you leave out are sent with the defaults above; `allowed_merge_methods` left out is not sent, and GitHub allows every method. On an existing rule, the ones you leave out keep their current values. Set `pull_request: false` to remove the rule.
+
+`allowed_merge_methods` lists at least one method, each once. It is a set: `plan` does not show a change when GitHub has the same methods in another order.
 
 ### `required_status_checks`
 

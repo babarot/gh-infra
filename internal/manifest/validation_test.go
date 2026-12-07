@@ -480,6 +480,41 @@ func TestValidateRulesets(t *testing.T) {
 			wantErr: "must be one of",
 		},
 		{
+			name: "valid allowed_merge_methods",
+			setup: func(r *Repository) {
+				r.Spec.Rulesets = []Ruleset{{Name: "rs", Rules: RulesetRules{
+					PullRequest: &RulesetPullRequest{AllowedMergeMethods: []string{"squash", "rebase"}},
+				}}}
+			},
+		},
+		{
+			name: "empty allowed_merge_methods",
+			setup: func(r *Repository) {
+				r.Spec.Rulesets = []Ruleset{{Name: "rs", Rules: RulesetRules{
+					PullRequest: &RulesetPullRequest{AllowedMergeMethods: []string{}},
+				}}}
+			},
+			wantErr: "allowed_merge_methods is empty",
+		},
+		{
+			name: "unknown allowed_merge_methods",
+			setup: func(r *Repository) {
+				r.Spec.Rulesets = []Ruleset{{Name: "rs", Rules: RulesetRules{
+					PullRequest: &RulesetPullRequest{AllowedMergeMethods: []string{"fast-forward"}},
+				}}}
+			},
+			wantErr: `unknown method "fast-forward"`,
+		},
+		{
+			name: "duplicate allowed_merge_methods",
+			setup: func(r *Repository) {
+				r.Spec.Rulesets = []Ruleset{{Name: "rs", Rules: RulesetRules{
+					PullRequest: &RulesetPullRequest{AllowedMergeMethods: []string{"squash", "squash"}},
+				}}}
+			},
+			wantErr: `lists "squash" twice`,
+		},
+		{
 			name: "no actor type specified",
 			setup: func(r *Repository) {
 				r.Spec.Rulesets = []Ruleset{
@@ -1011,5 +1046,30 @@ func TestValidateActions_ForkPRWorkflows(t *testing.T) {
 				t.Errorf("error = %v, want one containing %q", err, tt.wantErr)
 			}
 		})
+	}
+}
+
+// `allowed_merge_methods: []` is read as an empty list, not as one left out,
+// so validation rejects it as GitHub would.
+func TestParse_EmptyAllowedMergeMethods(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "repo.yaml")
+	data := `apiVersion: gh-infra/v1
+kind: Repository
+metadata:
+  name: repo
+  owner: org
+spec:
+  rulesets:
+    - name: main
+      rules:
+        pull_request:
+          allowed_merge_methods: []
+`
+	if err := os.WriteFile(path, []byte(data), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	_, err := ParseAll(path)
+	if err == nil || !strings.Contains(err.Error(), "allowed_merge_methods is empty") {
+		t.Fatalf("ParseAll error = %v, want allowed_merge_methods is empty", err)
 	}
 }

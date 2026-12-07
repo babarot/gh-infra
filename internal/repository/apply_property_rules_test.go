@@ -321,6 +321,23 @@ func TestApplyPropertiesBranchProtectionAndRulesets(t *testing.T) {
 		{name: "a pull request parameter", spec: manifest.RepositorySpec{Rulesets: []manifest.Ruleset{{
 			Name: "protect-main", Rules: manifest.RulesetRules{PullRequest: &manifest.RulesetPullRequest{RequiredApprovingReviewCount: iptr(2)}},
 		}}}},
+		{name: "allowed merge methods", spec: manifest.RepositorySpec{Rulesets: []manifest.Ruleset{{
+			Name: "protect-main", Rules: manifest.RulesetRules{PullRequest: &manifest.RulesetPullRequest{AllowedMergeMethods: []string{"rebase", "squash"}}},
+		}}}},
+		{name: "allowed merge methods in another order", noPlan: true, state: func(s *fakeState) {
+			for _, r := range s.Rulesets[0].Rules {
+				if params, ok := r["parameters"].(map[string]any); ok && r["type"] == "pull_request" {
+					params["allowed_merge_methods"] = []any{"squash", "rebase"}
+				}
+			}
+		}, spec: manifest.RepositorySpec{Rulesets: []manifest.Ruleset{{
+			Name: "protect-main", Rules: manifest.RulesetRules{PullRequest: &manifest.RulesetPullRequest{AllowedMergeMethods: []string{"rebase", "squash"}}},
+		}}}},
+		{name: "a new pull request rule with allowed merge methods", spec: manifest.RepositorySpec{Rulesets: []manifest.Ruleset{{
+			Name: "squash-only", Target: ptr("branch"), Enforcement: ptr("active"),
+			Conditions: &manifest.RulesetConditions{RefName: &manifest.RulesetRefCondition{Include: []string{"~DEFAULT_BRANCH"}}},
+			Rules:      manifest.RulesetRules{PullRequest: &manifest.RulesetPullRequest{AllowedMergeMethods: []string{"squash"}}},
+		}}}},
 		{name: "rules removed", spec: manifest.RepositorySpec{Rulesets: []manifest.Ruleset{{
 			Name: "protect-main", Rules: manifest.RulesetRules{Deletion: bptr(false), PullRequest: &manifest.RulesetPullRequest{Disabled: true}},
 		}}}},

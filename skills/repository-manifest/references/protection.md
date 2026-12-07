@@ -90,6 +90,7 @@ Use `fnmatch`-style patterns. Special values: `~DEFAULT_BRANCH`, `~ALL`.
 - updating an existing ruleset changes only what the manifest sets; omitted `target`, `enforcement`, `bypass_actors`, `conditions`, rules (including types gh-infra does not model) and rule parameters keep their current values, and plan compares only what is set
 - remove with `bypass_actors: []`, a toggle or `update` set to `false`, `pull_request: false`, `required_status_checks: false`
 - `pull_request` parameters left out are `0` / `false`, and `required_status_checks` ones are no checks / `false`, only when the rule is created
+- `pull_request.allowed_merge_methods`: a non-empty list of `merge`, `squash`, `rebase`, each once; compared as a set; left out, it is not sent (a new rule allows all three, an existing one keeps its list)
 - set `enforcement` explicitly to keep a ruleset enforced; a UI change to an omitted field is not reverted
 
 ## Classic Branch Protection

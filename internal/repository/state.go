@@ -992,11 +992,12 @@ func (p *Processor) fetchRuleset(ctx context.Context, owner, name string, id int
 		switch env.Type {
 		case "pull_request":
 			var params struct {
-				RequiredApprovingReviewCount   int  `json:"required_approving_review_count"`
-				DismissStaleReviewsOnPush      bool `json:"dismiss_stale_reviews_on_push"`
-				RequireCodeOwnerReview         bool `json:"require_code_owner_review"`
-				RequireLastPushApproval        bool `json:"require_last_push_approval"`
-				RequiredReviewThreadResolution bool `json:"required_review_thread_resolution"`
+				RequiredApprovingReviewCount   int      `json:"required_approving_review_count"`
+				DismissStaleReviewsOnPush      bool     `json:"dismiss_stale_reviews_on_push"`
+				RequireCodeOwnerReview         bool     `json:"require_code_owner_review"`
+				RequireLastPushApproval        bool     `json:"require_last_push_approval"`
+				RequiredReviewThreadResolution bool     `json:"required_review_thread_resolution"`
+				AllowedMergeMethods            []string `json:"allowed_merge_methods"`
 			}
 			if err := json.Unmarshal(env.Parameters, &params); err == nil {
 				rs.Rules.PullRequest = &CurrentRulesetPullRequest{
@@ -1005,6 +1006,7 @@ func (p *Processor) fetchRuleset(ctx context.Context, owner, name string, id int
 					RequireCodeOwnerReview:         params.RequireCodeOwnerReview,
 					RequireLastPushApproval:        params.RequireLastPushApproval,
 					RequiredReviewThreadResolution: params.RequiredReviewThreadResolution,
+					AllowedMergeMethods:            params.AllowedMergeMethods,
 				}
 			}
 		case "required_status_checks":

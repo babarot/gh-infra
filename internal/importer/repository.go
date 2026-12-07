@@ -113,6 +113,7 @@ func preserveUnreturnedRulesetParams(local, imported []manifest.Ruleset) []manif
 			continue
 		}
 		keepRemovalForms(&result[i], lrs)
+		keepMergeMethodsOrder(&result[i], lrs)
 		if lrs.Rules.Update == nil || lrs.Rules.Update.AllowsFetchAndMerge == nil {
 			continue
 		}
@@ -144,6 +145,22 @@ func keepRemovalForms(imported *manifest.Ruleset, local manifest.Ruleset) {
 	if local.BypassActorsSet && len(local.BypassActors) == 0 && len(imported.BypassActors) == 0 {
 		imported.BypassActorsSet = true
 	}
+}
+
+// keepMergeMethodsOrder keeps the manifest's allowed_merge_methods when
+// GitHub has the same methods in another order, since they are a set; without
+// this import would rewrite the list on every run.
+func keepMergeMethodsOrder(imported *manifest.Ruleset, local manifest.Ruleset) {
+	if !local.Rules.PullRequestEnabled() || !imported.Rules.PullRequestEnabled() {
+		return
+	}
+	lm, im := local.Rules.PullRequest.AllowedMergeMethods, imported.Rules.PullRequest.AllowedMergeMethods
+	if lm == nil || slices.Equal(lm, im) || !stringSliceEqual(lm, im) {
+		return
+	}
+	pr := *imported.Rules.PullRequest
+	pr.AllowedMergeMethods = lm
+	imported.Rules.PullRequest = &pr
 }
 
 // rulesetsEqual compares two rulesets the way the manifest means them: a
