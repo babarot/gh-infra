@@ -1,5 +1,7 @@
 # Changelog
 
+## [v0.23.1](https://github.com/babarot/gh-infra/compare/v0.23.0...v0.23.1) - 2026-12-09
+
 ## [v0.23.0](https://github.com/babarot/gh-infra/compare/v0.22.2...v0.23.0) - 2026-12-07
 ### New Features
 - Manage Actions policies (workflow execution protections) by @yagihash in https://github.com/babarot/gh-infra/pull/359
