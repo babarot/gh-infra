@@ -131,6 +131,8 @@ func applyStatusTarget(c Change) string {
 		return fmt.Sprintf("label %q", c.Field)
 	case manifest.ResourceMilestone:
 		return fmt.Sprintf("milestone %q", c.Field)
+	case manifest.ResourceAutolink:
+		return fmt.Sprintf("autolink %q", c.Field)
 	case manifest.ResourceSecret:
 		return fmt.Sprintf("secret %q", c.Field)
 	case manifest.ResourceVariable:
@@ -227,6 +229,8 @@ func (p *Processor) applyChange(ctx context.Context, c Change, repo *manifest.Re
 		err = p.applyLabel(ctx, c, repo)
 	case c.Resource == manifest.ResourceMilestone:
 		err = p.applyMilestone(ctx, c, repo)
+	case c.Resource == manifest.ResourceAutolink:
+		err = p.applyAutolink(ctx, c, repo)
 	case c.Resource == manifest.ResourceActions:
 		err = p.applyActions(ctx, c, repo)
 	case c.Resource == manifest.ResourcePages:

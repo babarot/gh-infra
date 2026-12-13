@@ -159,6 +159,16 @@ func (p *Processor) FetchRepository(ctx context.Context, owner, name string, des
 		})
 	}
 
+	var autolinks map[string]*CurrentAutolink
+	if spec == nil || wantCollection(manifest.RepositorySpec.ManagesAutolinks, len(spec.Autolinks), manifest.AutolinksReconcileMode(reconcile)) {
+		g.Go(func() error {
+			status("fetching autolinks...")
+			var err error
+			autolinks, err = p.fetchAutolinks(ctx, owner, name, strict)
+			return record("autolinks", err)
+		})
+	}
+
 	var milestones map[string]*CurrentMilestone
 	if want(manifest.RepositorySpec.ManagesMilestones) {
 		g.Go(func() error {
@@ -330,6 +340,7 @@ func (p *Processor) FetchRepository(ctx context.Context, owner, name string, des
 	repo.Secrets = secrets
 	repo.Variables = vars
 	repo.Labels = labels
+	repo.Autolinks = autolinks
 	repo.Milestones = milestones
 	repo.Environments = environments
 	repo.Actions = actions
@@ -1715,6 +1726,7 @@ var permissionFor = map[string]string{
 	"secrets":                  "Secrets",
 	"variables":                "Variables",
 	"labels":                   "Issues",
+	"autolinks":                "Administration",
 	"milestones":               "Issues",
 	"commit message settings":  "Contents",
 	"release immutability":     "Administration",

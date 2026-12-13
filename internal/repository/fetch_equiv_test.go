@@ -51,6 +51,7 @@ var richRepository = substringRunner{rules: [][2]string{
 	{"secret list", "S1\n"},
 	{"variable list", `[{"name":"V","value":"1"}]`},
 	{"label list", `[{"name":"bug","color":"d73a4a","description":"x"}]`},
+	{"/autolinks", `[{"id":1,"key_prefix":"A-","url_template":"https://old.example/<num>","is_alphanumeric":false}]`},
 	{"/milestones", `[{"number":1,"title":"v1","state":"open","description":"m","due_on":null}]`},
 	{"actions/permissions/workflow", `{"default_workflow_permissions":"write","can_approve_pull_request_reviews":true}`},
 	{"actions/permissions/selected-actions", `{"github_owned_allowed":true,"verified_allowed":true,"patterns_allowed":["a/*"]}`},
@@ -83,6 +84,7 @@ func TestFetchRepository_PrunedStateGivesSameDiff(t *testing.T) {
 		{"release immutability", manifest.RepositorySpec{ReleaseImmutability: no}},
 		{"label_sync only", manifest.RepositorySpec{LabelSync: manifest.Ptr("mirror")}},
 		{"labels", manifest.RepositorySpec{Labels: []manifest.Label{{Name: "bug", Color: "ffffff"}}}},
+		{"autolinks", manifest.RepositorySpec{Autolinks: []manifest.Autolink{{KeyPrefix: "A-", URLTemplate: "https://e.com/<num>"}}}},
 		{"secrets", manifest.RepositorySpec{Secrets: []manifest.Secret{{Name: "S2", Value: "v"}}}},
 		{"variables", manifest.RepositorySpec{Variables: []manifest.Variable{{Name: "V", Value: "2"}}}},
 		{"milestones", manifest.RepositorySpec{Milestones: []manifest.Milestone{{Title: "v1", State: manifest.Ptr("closed")}}}},
@@ -111,6 +113,7 @@ func TestFetchRepository_PrunedStateGivesSameDiff(t *testing.T) {
 		{"branch protection [] additive", manifest.RepositorySpec{BranchProtectionSet: true}},
 		{"rulesets [] additive", manifest.RepositorySpec{RulesetsSet: true}},
 		{"labels [] additive", manifest.RepositorySpec{LabelsSet: true}},
+		{"autolinks [] additive", manifest.RepositorySpec{AutolinksSet: true}},
 		{"label_sync additive", manifest.RepositorySpec{LabelSync: manifest.Ptr("additive")}},
 	} {
 		t.Run(tt.name, func(t *testing.T) {

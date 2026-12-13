@@ -2,6 +2,8 @@ package manifest
 
 import (
 	"fmt"
+	"net/url"
+	"regexp"
 	"strings"
 )
 
@@ -14,6 +16,9 @@ func (r *Repository) Validate() error {
 	}
 	name := r.Metadata.Name
 	if err := checkLabelNames(name+": spec.labels", r.Spec.Labels); err != nil {
+		return err
+	}
+	if err := checkAutolinks(name+": spec.autolinks", r.Spec.Autolinks); err != nil {
 		return err
 	}
 	if r.Reconcile != nil {
@@ -272,6 +277,45 @@ func checkLabelNames(path string, labels []Label) error {
 		seen[key] = l.Name
 	}
 	return nil
+}
+
+// autolinkPrefix is what GitHub accepts as an autolink prefix.
+var autolinkPrefix = regexp.MustCompile(`^[A-Za-z0-9.\-_+=:/#]{1,32}$`)
+
+// checkAutolinks rejects the autolinks GitHub would refuse to create: a
+// prefix with other characters or over 32 of them, a URL template that is not
+// an absolute URL or has no <num>, and two prefixes that are the same or
+// where one starts with the other, compared without case.
+func checkAutolinks(path string, autolinks []Autolink) error {
+	for i, a := range autolinks {
+		p := fmt.Sprintf("%s[%d]", path, i)
+		if err := ValidateStruct(p, &a); err != nil {
+			return err
+		}
+		if !autolinkPrefix.MatchString(a.KeyPrefix) {
+			return fmt.Errorf("%s: key_prefix %q must be 1 to 32 letters, numbers or .-_+=:/#", p, a.KeyPrefix)
+		}
+		if !strings.Contains(a.URLTemplate, "<num>") {
+			return fmt.Errorf("%s: url_template %q must contain <num>, which stands for the reference", p, a.URLTemplate)
+		}
+		if u, err := url.Parse(a.URLTemplate); err != nil || u.Scheme == "" || u.Host == "" {
+			return fmt.Errorf("%s: url_template %q must be an absolute URL", p, a.URLTemplate)
+		}
+		for _, b := range autolinks[:i] {
+			if AutolinksOverlap(a.KeyPrefix, b.KeyPrefix) {
+				return fmt.Errorf("%s: key_prefix %q overlaps %q: GitHub refuses two prefixes where one starts with the other, ignoring case", path, b.KeyPrefix, a.KeyPrefix)
+			}
+		}
+	}
+	return nil
+}
+
+// AutolinksOverlap reports whether GitHub refuses autolinks with prefixes a
+// and b on the same repository: one starts with the other, ignoring case,
+// which includes the same prefix.
+func AutolinksOverlap(a, b string) bool {
+	a, b = strings.ToLower(a), strings.ToLower(b)
+	return strings.HasPrefix(a, b) || strings.HasPrefix(b, a)
 }
 
 // Validate checks that the File has valid field values.

@@ -29,6 +29,7 @@ func scopeResponses(visibility string) map[string][]byte {
 		// is an error, so these answer with what GitHub does for none.
 		"label list --repo myorg/myrepo --json name,color,description --limit 1000":  []byte(`[]`),
 		"variable list --repo myorg/myrepo --json name,value":                        []byte(`[]`),
+		"api repos/myorg/myrepo/autolinks":                                           []byte(`[]`),
 		"api repos/myorg/myrepo/milestones?state=all&per_page=100 --paginate":        []byte(`[]`),
 		"api repos/myorg/myrepo/rulesets --paginate":                                 []byte(`[]`),
 		"api repos/myorg/myrepo/actions/policies?per_page=100&page=1":                []byte(`{"total_count":0,"policies":[]}`),
@@ -46,6 +47,7 @@ var authoritative = &manifest.RepositoryReconcile{
 	Labels:           manifest.Ptr(manifest.CollectionReconcileAuthoritative),
 	Rulesets:         manifest.Ptr(manifest.CollectionReconcileAuthoritative),
 	ActionsPolicies:  manifest.Ptr(manifest.CollectionReconcileAuthoritative),
+	Autolinks:        manifest.Ptr(manifest.CollectionReconcileAuthoritative),
 }
 
 const repoViewKey = "repo view myorg/myrepo --json description,homepageUrl,visibility,isArchived,repositoryTopics,hasIssuesEnabled,hasProjectsEnabled,hasWikiEnabled,hasDiscussionsEnabled,mergeCommitAllowed,squashMergeAllowed,rebaseMergeAllowed,deleteBranchOnMerge,defaultBranchRef"
@@ -76,6 +78,8 @@ func fetchedGroups(called [][]string) []string {
 			add("environments")
 		case strings.HasPrefix(c, "label list"):
 			add("labels")
+		case strings.HasSuffix(c, "/autolinks"):
+			add("autolinks")
 		case strings.Contains(c, "/milestones"):
 			add("milestones")
 		case strings.Contains(c, "fork-pr-workflows-private-repos"):
@@ -146,6 +150,8 @@ func TestFetchRepository_FetchesOnlyManagedSettings(t *testing.T) {
 		{"actions policies []", manifest.RepositorySpec{ActionsPoliciesSet: true}, nil},
 		{"branch protection []", manifest.RepositorySpec{BranchProtectionSet: true}, nil},
 		{"labels []", manifest.RepositorySpec{LabelsSet: true}, nil},
+		{"autolinks", manifest.RepositorySpec{Autolinks: []manifest.Autolink{{KeyPrefix: "A-", URLTemplate: "https://e.com/<num>"}}}, []string{"autolinks"}},
+		{"autolinks []", manifest.RepositorySpec{AutolinksSet: true}, nil},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			mock := &gh.MockRunner{Responses: scopeResponses("PUBLIC")}
@@ -169,6 +175,7 @@ func TestFetchRepository_FetchesOnlyManagedSettings(t *testing.T) {
 		{"actions policies [] authoritative", manifest.RepositorySpec{ActionsPoliciesSet: true}, []string{"actions_policies"}},
 		{"branch protection [] authoritative", manifest.RepositorySpec{BranchProtectionSet: true}, []string{"branch_protection"}},
 		{"labels [] authoritative", manifest.RepositorySpec{LabelsSet: true}, []string{"labels"}},
+		{"autolinks [] authoritative", manifest.RepositorySpec{AutolinksSet: true}, []string{"autolinks"}},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			mock := &gh.MockRunner{Responses: scopeResponses("PUBLIC")}
@@ -187,8 +194,8 @@ func TestFetchRepository_FetchesOnlyManagedSettings(t *testing.T) {
 		if _, err := NewProcessor(mock, nil).FetchRepository(context.Background(), "myorg", "myrepo", nil, nil); err != nil {
 			t.Fatal(err)
 		}
-		if got := fetchedGroups(mock.Called); len(got) != 17 {
-			t.Errorf("fetched %v, want all 17 groups", got)
+		if got := fetchedGroups(mock.Called); len(got) != 18 {
+			t.Errorf("fetched %v, want all 18 groups", got)
 		}
 	})
 }
@@ -204,12 +211,14 @@ func TestFetchRepository_ForbiddenManagedSettingIsAnError(t *testing.T) {
 	ruleKey := "api repos/myorg/myrepo/branches/main/protection"
 	labelKey := "label list --repo myorg/myrepo --json name,color,description --limit 1000"
 	immutableKey := "api repos/myorg/myrepo/immutable-releases"
+	autolinkKey := "api repos/myorg/myrepo/autolinks"
 	errs := map[string]error{
 		secretKey:    forbidden("Resource not accessible by personal access token"),
 		rulesetKey:   forbidden("Upgrade to GitHub Pro or make this repository public to enable this feature."),
 		ruleKey:      forbidden("Resource not accessible by personal access token"),
 		labelKey:     forbidden("Resource not accessible by personal access token"),
 		immutableKey: forbidden("Resource not accessible by personal access token"),
+		autolinkKey:  forbidden("Resource not accessible by personal access token"),
 	}
 	responses := scopeResponses("PRIVATE")
 	responses[protectedKey] = []byte("main\n")
@@ -223,6 +232,7 @@ func TestFetchRepository_ForbiddenManagedSettingIsAnError(t *testing.T) {
 		{"rulesets on a Free private repository", manifest.RepositorySpec{RulesetsSet: true}, "Upgrade to GitHub Pro"},
 		{"branch protection rule", manifest.RepositorySpec{BranchProtectionSet: true}, "cannot read branch protection of myorg/myrepo (the token needs the Administration permission)"},
 		{"labels", manifest.RepositorySpec{LabelsSet: true}, "cannot read labels of myorg/myrepo (the token needs the Issues permission)"},
+		{"autolinks", manifest.RepositorySpec{AutolinksSet: true}, "cannot read autolinks of myorg/myrepo (the token needs the Administration permission)"},
 		{"release immutability", manifest.RepositorySpec{ReleaseImmutability: manifest.Ptr(true)}, "cannot read release immutability of myorg/myrepo (the token needs the Administration permission)"},
 	} {
 		t.Run(tt.name, func(t *testing.T) {

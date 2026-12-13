@@ -17,6 +17,7 @@ func fullState() *repository.CurrentState {
 	s := rtState()
 	withEnvironments(s)
 	s.Variables = map[string]string{"ENV": "prod"}
+	s.Autolinks = map[string]*repository.CurrentAutolink{"JIRA-": {ID: 1, KeyPrefix: "JIRA-", URLTemplate: "https://jira.example/<num>", IsAlphanumeric: true}}
 	s.Milestones = map[string]*repository.CurrentMilestone{"v1": {Number: 1, Title: "v1", State: "closed", DueOn: "2025-12-31"}}
 	s.BranchProtection = map[string]*repository.CurrentBranchProtection{"main": {Pattern: "main", RequiredReviews: 1}}
 	s.Rulesets = map[string]*repository.CurrentRuleset{"main": {ID: 1, Name: "main", Target: "branch", Enforcement: "active",
@@ -40,6 +41,7 @@ var unreadCases = []struct {
 	unset func(*repository.CurrentState)
 }{
 	{"labels", func(s *repository.CurrentState) { s.Labels = nil }},
+	{"autolinks", func(s *repository.CurrentState) { s.Autolinks = nil }},
 	{"variables", func(s *repository.CurrentState) { s.Variables = nil }},
 	{"milestones", func(s *repository.CurrentState) { s.Milestones = nil }},
 	{"rulesets", func(s *repository.CurrentState) { s.Rulesets = nil }},

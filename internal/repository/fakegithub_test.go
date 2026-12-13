@@ -129,6 +129,9 @@ type fakeState struct {
 
 	// Pages is the GitHub Pages site, nil when there is none.
 	Pages *fakePages
+
+	Autolinks      []fakeAutolink
+	NextAutolinkID int
 }
 
 // fakeRepo holds the repository fields under their REST names.
@@ -209,6 +212,9 @@ func newFakeGitHub(owner, name string, s fakeState) *fakeGitHub {
 	}
 	for _, rs := range s.Rulesets {
 		s.NextRulesetID = max(s.NextRulesetID, rs.ID)
+	}
+	for _, a := range s.Autolinks {
+		s.NextAutolinkID = max(s.NextAutolinkID, a.ID)
 	}
 	return &fakeGitHub{owner: owner, name: name, s: s}
 }
@@ -619,6 +625,8 @@ func (f *fakeGitHub) api(body []byte, args []string) ([]byte, bool, error) {
 		return f.apiLabel(strings.TrimPrefix(sub, "labels/"), method, body)
 	case sub == "milestones?state=all&per_page=100" && method == "GET" && slices.Contains(rest, "--paginate"):
 		return mustJSON(f.s.Milestones), false, nil
+	case sub == "autolinks" || strings.HasPrefix(sub, "autolinks/"):
+		return f.apiAutolinks(strings.TrimPrefix(strings.TrimPrefix(sub, "autolinks"), "/"), method, body)
 	case sub == "milestones" || strings.HasPrefix(sub, "milestones/"):
 		return f.apiMilestone(strings.TrimPrefix(sub, "milestones"), method, body)
 	}

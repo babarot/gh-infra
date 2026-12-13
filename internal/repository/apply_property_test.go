@@ -423,6 +423,7 @@ func flattenState(s fakeState) map[string]string {
 	flattenProtections(out, s.Protections)
 	flattenRulesets(out, s.Rulesets)
 	flattenActionsPolicies(out, s.ActionsPolicies)
+	flattenAutolinks(out, s.Autolinks)
 	return out
 }
 
@@ -526,6 +527,8 @@ func allowedPaths(changes []Change) pathSet {
 			set["labels."+strings.ToLower(c.Field)+"."] = true
 		case manifest.ResourceMilestone:
 			set["milestones."+c.Field+"."] = true
+		case manifest.ResourceAutolink:
+			set["autolinks."+strings.ToLower(c.Field)+"."] = true
 		case manifest.ResourceSecret:
 			set["secrets."+c.Field] = true
 		case manifest.ResourceVariable:

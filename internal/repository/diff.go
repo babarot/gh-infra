@@ -141,6 +141,9 @@ func ValidateDependencies(desired *manifest.Repository, current *CurrentState) e
 	if err := validatePushProtection(desired, current); err != nil {
 		return err
 	}
+	if err := validateAutolinkOverlaps(desired, current); err != nil {
+		return err
+	}
 
 	if current.IsNew {
 		return nil
@@ -465,6 +468,7 @@ func Diff(ctx context.Context, desired *manifest.Repository, current *CurrentSta
 	// its github-pages environment, which a declared one then is already.
 	changes = append(changes, diffPages(name, desired, current)...)
 	changes = append(changes, diffLabels(name, desired, current, manifest.LabelsReconcileMode(desired.Reconcile, desired.Spec.LabelSync))...)
+	changes = append(changes, diffAutolinks(name, desired, current)...)
 	changes = append(changes, diffMilestones(name, desired, current)...)
 	changes = append(changes, diffActions(name, desired, current)...)
 	changes = append(changes, diffActionsPolicies(ctx, name, desired, current, opt.Resolver)...)
@@ -505,6 +509,7 @@ func diffNew(ctx context.Context, desired *manifest.Repository, empty *CurrentSt
 	if desired.Spec.ManagesLabels() && labelsMode == manifest.CollectionReconcileAuthoritative {
 		changes = append(changes, DefaultLabelsDeletion(name))
 	}
+	changes = append(changes, diffAutolinks(name, desired, empty)...)
 	changes = append(changes, diffMilestones(name, desired, empty)...)
 	changes = append(changes, diffActionsPolicies(ctx, name, desired, empty, opt.Resolver)...)
 	// An archived repository is read-only, so the archive goes last.

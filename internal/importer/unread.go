@@ -37,6 +37,8 @@ func keepUnread(imported *manifest.RepositorySpec, local manifest.RepositorySpec
 			imported.Variables, imported.VariablesSet = local.Variables, local.VariablesSet
 		case "labels":
 			imported.Labels, imported.LabelsSet = local.Labels, local.LabelsSet
+		case "autolinks":
+			imported.Autolinks, imported.AutolinksSet = local.Autolinks, local.AutolinksSet
 		case "milestones":
 			imported.Milestones, imported.MilestonesSet = local.Milestones, local.MilestonesSet
 		case "environments":

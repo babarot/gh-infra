@@ -64,6 +64,7 @@ func TestPlanUnreadableManagedSettings(t *testing.T) {
 		immutableCmd  = "api repos/o/r/immutable-releases"
 		alertsCmd     = "api repos/o/r/vulnerability-alerts"
 		analysisCmd   = "api repos/o/r --jq {admin: .permissions.admin, security_and_analysis}"
+		autolinksCmd  = "api repos/o/r/autolinks"
 	)
 	notFound := fakeStatus(gh.ErrNotFound, "Not Found")
 	invalid := fakeStatus(gh.ErrValidation, "Validation Failed")
@@ -74,7 +75,9 @@ func TestPlanUnreadableManagedSettings(t *testing.T) {
 		Rulesets: manifest.Ptr(manifest.CollectionReconcileAuthoritative),
 		// Actions policies are read the same way.
 		ActionsPolicies: manifest.Ptr(manifest.CollectionReconcileAuthoritative),
+		Autolinks:       manifest.Ptr(manifest.CollectionReconcileAuthoritative),
 	}
+	autolink := manifest.RepositorySpec{Autolinks: []manifest.Autolink{{KeyPrefix: "A-", URLTemplate: "https://e.example/<num>"}}}
 	policy := manifest.RepositorySpec{ActionsPolicies: []manifest.ActionsPolicy{{Name: "main", Enforcement: "active"}}}
 	onePolicy := func(s *fakeState) {
 		s.ActionsPolicies = []*fakeActionsPolicy{{ID: 1, Name: "main", Enforcement: "active", SourceType: "Repository",
@@ -113,6 +116,11 @@ func TestPlanUnreadableManagedSettings(t *testing.T) {
 		{name: "rulesets unparsable", spec: manifest.RepositorySpec{Rulesets: []manifest.Ruleset{{Name: "main", Enforcement: manifest.Ptr("active")}}}, cmd: rulesetsCmd, wantErr: true},
 		{name: "rulesets [] authoritative 404", spec: manifest.RepositorySpec{RulesetsSet: true}, recon: authoritative, cmd: rulesetsCmd, err: notFound, wantErr: true},
 		{name: "rulesets [] additive 404", spec: manifest.RepositorySpec{RulesetsSet: true}, cmd: rulesetsCmd, err: notFound},
+		{name: "autolinks 404", spec: autolink, cmd: autolinksCmd, err: notFound, wantErr: true},
+		{name: "autolinks 403", spec: autolink, cmd: autolinksCmd, err: forbidden, wantErr: true},
+		{name: "autolinks unparsable", spec: autolink, cmd: autolinksCmd, wantErr: true},
+		{name: "autolinks [] authoritative 403", spec: manifest.RepositorySpec{AutolinksSet: true}, recon: authoritative, cmd: autolinksCmd, err: forbidden, wantErr: true},
+		{name: "autolinks [] additive 403", spec: manifest.RepositorySpec{AutolinksSet: true}, cmd: autolinksCmd, err: forbidden},
 		{name: "actions policies 404", spec: policy, cmd: policiesCmd, err: notFound, wantErr: true},
 		{name: "actions policies 403", spec: policy, cmd: policiesCmd, err: forbidden, wantErr: true},
 		{name: "actions policies 422", spec: policy, cmd: policiesCmd, err: invalid, wantErr: true},
