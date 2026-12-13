@@ -10,7 +10,7 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/goccy/go-yaml"
+	"github.com/babarot/go-yaml/v2"
 )
 
 // ParsePath parses a file or directory and returns all Repository resources.

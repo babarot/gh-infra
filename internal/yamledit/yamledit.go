@@ -8,10 +8,10 @@ import (
 	"unicode"
 	"unicode/utf8"
 
-	goyaml "github.com/goccy/go-yaml"
-	"github.com/goccy/go-yaml/ast"
-	"github.com/goccy/go-yaml/parser"
-	"github.com/goccy/go-yaml/token"
+	goyaml "github.com/babarot/go-yaml/v2"
+	"github.com/babarot/go-yaml/v2/ast"
+	"github.com/babarot/go-yaml/v2/parser"
+	"github.com/babarot/go-yaml/v2/token"
 )
 
 // Set replaces the node at yamlPath in the given document.
@@ -40,7 +40,7 @@ func Set(data []byte, docIndex int, yamlPath string, value any, opts ...goyaml.E
 // The value is replaced in place in the bytes, at the position the parser
 // gives for the node, so the rest of the file stays byte for byte as it was:
 // re-rendering the document (as Set does) would reformat other values, and
-// goccy/go-yaml's ReplaceWithNode corrupts literal block scalars
+// go-yaml's ReplaceWithNode corrupts literal block scalars
 // (https://github.com/goccy/go-yaml/issues/636). An anchor on the value
 // and a comment after it are kept. A value that cannot be located, or
 // written so that it reads back as content, is an error.
@@ -204,11 +204,12 @@ func offsetOf(text string, pos *token.Position) (int, error) {
 }
 
 // locate returns the byte offset in text of the token tk, whose source text
-// is want. The parser's column is off for some layouts (goccy/go-yaml
+// is want. The parser's column has been off for some layouts: goccy/go-yaml
 // reports a plain scalar followed by spaces at its end, a value after a tab
-// at the tab, and a value after a tag one column short), so when want is not
-// at that position, it is looked for right after the token before it on the
-// same line (the ':' of the key, the '-' of the entry, or the tag), past the
+// at the tab, and a value after a tag one column short. The fork this module
+// uses fixes those, and this stays for any layout still off: when want is
+// not at that position, it is looked for right after the token before it on
+// the same line (the ':' of the key, the '-' of the entry, or the tag), past the
 // spaces and tabs between them. That token's position is right in these
 // layouts, and taking the first thing after it never finds a key or another
 // value that happens to have the same text.
@@ -318,7 +319,7 @@ func literalBlockFor(content string, flow bool) (func(indent string) (string, st
 	}
 	header := "|"
 	if text == content {
-		// goccy/go-yaml strips trailing spaces from the last line of a
+		// go-yaml strips trailing spaces from the last line of a
 		// strip-chomped block when it reads it back.
 		if strings.HasSuffix(text, " ") || strings.HasSuffix(text, "\t") {
 			return nil, false
@@ -337,13 +338,13 @@ func literalBlockFor(content string, flow bool) (func(indent string) (string, st
 	}, true
 }
 
-// scalarFor returns content as a plain scalar when goccy/go-yaml writes one
+// scalarFor returns content as a plain scalar when go-yaml writes one
 // that reads back as content, and as a double-quoted scalar otherwise.
 func scalarFor(content string, flow bool) (string, error) {
 	if !utf8.ValidString(content) {
 		return "", fmt.Errorf("content is not valid UTF-8")
 	}
-	// goccy/go-yaml drops a tab in a plain scalar when it reads it back,
+	// go-yaml drops a tab in a plain scalar when it reads it back,
 	// and writes some control characters unquoted.
 	plain := !flow && !strings.ContainsFunc(content, func(r rune) bool { return r == '\t' || !unicode.IsPrint(r) && r != ' ' })
 	if plain {

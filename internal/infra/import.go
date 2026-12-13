@@ -5,7 +5,7 @@ import (
 	"fmt"
 	"strings"
 
-	goyaml "github.com/goccy/go-yaml"
+	goyaml "github.com/babarot/go-yaml/v2"
 
 	"github.com/babarot/gh-infra/internal/gh"
 	"github.com/babarot/gh-infra/internal/importer"

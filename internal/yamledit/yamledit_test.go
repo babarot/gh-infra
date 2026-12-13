@@ -9,7 +9,7 @@ import (
 	"strings"
 	"testing"
 
-	goyaml "github.com/goccy/go-yaml"
+	goyaml "github.com/babarot/go-yaml/v2"
 )
 
 func TestSet_SingleDoc(t *testing.T) {
@@ -542,7 +542,7 @@ func TestSetLiteral_KeepsBlankLinesAfterBlock(t *testing.T) {
 	}
 }
 
-// A value is found where goccy/go-yaml reports the wrong column for it:
+// A value is found in layouts where goccy/go-yaml reports the wrong column:
 // a plain scalar followed by spaces, a value after a tab, and a value after
 // a tag. A key with the same text as the value is not taken for it.
 func TestSetLiteral_ParserColumnOff(t *testing.T) {
@@ -580,8 +580,8 @@ func TestSetLiteral_RejectsAlias(t *testing.T) {
 }
 
 // Characters YAML does not allow written as they are (C0 and C1 control
-// characters) are escaped in a quoted scalar, even where goccy/go-yaml
-// would read them back.
+// characters) are escaped in a quoted scalar, even where go-yaml would read
+// them back.
 func TestSetLiteral_EscapesControlCharacters(t *testing.T) {
 	for _, content := range []string{"a\u0080b\n", "a\u009fb\nc\n", "a\x00b", "a\x1bb\nc\n"} {
 		out, err := SetLiteral([]byte("a: x\n"), 0, "$.a", content)
@@ -591,5 +591,66 @@ func TestSetLiteral_EscapesControlCharacters(t *testing.T) {
 		if strings.ContainsFunc(string(out), func(r rune) bool { return r != '\n' && (r < 0x20 || r >= 0x7f && r <= 0x9f) }) {
 			t.Errorf("%q: output has a raw control character: %q", content, out)
 		}
+	}
+}
+
+// An edit changes only the lines of the value it edits: aligned line
+// comments, blank lines between entries and at the end of the document, and
+// a keep-chomping block (whose final line breaks are part of its value) are
+// written back as they were.
+func TestEdit_KeepsLayoutOfTheRest(t *testing.T) {
+	src := `apiVersion: gh-infra/v1   # aligned
+kind: Repository          # aligned
+
+metadata:
+  name: my-repo
+  owner: my-org
+
+spec:
+  description: old
+  features:
+    issues: true
+    wiki: false           # aligned
+
+  topics: [go, cli]
+  homepage:
+
+  license: |+
+    MIT
+
+
+---
+apiVersion: gh-infra/v1
+kind: Repository
+metadata:
+  name: other
+  owner: my-org
+
+
+`
+	for _, tt := range []struct {
+		name string
+		edit func([]byte) ([]byte, error)
+		want string
+	}{
+		{"Set", func(b []byte) ([]byte, error) {
+			return Set(b, 0, "$.spec.description", "new")
+		}, strings.Replace(src, "description: old", "description: new", 1)},
+		{"Merge", func(b []byte) ([]byte, error) {
+			return Merge(b, 0, "$.spec.features", map[string]any{"issues": false})
+		}, strings.Replace(src, "issues: true", "issues: false", 1)},
+		{"Delete", func(b []byte) ([]byte, error) {
+			return Delete(b, 0, "$.spec.description")
+		}, strings.Replace(src, "  description: old\n", "", 1)},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			got, err := tt.edit([]byte(src))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if string(got) != tt.want {
+				t.Errorf("got:\n%q\nwant:\n%q", got, tt.want)
+			}
+		})
 	}
 }

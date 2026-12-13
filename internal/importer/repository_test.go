@@ -10,7 +10,7 @@ import (
 
 	"github.com/babarot/gh-infra/internal/manifest"
 
-	"github.com/goccy/go-yaml/parser"
+	"github.com/babarot/go-yaml/v2/parser"
 )
 
 func TestPlanRepository_NoDiff(t *testing.T) {

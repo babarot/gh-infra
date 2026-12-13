@@ -6,7 +6,7 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/goccy/go-yaml"
+	"github.com/babarot/go-yaml/v2"
 
 	"github.com/babarot/gh-infra/internal/manifest"
 )
@@ -155,6 +155,27 @@ func TestRoundTrip_ExportThenPlan(t *testing.T) {
 		{"variables", func(s *CurrentState) {
 			s.Variables = map[string]string{"ENV": "prod", "EMPTY": ""}
 		}},
+		// Strings YAML would read as a number or a boolean if written
+		// unquoted are quoted, so that gh-infra and tools that follow the
+		// YAML core schema read them back as the same string.
+		{"strings that look like numbers or booleans", func(s *CurrentState) {
+			s.Description = "1.10"
+			s.Homepage = "True"
+			s.Topics = []string{"010", "2024", "1e3", "1e5"}
+			s.Labels = map[string]*CurrentLabel{
+				"1.0":  {Name: "1.0", Color: "000000", Description: "010"},
+				"True": {Name: "True", Color: "1e3000", Description: ".inf"},
+				"0x1F": {Name: "0x1F", Color: "ffffff", Description: "+1"},
+			}
+			s.Milestones = map[string]*CurrentMilestone{
+				"1.10": {Number: 1, Title: "1.10", State: "open", Description: "null"},
+			}
+			s.Variables = map[string]string{
+				"A": "1.20", "B": "010", "C": "TRUE", "D": ".inf", "E": ".NaN",
+				"F": "0x1F", "G": "1_000", "H": "0o10", "I": "~", "J": "-.Inf",
+				"K": "08542", "L": ".nan", "M": "1e-3",
+			}
+		}},
 		// GitHub keeps reporting the last source of a workflow site.
 		{"pages from a workflow with a domain", func(s *CurrentState) {
 			s.Pages = CurrentPages{Enabled: true, BuildType: "workflow", Source: CurrentPagesSource{Branch: "main", Path: "/docs"},
@@ -223,6 +244,9 @@ func assertRoundTrip(t *testing.T, current *CurrentState) {
 	parsed, err := manifest.ParseAll(path)
 	if err != nil {
 		t.Fatalf("exported YAML does not parse: %v\n%s", err, data)
+	}
+	if len(parsed.Warnings) > 0 {
+		t.Errorf("exported YAML warns: %q\n%s", parsed.Warnings, data)
 	}
 	if changes := Diff(ctx, parsed.Repositories[0], current, opts); len(changes) > 0 {
 		t.Errorf("exported YAML plans changes: %v\n%s", changes, data)
