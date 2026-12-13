@@ -69,7 +69,21 @@ func SetLiteral(data []byte, docIndex int, yamlPath string, content string) ([]b
 		break
 	}
 	text := string(data)
-	start, err := offsetOf(text, node.GetToken().Position)
+	var want string
+	switch n := node.(type) {
+	case *ast.AliasNode:
+		// Writing here would change what every other alias of the anchor
+		// reads too.
+		return nil, fmt.Errorf("yamledit: %q is an alias", yamlPath)
+	case *ast.LiteralNode:
+		want = strings.Trim(n.GetToken().Origin, yamlSpace)
+	default:
+		if _, ok := node.(ast.ScalarNode); !ok {
+			return nil, fmt.Errorf("yamledit: %q is not a scalar", yamlPath)
+		}
+		want = strings.Trim(node.GetToken().Origin, yamlSpace)
+	}
+	start, err := locate(text, node.GetToken(), want)
 	if err != nil {
 		return nil, fmt.Errorf("yamledit: %q: %w", yamlPath, err)
 	}
@@ -82,15 +96,8 @@ func SetLiteral(data []byte, docIndex int, yamlPath string, content string) ([]b
 	var end, blank int
 	rest := ""
 	switch n := node.(type) {
-	case *ast.AliasNode:
-		// Writing here would change what every other alias of the anchor
-		// reads too.
-		return nil, fmt.Errorf("yamledit: %q is an alias", yamlPath)
 	case *ast.LiteralNode:
-		header := strings.Trim(n.GetToken().Origin, yamlSpace)
-		if !strings.HasPrefix(text[start:], header) {
-			return nil, fmt.Errorf("yamledit: %q: cannot locate block scalar", yamlPath)
-		}
+		header := want
 		headerEnd := lineEnd(text, start)
 		rest = text[start+len(header) : headerEnd]
 		end = min(headerEnd+1, len(text))
@@ -107,13 +114,7 @@ func SetLiteral(data []byte, docIndex int, yamlPath string, content string) ([]b
 			blank++
 		}
 	default:
-		if _, ok := node.(ast.ScalarNode); !ok {
-			return nil, fmt.Errorf("yamledit: %q is not a scalar", yamlPath)
-		}
-		value := strings.Trim(node.GetToken().Origin, yamlSpace)
-		if !strings.HasPrefix(text[start:], value) {
-			return nil, fmt.Errorf("yamledit: %q: cannot locate scalar", yamlPath)
-		}
+		value := want
 		rest = text[start+len(value) : lineEnd(text, start+len(value))]
 		end = min(start+len(value)+len(rest)+1, len(text))
 	}
@@ -200,6 +201,37 @@ func offsetOf(text string, pos *token.Position) (int, error) {
 		at += size
 	}
 	return at, nil
+}
+
+// locate returns the byte offset in text of the token tk, whose source text
+// is want. The parser's column is off for some layouts (goccy/go-yaml
+// reports a plain scalar followed by spaces at its end, a value after a tab
+// at the tab, and a value after a tag one column short), so when want is not
+// at that position, it is looked for right after the token before it on the
+// same line (the ':' of the key, the '-' of the entry, or the tag), past the
+// spaces and tabs between them. That token's position is right in these
+// layouts, and taking the first thing after it never finds a key or another
+// value that happens to have the same text.
+func locate(text string, tk *token.Token, want string) (int, error) {
+	start, err := offsetOf(text, tk.Position)
+	if err == nil && strings.HasPrefix(text[start:], want) {
+		return start, nil
+	}
+	if prev := tk.Prev; prev != nil && prev.Position != nil && prev.Position.Line == tk.Position.Line {
+		if at, perr := offsetOf(text, prev.Position); perr == nil && strings.HasPrefix(text[at:], prev.Value) {
+			at += len(prev.Value)
+			for at < len(text) && (text[at] == ' ' || text[at] == '\t') {
+				at++
+			}
+			if strings.HasPrefix(text[at:], want) {
+				return at, nil
+			}
+		}
+	}
+	if err != nil {
+		return 0, err
+	}
+	return 0, fmt.Errorf("cannot locate the value")
 }
 
 // lineEnd returns the offset of the newline ending the line at i, or the

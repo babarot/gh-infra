@@ -542,6 +542,34 @@ func TestSetLiteral_KeepsBlankLinesAfterBlock(t *testing.T) {
 	}
 }
 
+// A value is found where goccy/go-yaml reports the wrong column for it:
+// a plain scalar followed by spaces, a value after a tab, and a value after
+// a tag. A key with the same text as the value is not taken for it.
+func TestSetLiteral_ParserColumnOff(t *testing.T) {
+	for _, tt := range []struct{ src, path, content, want string }{
+		{"a:\n  content: mit   \n  b: 1\n", "$.a.content", "apache", "a:\n  content: apache   \n  b: 1\n"},
+		{"a:\n  content: mit   \n  b: 1\n", "$.a.content", "l1\nl2\n", "a:\n  content: |   \n    l1\n    l2\n  b: 1\n"},
+		{"content:\tmit\n", "$.content", "apache", "content:\tapache\n"},
+		{"content: !!str mit\n", "$.content", "apache", "content: !!str apache\n"},
+		{"content: !!str mit  \n", "$.content", "l1\n", "content: !!str |  \n  l1\n"},
+		{"content:\t|\n  mit\n", "$.content", "apache\n", "content:\t|\n  apache\n"},
+		{"content: !!str |\n  mit\n", "$.content", "apache\n", "content: !!str |\n  apache\n"},
+		{"content: &c mit  \nb: *c\n", "$.content", "apache", "content: &c apache  \nb: *c\n"},
+		{"- mit  \n", "$[0]", "apache", "- apache  \n"},
+		{"-\tmit\n", "$[0]", "apache", "-\tapache\n"},
+		{"mit: mit  \n", "$.mit", "apache", "mit: apache  \n"},
+	} {
+		out, err := SetLiteral([]byte(tt.src), 0, tt.path, tt.content)
+		if err != nil {
+			t.Errorf("%q: %v", tt.src, err)
+			continue
+		}
+		if string(out) != tt.want {
+			t.Errorf("%q: got %q, want %q", tt.src, out, tt.want)
+		}
+	}
+}
+
 // An alias is not replaced: the value belongs to the anchor, which other
 // aliases read too.
 func TestSetLiteral_RejectsAlias(t *testing.T) {
