@@ -758,3 +758,35 @@ func TestWrite_WriteInlineSingleLineToTheEntry(t *testing.T) {
 		t.Errorf("manifest =\n%s\nwant\n%s", got, want)
 	}
 }
+
+// An entry whose content the YAML parser reports at the wrong column (a
+// value followed by spaces, after a tab, or after a tag) is still written.
+func TestWrite_WriteInlineWhereParserColumnIsOff(t *testing.T) {
+	for _, line := range []string{"content: mit   ", "content:\tmit", "content: !!str mit"} {
+		dir := t.TempDir()
+		manifestPath := filepath.Join(dir, "manifest.yaml")
+		src := "apiVersion: gh-infra/v1\nkind: FileSet\nmetadata:\n  owner: org\nspec:\n  files:\n    - path: a.txt\n      " + line + "\n    - path: b.txt\n      content: mit\n"
+		if err := os.WriteFile(manifestPath, []byte(src), 0644); err != nil {
+			t.Fatal(err)
+		}
+		plan := &Result{ManifestEdits: map[string][]byte{}, FileChanges: []Change{{
+			Type:         fileset.ChangeUpdate,
+			WriteMode:    WriteInline,
+			ManifestPath: manifestPath,
+			YAMLPath:     "$.spec.files[0].content",
+			Desired:      "apache",
+		}}}
+		if _, err := Write(plan); err != nil {
+			t.Errorf("%q: %v", line, err)
+			continue
+		}
+		got, err := os.ReadFile(manifestPath)
+		if err != nil {
+			t.Fatal(err)
+		}
+		want := strings.Replace(src, line, strings.Replace(line, "mit", "apache", 1), 1)
+		if string(got) != want {
+			t.Errorf("%q: manifest =\n%s\nwant\n%s", line, got, want)
+		}
+	}
+}
