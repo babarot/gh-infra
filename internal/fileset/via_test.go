@@ -19,6 +19,10 @@ func repoViewKeyOf(repo string) string {
 	return fmt.Sprintf("repo view %s --json defaultBranchRef --jq .defaultBranchRef.name", repo)
 }
 
+func archivedKeyOf(repo string) string {
+	return fmt.Sprintf("repo view %s --json isArchived --jq .isArchived", repo)
+}
+
 // A pull_request FileSet for a repository with no commits is planned as a
 // push, since apply cannot open a pull request there; other targets of the
 // same FileSet keep pull_request.
@@ -28,6 +32,8 @@ func TestPlan_PullRequestToEmptyRepoIsPush(t *testing.T) {
 		Responses: map[string][]byte{
 			repoViewKeyOf("owner/empty"): []byte(""),
 			repoViewKeyOf("owner/full"):  []byte("main"),
+			archivedKeyOf("owner/empty"): []byte("false"),
+			archivedKeyOf("owner/full"):  []byte("false"),
 		},
 		Errors: map[string]error{
 			contentsKey("owner/empty", "README.md"): gh.ErrNotFound,
@@ -78,7 +84,7 @@ func TestPlan_ViaLookup(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			mock := &gh.MockRunner{
 				Strict:    true,
-				Responses: map[string][]byte{repoViewKey: []byte("")},
+				Responses: map[string][]byte{repoViewKey: []byte(""), archivedKeyOf("owner/repo"): []byte("false")},
 				Errors:    map[string]error{},
 			}
 			if tt.viewErr != nil {
@@ -98,7 +104,7 @@ func TestPlan_ViaLookup(t *testing.T) {
 			if err != nil {
 				t.Fatalf("unexpected error: %v", err)
 			}
-			if n := countCalls(mock.Called, "repo view"); n != tt.wantViews {
+			if n := countCalls(mock.Called, repoViewKey); n != tt.wantViews {
 				t.Errorf("repo view calls = %d, want %d", n, tt.wantViews)
 			}
 			if tt.wantErr {

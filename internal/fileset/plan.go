@@ -86,6 +86,8 @@ func (p *Processor) Plan(ctx context.Context, fileSets []*manifest.FileSet, filt
 		}
 	}
 
+	archived := newArchivedLookup(p)
+
 	// Process each unit concurrently; collect results in order.
 	type unitResult struct {
 		changes []Change
@@ -197,6 +199,17 @@ func (p *Processor) Plan(ctx context.Context, fileSets []*manifest.FileSet, filt
 			if err := CheckMessages(u.fileSet, u.target, out); err != nil {
 				tracker.Error(fullName, err)
 				return unitResult{err: err}
+			}
+		}
+		if HasChanges(out) {
+			updateStatus("checking whether the repository is archived...")
+			isArchived, err := archived.get(ctx, fullName)
+			if err != nil {
+				tracker.Error(fullName, err)
+				return unitResult{}
+			}
+			for i := range out {
+				out[i].Archived = isArchived
 			}
 		}
 		if u.via == manifest.ViaPullRequest && HasChanges(out) {
