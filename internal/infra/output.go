@@ -329,7 +329,7 @@ func repoChangeEntry(c repository.Change) ChangeEntry {
 		e.After = nil
 	} else {
 		switch c.Resource {
-		case manifest.ResourceLabel, manifest.ResourceMilestone, manifest.ResourceSecret, manifest.ResourceVariable:
+		case manifest.ResourceLabel, manifest.ResourceMilestone, manifest.ResourceAutolink, manifest.ResourceSecret, manifest.ResourceVariable:
 			e.Name = c.Field
 			e.Field = ""
 		}

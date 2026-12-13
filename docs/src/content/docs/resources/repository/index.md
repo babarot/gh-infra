@@ -5,7 +5,7 @@ sidebar:
   order: 0
 ---
 
-`Repository` manages a **single** GitHub repository — its description, visibility, topics, labels, features, merge strategy, branch protection rules, rulesets, secrets, variables, environments, Actions settings, and Actions policies.
+`Repository` manages a **single** GitHub repository — its description, visibility, topics, labels, features, merge strategy, branch protection rules, rulesets, secrets, variables, environments, Actions settings, Actions policies, and autolinks.
 
 ```yaml title="Example"
 apiVersion: gh-infra/v1
@@ -100,6 +100,7 @@ The combination of `owner` and `name` identifies the target repository (`babarot
 | `environments` | Deployment environments: branch policies, reviewers, wait timer, variables and secrets — see [Environments](./environments/) |
 | `actions` | GitHub Actions permissions, SHA pinning, workflow defaults, and fork PR policy — see [Actions](./actions/) |
 | `actions_policies` | Actions policies (workflow execution protections): which events and actors may start a workflow — see [Actions](./actions/#actions-policies) |
+| `autolinks` | Autolink references: a prefix in issues, pull requests and commits that links to an external URL — see [Autolinks](./autolinks/) |
 | `pages` | GitHub Pages: build type, source branch, custom domain, HTTPS — see [Pages](./pages/) |
 
 All fields are optional — declare only what you want to manage. Fields not present in the YAML are left unchanged on GitHub.
@@ -131,9 +132,10 @@ spec:
 | `reconcile.rulesets` | `additive`, `authoritative` | Controls how `spec.rulesets` is compared with existing GitHub rulesets |
 | `reconcile.branch_protection` | `additive`, `authoritative` | Controls how `spec.branch_protection` is compared with existing classic branch protection rules |
 | `reconcile.actions_policies` | `additive`, `authoritative` | Controls how `spec.actions_policies` is compared with the existing Actions policies of the repository — see [Actions](./actions/#actions-policies) |
+| `reconcile.autolinks` | `additive`, `authoritative` | Controls how `spec.autolinks` is compared with the existing autolinks of the repository — see [Autolinks](./autolinks/) |
 | `reconcile.deployment_branch_policies` | `additive`, `authoritative` | Controls how the `custom_branch_policies` of each environment in `spec.environments` are compared with its patterns on GitHub — see [Environments](./environments/#what-gh-infra-deletes) |
 
-`additive` is the default. `authoritative` deletes remote entries that are not declared in YAML, but only when the corresponding `spec` collection is present. If `spec.rulesets`, `spec.branch_protection`, `spec.labels`, or `spec.actions_policies` is omitted, that collection is unmanaged even when `reconcile` has a policy for it.
+`additive` is the default. `authoritative` deletes remote entries that are not declared in YAML, but only when the corresponding `spec` collection is present. If `spec.rulesets`, `spec.branch_protection`, `spec.labels`, `spec.actions_policies`, or `spec.autolinks` is omitted, that collection is unmanaged even when `reconcile` has a policy for it.
 
 To delete all labels, rulesets, or branch protection rules, use `authoritative` with an empty list:
 
@@ -144,7 +146,7 @@ spec:
   rulesets: []
 ```
 
-`labels: null`, `labels:`, `rulesets: null`, `rulesets:`, `branch_protection: null`, `branch_protection:`, `actions_policies: null`, and `actions_policies:` are invalid. Use an empty list when you mean an empty managed collection.
+`labels: null`, `labels:`, `rulesets: null`, `rulesets:`, `branch_protection: null`, `branch_protection:`, `actions_policies: null`, `actions_policies:`, `autolinks: null`, and `autolinks:` are invalid. Use an empty list when you mean an empty managed collection.
 
 ## When to Use
 
@@ -176,7 +178,7 @@ $ gh infra plan ./repos/
       branch protection for main is applied by a later plan, once the branch exists
 ```
 
-`apply` creates it with `gh repo create`, applying the settings, features, merge strategy, topics, security and Actions settings, and then the rulesets, Actions policies, secrets, variables, labels and milestones the plan shows, in the same run. `archived: true` is applied last.
+`apply` creates it with `gh repo create`, applying the settings, features, merge strategy, topics, security and Actions settings, and then the rulesets, Actions policies, secrets, variables, labels, autolinks and milestones the plan shows, in the same run. `archived: true` is applied last.
 
 A new repository is empty, so these are planned against nothing, with two exceptions:
 

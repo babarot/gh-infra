@@ -51,7 +51,7 @@ func (r *importRunner) Run(ctx context.Context, args ...string) ([]byte, error) 
 	switch {
 	case strings.Contains(cmd, "/environments"):
 		return []byte(`[{"total_count":0,"environments":[]}]`), nil
-	case strings.Contains(cmd, "/rulesets") || strings.Contains(cmd, "/milestones"):
+	case strings.Contains(cmd, "/rulesets") || strings.Contains(cmd, "/milestones") || strings.HasSuffix(cmd, "/autolinks"):
 		return []byte("[]"), nil
 	case strings.HasSuffix(cmd, "--jq {admin: .permissions.admin, security_and_analysis}"):
 		return []byte(`{"admin":true,"security_and_analysis":{"secret_scanning":{"status":"disabled"},"secret_scanning_push_protection":{"status":"disabled"}}}`), nil

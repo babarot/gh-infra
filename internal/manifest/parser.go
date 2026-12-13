@@ -280,13 +280,20 @@ func parseRepositorySet(data []byte, path string, docIndex int) ([]*Repository, 
 
 	// Check label names before merging: merging keys labels by lowercase
 	// name, so names differing only in case would be folded silently.
+	// Autolink prefixes are keyed the same way.
 	if set.Defaults != nil {
 		if err := checkLabelNames("defaults.spec.labels", set.Defaults.Spec.Labels); err != nil {
+			return nil, nil, nil, fmt.Errorf("%s: %w", path, err)
+		}
+		if err := checkAutolinks("defaults.spec.autolinks", set.Defaults.Spec.Autolinks); err != nil {
 			return nil, nil, nil, fmt.Errorf("%s: %w", path, err)
 		}
 	}
 	for i := range set.Repositories {
 		if err := checkLabelNames(set.Repositories[i].Name+": spec.labels", set.Repositories[i].Spec.Labels); err != nil {
+			return nil, nil, nil, fmt.Errorf("%s: %w", path, err)
+		}
+		if err := checkAutolinks(set.Repositories[i].Name+": spec.autolinks", set.Repositories[i].Spec.Autolinks); err != nil {
 			return nil, nil, nil, fmt.Errorf("%s: %w", path, err)
 		}
 	}
@@ -458,6 +465,7 @@ func emptyOverrideWarnings(defaults *RepositorySetDefaults, entry RepositorySpec
 	check("labels", "label", entry.LabelsSet, len(entry.Labels), len(defaults.Spec.Labels), LabelsReconcileMode(repo.Reconcile, repo.Spec.LabelSync))
 	check("rulesets", "ruleset", entry.RulesetsSet, len(entry.Rulesets), len(defaults.Spec.Rulesets), RulesetsReconcileMode(repo.Reconcile))
 	check("branch_protection", "branch protection rule", entry.BranchProtectionSet, len(entry.BranchProtection), len(defaults.Spec.BranchProtection), BranchProtectionReconcileMode(repo.Reconcile))
+	check("autolinks", "autolink", entry.AutolinksSet, len(entry.Autolinks), len(defaults.Spec.Autolinks), AutolinksReconcileMode(repo.Reconcile))
 	check("actions_policies", "Actions policy", entry.ActionsPoliciesSet, len(entry.ActionsPolicies), len(defaults.Spec.ActionsPolicies), ActionsPoliciesReconcileMode(repo.Reconcile))
 	return warnings
 }
@@ -588,6 +596,10 @@ func mergeSpecs(defaults *RepositorySetDefaults, override RepositorySpec) Reposi
 		result.Variables = mergeOrEmpty(result.Variables, override.Variables, mergeVariables)
 		result.VariablesSet = true
 	}
+	if override.AutolinksSet {
+		result.Autolinks = mergeOrEmpty(result.Autolinks, override.Autolinks, mergeAutolinks)
+		result.AutolinksSet = true
+	}
 	if override.LabelsSet {
 		result.Labels = mergeOrEmpty(result.Labels, override.Labels, mergeLabels)
 		result.LabelsSet = true
@@ -632,6 +644,9 @@ func mergeReconcile(defaults *RepositorySetDefaults, override *RepositoryReconci
 	}
 	if override.ActionsPolicies != nil {
 		result.ActionsPolicies = override.ActionsPolicies
+	}
+	if override.Autolinks != nil {
+		result.Autolinks = override.Autolinks
 	}
 	if override.DeploymentBranchPolicies != nil {
 		result.DeploymentBranchPolicies = override.DeploymentBranchPolicies
@@ -852,6 +867,12 @@ func mergeOrEmpty[T any](base, override []T, merge func(base, override []T) []T)
 		return []T{}
 	}
 	return merge(base, override)
+}
+
+// mergeAutolinks merges two autolink slices by prefix, ignoring case as
+// GitHub does.
+func mergeAutolinks(base, override []Autolink) []Autolink {
+	return mergeByKey(base, override, func(a Autolink) string { return strings.ToLower(a.KeyPrefix) })
 }
 
 // mergeLabels merges two label slices by name, ignoring case as GitHub does.

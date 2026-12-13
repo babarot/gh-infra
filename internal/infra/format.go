@@ -337,12 +337,12 @@ func printApplyResults(p ui.Printer, repoResults []repository.ApplyResult, fileR
 		}
 		p.GroupHeader(icon, name)
 
-		// Partition results into regular and groupable (Label, Milestone)
+		// Partition results into regular and groupable (Label, Milestone, Autolink)
 		var regularResults []repository.ApplyResult
 		groupedResults := make(map[string][]repository.ApplyResult)
 		var groupResultOrder []string
 		for _, r := range repoByName[name] {
-			if r.Change.Resource == manifest.ResourceLabel || r.Change.Resource == manifest.ResourceMilestone {
+			if isGroupableResource(r.Change.Resource) {
 				if _, seen := groupedResults[r.Change.Resource]; !seen {
 					groupResultOrder = append(groupResultOrder, r.Change.Resource)
 				}
@@ -482,7 +482,7 @@ type changeGroup struct {
 // isGroupableResource returns true for resources that should be grouped
 // under a sub-header (e.g. labels, milestones).
 func isGroupableResource(resource string) bool {
-	return resource == manifest.ResourceLabel || resource == manifest.ResourceMilestone
+	return resource == manifest.ResourceLabel || resource == manifest.ResourceMilestone || resource == manifest.ResourceAutolink
 }
 
 // groupRepoChanges partitions changes into groups, collapsing consecutive

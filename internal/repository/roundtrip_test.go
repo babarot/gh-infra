@@ -146,6 +146,16 @@ func TestRoundTrip_ExportThenPlan(t *testing.T) {
 				"123456":      {Name: "123456", Color: "123456"},
 			}
 		}},
+		{"autolinks", func(s *CurrentState) {
+			s.Autolinks = map[string]*CurrentAutolink{
+				"JIRA-": {ID: 1, KeyPrefix: "JIRA-", URLTemplate: "https://jira.example/browse/JIRA-<num>", IsAlphanumeric: true},
+				"GH#":   {ID: 2, KeyPrefix: "GH#", URLTemplate: "https://example.com/?q=<num>&x=1", IsAlphanumeric: false},
+				"123":   {ID: 3, KeyPrefix: "123", URLTemplate: "https://n.example/<num>", IsAlphanumeric: true},
+				"1e3":   {ID: 4, KeyPrefix: "1e3", URLTemplate: "https://e.example/<num>", IsAlphanumeric: false},
+				"True":  {ID: 5, KeyPrefix: "True", URLTemplate: "https://t.example/<num>", IsAlphanumeric: true},
+				"#1":    {ID: 6, KeyPrefix: "#1", URLTemplate: "https://h.example/<num>", IsAlphanumeric: true},
+			}
+		}},
 		{"milestones", func(s *CurrentState) {
 			s.Milestones = map[string]*CurrentMilestone{
 				"v1": {Number: 1, Title: "v1", State: "open", DueOn: "2025-12-31", Description: "first"},
@@ -227,6 +237,7 @@ func assertRoundTrip(t *testing.T, current *CurrentState) {
 		Labels:           manifest.Ptr(manifest.CollectionReconcileAuthoritative),
 		Rulesets:         manifest.Ptr(manifest.CollectionReconcileAuthoritative),
 		BranchProtection: manifest.Ptr(manifest.CollectionReconcileAuthoritative),
+		Autolinks:        manifest.Ptr(manifest.CollectionReconcileAuthoritative),
 	}
 	if changes := Diff(ctx, &authoritative, current, opts); len(changes) > 0 {
 		t.Errorf("with authoritative reconcile, plans changes: %v", changes)

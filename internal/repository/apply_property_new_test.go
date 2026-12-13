@@ -125,6 +125,11 @@ func TestApplyPropertiesNewRepository(t *testing.T) {
 				SendSecretsAndVariables: bptr(false), RequireApprovalForForkPRWorkflows: bptr(false),
 			}},
 		}},
+		{name: "autolinks", spec: manifest.RepositorySpec{Autolinks: []manifest.Autolink{
+			{KeyPrefix: "JIRA-", URLTemplate: "https://jira.example/<num>", IsAlphanumeric: bptr(false)},
+		}}},
+		{name: "autolinks authoritative", recon: &manifest.RepositoryReconcile{Autolinks: authoritative},
+			spec: manifest.RepositorySpec{Autolinks: []manifest.Autolink{{KeyPrefix: "JIRA-", URLTemplate: "https://jira.example/<num>"}}}},
 		{name: "archived", spec: manifest.RepositorySpec{
 			Archived: bptr(true), Labels: []manifest.Label{{Name: "feature", Color: "00ff00"}},
 		}},

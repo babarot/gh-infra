@@ -342,6 +342,7 @@ func environmentCreateNotes(desired *manifest.Repository) []string {
 // are easy to miss in a plan.
 func ChangeNotes(changes []Change) []string {
 	notes := pagesChangeNotes(changes)
+	notes = append(notes, autolinkChangeNotes(changes)...)
 	for _, c := range changes {
 		resource, env, ok := splitApplyResource(c.Resource)
 		if !ok || resource != manifest.ResourceEnvironment {

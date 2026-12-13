@@ -38,6 +38,7 @@ func TestImportUnreadableSettings(t *testing.T) {
 		fixesCmd      = "api repos/o/r/automated-security-fixes"
 		reportingCmd  = "api repos/o/r/private-vulnerability-reporting"
 		analysisCmd   = "api repos/o/r --jq {admin: .permissions.admin, security_and_analysis}"
+		autolinksCmd  = "api repos/o/r/autolinks"
 	)
 	forbidden := fakeStatus(gh.ErrForbidden, "Resource not accessible by personal access token")
 	notFound := fakeStatus(gh.ErrNotFound, "Not Found")
@@ -59,6 +60,10 @@ func TestImportUnreadableSettings(t *testing.T) {
 			absent: func(s manifest.RepositorySpec) bool { return s.Labels == nil }},
 		{name: "labels unparsable", cmd: labelsCmd, unread: []string{"labels"},
 			absent: func(s manifest.RepositorySpec) bool { return s.Labels == nil }},
+		{name: "autolinks 403", cmd: autolinksCmd, err: forbidden, unread: []string{"autolinks"},
+			absent: func(s manifest.RepositorySpec) bool { return s.Autolinks == nil }},
+		{name: "autolinks unparsable", cmd: autolinksCmd, unread: []string{"autolinks"},
+			absent: func(s manifest.RepositorySpec) bool { return s.Autolinks == nil }},
 		{name: "variables 404", cmd: variablesCmd, err: notFound, unread: []string{"variables"},
 			absent: func(s manifest.RepositorySpec) bool { return s.Variables == nil }},
 		{name: "milestones 422", cmd: milestonesCmd, err: invalid, unread: []string{"milestones"},

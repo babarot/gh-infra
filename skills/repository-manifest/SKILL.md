@@ -2,7 +2,7 @@
 name: repository-manifest
 description: >
   Complete YAML schema reference for Repository and RepositorySet resources.
-  Use when writing or editing manifests for repo settings, labels, actions,
+  Use when writing or editing manifests for repo settings, labels, autolinks, actions,
   branch protection, rulesets, secrets, variables, environments, or repository
   defaults.
 ---
@@ -39,6 +39,7 @@ Read these references as needed:
 
 - General settings and lifecycle: [references/general.md](./references/general.md)
 - Labels and reconcile mode: [references/labels.md](./references/labels.md)
+- Autolink references: [references/autolinks.md](./references/autolinks.md)
 - Actions settings and validation traps: [references/actions.md](./references/actions.md)
 - Rulesets and branch protection: [references/protection.md](./references/protection.md)
 - Secrets and variables: [references/secrets-variables.md](./references/secrets-variables.md)
@@ -109,18 +110,18 @@ Read [references/repository-set.md](./references/repository-set.md) for the exac
 
 - `actions.enabled` is required when setting any other `actions.*` field
 - `actions.selected_actions` is valid only with `allowed_actions: selected`
-- `reconcile.labels: authoritative`, `reconcile.rulesets: authoritative`, `reconcile.branch_protection: authoritative`, and `reconcile.actions_policies: authoritative` delete undeclared remote entries; review `plan` carefully
+- `reconcile.labels: authoritative`, `reconcile.rulesets: authoritative`, `reconcile.branch_protection: authoritative`, `reconcile.actions_policies: authoritative`, and `reconcile.autolinks: authoritative` delete undeclared remote entries; review `plan` carefully
 - `reconcile` without a corresponding `spec` collection is no-op; a collection is managed only when it appears in `spec`
 - `label_sync: mirror` is deprecated; use `reconcile.labels: authoritative`
 - fields left out of the manifest are left as they are on GitHub (rulesets, branch protection, milestones, label descriptions, selected actions): to manage part of a ruleset, write only that part
-- in a RepositorySet entry, `labels: []` (or `rulesets`, `branch_protection`, `actions_policies`, `secrets`, `variables`, `topics`, `milestones`) means none: the defaults are not inherited; under `reconcile.<collection>: authoritative` it deletes every item on that repo. An entry cannot drop a single default item; change the defaults or use a standalone `Repository` (#215)
+- in a RepositorySet entry, `labels: []` (or `rulesets`, `branch_protection`, `actions_policies`, `autolinks`, `secrets`, `variables`, `topics`, `milestones`) means none: the defaults are not inherited; under `reconcile.<collection>: authoritative` it deletes every item on that repo. An entry cannot drop a single default item; change the defaults or use a standalone `Repository` (#215)
 - label names are matched ignoring case, as on GitHub; changing only the case renames the label
 - environments are never deleted; undeclared deployment branch patterns are deleted only with `reconcile.deployment_branch_policies: authoritative`
 - for `gh infra import --into`, use the dedicated `import-into` skill
 - Repository deletion is not supported
 - an unquoted value in a text field is used as written (`value: 1.20` is `"1.20"`); v0.23.0 and earlier read it as a number first (`"1.2"`), and `validate` and `plan` warn about unquoted values YAML reads as numbers or booleans: quote them
 - plan reads only the settings the manifest sets; a managed setting that cannot be read (403, 404, 422, or a response that does not parse) fails the repo instead of being treated as empty or at its default; a 403 says `cannot read ...` and the permission it needs (declared rulesets on GitHub Free private repos fail this way)
-- an empty `labels`, `rulesets`, `branch_protection` or `actions_policies` that is not authoritative is not read: it plans nothing whatever GitHub has, so `rulesets: []` that only opts out of the defaults never fails on an unreadable list
+- an empty `labels`, `rulesets`, `branch_protection`, `actions_policies` or `autolinks` that is not authoritative is not read: it plans nothing whatever GitHub has, so `rulesets: []` that only opts out of the defaults never fails on an unreadable list
 - Actions: a 404 or unparsable response of an Actions endpoint fails the repo only when the manifest sets a field that endpoint reads; `fork_pr_approval` on a private repository (GitHub answers 422) fails plan even without `visibility: private` in the manifest
 
 ## Verification

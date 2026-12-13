@@ -12,6 +12,7 @@
 #     pr-number                  — number of the pull request gh-infra opens (default 42)
 #     labels.json                — gh label list --json name,color,description response
 #                                  (also the REST label names apply reads after a create)
+#     autolinks.json             — gh api repos/{owner}/{repo}/autolinks response
 #
 # Files are optional. When missing, sensible defaults are returned.
 set -euo pipefail
@@ -249,6 +250,17 @@ fi
 if [[ "$args" == *"secret list"* ]]; then
   delay
   echo ''
+  exit 0
+fi
+
+# Autolinks (gh api repos/{owner}/{repo}/autolinks); writes succeed
+if [[ "$args" == *"/autolinks"* ]]; then
+  delay
+  if [[ "$args" == *"--method"* ]]; then
+    echo '{}'
+  else
+    read_data "$repo" "autolinks.json" '[]'
+  fi
   exit 0
 fi
 

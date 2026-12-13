@@ -31,6 +31,7 @@ type CurrentState struct {
 	Secrets          []string                            // names only (values are opaque)
 	Variables        map[string]string                   // name → value
 	Labels           map[string]*CurrentLabel            // name → label
+	Autolinks        map[string]*CurrentAutolink         // prefix as GitHub spells it → autolink; nil when not read
 	Milestones       map[string]*CurrentMilestone        // title → milestone
 	Environments     map[string]*CurrentEnvironment      // lowercase name → environment; nil when not read
 	Actions          CurrentActions
