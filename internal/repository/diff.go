@@ -440,7 +440,7 @@ func Diff(ctx context.Context, desired *manifest.Repository, current *CurrentSta
 	// FileSets of the same run).
 	var archived []Change
 	appendChanged(diffContext{resource: manifest.ResourceRepository, name: name}, &archived, "archived", desired.Spec.Archived, current.Archived)
-	unarchive := len(archived) > 0 && !IsArchive(archived[0])
+	unarchive := len(archived) > 0 && IsUnarchive(archived[0])
 
 	var changes []Change
 	if unarchive {
@@ -542,7 +542,6 @@ func CreateNotes(desired *manifest.Repository) []string {
 	return notes
 }
 
-// IsArchive reports whether c archives a repository.
 // DefaultLabelsField is the field of the change that deletes the labels
 // GitHub creates in a new repository and the manifest does not declare.
 const DefaultLabelsField = "GitHub's default labels not declared here"
@@ -573,9 +572,16 @@ func IsDefaultLabelsDeletion(c Change) bool {
 	return ok && c.Resource == manifest.ResourceLabel && c.Type == ChangeDelete
 }
 
+// IsArchive reports whether c archives a repository.
 func IsArchive(c Change) bool {
 	archived, _ := c.NewValue.(bool)
 	return c.Resource == manifest.ResourceRepository && c.Field == "archived" && archived
+}
+
+// IsUnarchive reports whether c unarchives a repository. Diff puts it first
+// among the changes to the repository, so the others apply after it.
+func IsUnarchive(c Change) bool {
+	return c.Resource == manifest.ResourceRepository && c.Field == "archived" && !IsArchive(c)
 }
 
 func diffSecurity(name string, desired *manifest.Repository, current *CurrentState) []Change {

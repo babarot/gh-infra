@@ -160,6 +160,13 @@ if [[ "$args" == *"repo view"*"--json"*"description,homepageUrl"* ]]; then
   exit 0
 fi
 
+# gh repo view owner/repo --json isArchived --jq .isArchived (FileSet plan)
+if [[ "$args" == *"repo view"*"--json"*"isArchived"* && "$args" != *"description"* ]]; then
+  delay
+  echo "false"
+  exit 0
+fi
+
 # gh repo view owner/repo --json defaultBranchRef --jq .defaultBranchRef.name
 # (FileSet apply calls this separately — only matches when description is NOT in the args)
 if [[ "$args" == *"repo view"*"--json"*"defaultBranchRef"* ]]; then

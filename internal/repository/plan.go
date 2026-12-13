@@ -168,7 +168,7 @@ func archivedChangesError(current *CurrentState, changes []Change) error {
 	if !current.Archived || !HasChanges(changes) {
 		return nil
 	}
-	if c := changes[0]; c.Resource == manifest.ResourceRepository && c.Field == "archived" && !IsArchive(c) {
+	if IsUnarchive(changes[0]) {
 		return nil
 	}
 	const shown = 3

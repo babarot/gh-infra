@@ -183,7 +183,7 @@ func Plan(ctx context.Context, opts PlanOptions) (*PlanResult, error) {
 
 	// One spinner line per repository, done when each repository and FileSet
 	// unit planning it has reported, and, for a repository FileSets write
-	// to, once more when they have been compared (see checkFileConflicts).
+	// to, once more when they have been checked (see checkFileSetTargets).
 	// A repository spelled two ways has one row, spelled as its first
 	// manifest (repositories first) does.
 	repoNames := repository.PlanTargetRepoNames(parsed.Repositories, opts.FilterRepo)
@@ -225,7 +225,7 @@ func Plan(ctx context.Context, opts PlanOptions) (*PlanResult, error) {
 	if err == nil && ctx.Err() == nil {
 		// Every later step ties FileSet changes to repositories by name.
 		spellTargetsAsManifests(fileChanges, parsed.Repositories)
-		conflicted, checkErr = checkFileConflicts(paths, parsed, fileChanges, changedSince != nil, parseOpt, rows, uniqueStrings(fileNames))
+		conflicted, checkErr = checkFileSetTargets(paths, parsed, repoChanges, fileChanges, changedSince != nil, parseOpt, rows, uniqueStrings(fileNames))
 	} else {
 		rows.checked(uniqueStrings(fileNames), nil)
 	}
@@ -248,9 +248,19 @@ func Plan(ctx context.Context, opts PlanOptions) (*PlanResult, error) {
 		return nil, err
 	}
 
-	// A repository with conflicting FileSets is skipped, as one that
-	// could not be read is: its row and the errors above say so.
-	repoChanges, fileChanges = withoutRepos(repoChanges, fileChanges, conflicted)
+	// A repository with an error is left out whole, its Repository and its
+	// FileSet changes alike, whichever of them failed: its row and the
+	// errors above say so. Applying the rest could archive a repository
+	// whose files were not read, or write files to one whose settings
+	// could not be.
+	skip := conflicted
+	for _, name := range failedTargets(tracker.Errors()) {
+		if skip == nil {
+			skip = make(map[string]bool)
+		}
+		skip[strings.ToLower(name)] = true
+	}
+	repoChanges, fileChanges = withoutRepos(repoChanges, fileChanges, skip)
 
 	// A repository this apply creates has no commits when its FileSets
 	// write to it. The FileSet plan cannot know that it is created.
@@ -425,16 +435,21 @@ func spellTargetsAsManifests(changes []fileset.Change, repos []*manifest.Reposit
 	}
 }
 
-// checkFileConflicts compares what the FileSets write to each repository
-// (fileset.Conflicts), with --changed-since also the FileSets left out, and
-// reports each repository with a conflict as an error on its row; the other
-// rows of names are done. It returns the repositories with a conflict, by
-// lowercase name. Two FileSets that leave one file different would
-// overwrite each other on every apply. The paths are known only after
-// sources and templates are expanded, so this is not in validate. Every row
-// of names is reported, whatever the outcome, since the spinner waits for
-// them.
-func checkFileConflicts(paths []string, parsed *manifest.ParseResult, fileChanges []fileset.Change, changedSince bool,
+// checkFileSetTargets checks the repositories the FileSets write to, and
+// reports each that fails as an error on its row; the other rows of names
+// are done. It returns the repositories that fail, by lowercase name.
+//
+//   - FileSets conflict (fileset.Conflicts): two FileSets that leave one
+//     file different would overwrite each other on every apply. With
+//     --changed-since, the FileSets left out are compared too. The paths are
+//     known only after sources and templates are expanded, so this is not in
+//     validate.
+//   - The repository is archived and repoChanges do not unarchive it first
+//     (fileset.ArchivedErrors).
+//
+// Every row of names is reported, whatever the outcome, since the spinner
+// waits for them.
+func checkFileSetTargets(paths []string, parsed *manifest.ParseResult, repoChanges []repository.Change, fileChanges []fileset.Change, changedSince bool,
 	opt manifest.ParseOptions, rows *planRows, names []string) (map[string]bool, error) {
 	checked, docs := fileChanges, parsed.FileDocs
 	if changedSince {
@@ -450,6 +465,15 @@ func checkFileConflicts(paths []string, parsed *manifest.ParseResult, fileChange
 	byName := make(map[string]error)
 	for target, err := range fileset.Conflicts(checked, describeFileSet(docs)) {
 		byName[strings.ToLower(target)] = err
+	}
+	unarchived := make(map[string]bool)
+	for _, c := range repoChanges {
+		if repository.IsUnarchive(c) {
+			unarchived[strings.ToLower(c.Name)] = true
+		}
+	}
+	for name, err := range fileset.ArchivedErrors(fileChanges, func(target string) bool { return unarchived[strings.ToLower(target)] }) {
+		byName[name] = errors.Join(byName[name], err)
 	}
 	rows.checked(names, byName)
 	conflicted := make(map[string]bool, len(byName))

@@ -31,6 +31,9 @@ type Change struct {
 	// NoCommits is set when the target repository has no commits, so a
 	// pull_request FileSet is pushed to it (see PushToEmpty).
 	NoCommits bool
+	// Archived is set when the target repository is archived, which only
+	// a repository plan that unarchives it lets through (ArchivedErrors).
+	Archived bool
 	// Entry is the path of the manifest file entry that planned this
 	// change: the directory for a file from a directory source, otherwise
 	// Path. EntryIndex orders entries as the manifest lists them, and
