@@ -39,6 +39,23 @@ spec:
 
 A FileSet's `metadata.name` does not select repositories. It names the FileSet in plan output and in the defaults for its commit message, pull request branch (`gh-infra/sync-<owner>-<name>`), and pull request body. Without it, the FileSet is named `<owner>/<repo-a>+<repo-b>` after its sorted repository names (see [Delivery Method](../file/delivery/#pull-request-branch)).
 
+### Values That Look Like Numbers
+
+A text field (a description, a topic, a label name, a variable value, a template variable) takes an unquoted value as it is written:
+
+```yaml
+spec:
+  variables:
+    - name: GO_VERSION
+      value: 1.20     # "1.20"
+    - name: ZIP_CODE
+      value: 08542    # "08542" (other YAML tools read 8542)
+```
+
+gh-infra v0.23.0 and earlier read such a value as a number or a boolean first and used its string form: `1.20` became `"1.2"`, `010` became `"8"`, and `True` became `"true"`. A manifest that relied on that now plans a change to the value as written. `validate` and `plan` warn about each unquoted value in a text field that YAML reads as a number or a boolean; quote it with the string you mean: `"1.20"` for the value as written, or `"1.2"` for the value gh-infra used before.
+
+In a number field, an integer with leading zeros is decimal: `wait_timer: 010` is 10 minutes, where v0.23.0 and earlier read it as octal 8.
+
 ## File Organization
 
 You can organize YAML files however you like. gh-infra accepts a file or directory path:

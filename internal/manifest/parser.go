@@ -235,6 +235,21 @@ func parseDocument(data []byte, path string, docNum int, opt ParseOptions) (*Par
 		}
 	}
 
+	var target any
+	switch doc.Kind {
+	case KindRepository:
+		target = new(Repository)
+	case KindRepositorySet:
+		target = new(RepositorySet)
+	case KindFile:
+		target = new(File)
+	case KindFileSet:
+		target = new(FileSet)
+	}
+	if target != nil {
+		result.Warnings = append(result.Warnings, unquotedScalarWarnings(data, path, target)...)
+	}
+
 	return result, nil
 }
 
