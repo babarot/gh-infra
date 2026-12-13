@@ -3,7 +3,7 @@ package manifest
 import (
 	"testing"
 
-	"github.com/goccy/go-yaml"
+	"github.com/babarot/go-yaml/v2"
 )
 
 func TestFileSetRepository_UnmarshalYAML_String(t *testing.T) {

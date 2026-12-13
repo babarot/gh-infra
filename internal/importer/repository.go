@@ -10,7 +10,7 @@ import (
 	"github.com/babarot/gh-infra/internal/manifest"
 	"github.com/babarot/gh-infra/internal/yamledit"
 
-	"github.com/goccy/go-yaml"
+	"github.com/babarot/go-yaml/v2"
 )
 
 // DiffInput holds the inputs for planning a single repository's import.

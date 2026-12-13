@@ -11,8 +11,8 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
+	goyaml "github.com/babarot/go-yaml/v2"
 	"github.com/charmbracelet/x/term"
-	goyaml "github.com/goccy/go-yaml"
 )
 
 // FileItem represents a file-level change for PrintFileChange.

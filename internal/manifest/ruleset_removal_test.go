@@ -4,7 +4,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/goccy/go-yaml"
+	"github.com/babarot/go-yaml/v2"
 )
 
 func TestRuleset_RemovalForms(t *testing.T) {

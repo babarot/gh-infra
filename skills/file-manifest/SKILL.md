@@ -103,6 +103,7 @@ Overrides replace the matching base entry by `path` for that repository only. Fo
 - `github://` sources are import hard-skips because there is no local write target
 - Shared local source files in `FileSet` often default to the `patch` write action in `import --into`
 - `create_only` affects apply behavior, but import can still update the local master template
+- an unquoted template variable or inline `content` is used as written (`version: 1.20` is `"1.20"`); v0.23.0 and earlier read it as a number first (`"1.2"`), and `validate` and `plan` warn about unquoted values YAML reads as numbers or booleans: quote them
 
 ## Verification
 

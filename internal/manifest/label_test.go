@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/goccy/go-yaml"
+	"github.com/babarot/go-yaml/v2"
 )
 
 // Colors that are valid hex but resolve as numbers in YAML when unquoted

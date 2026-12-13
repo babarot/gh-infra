@@ -10,7 +10,7 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/goccy/go-yaml"
+	"github.com/babarot/go-yaml/v2"
 )
 
 // ParsePath parses a file or directory and returns all Repository resources.
@@ -233,6 +233,21 @@ func parseDocument(data []byte, path string, docNum int, opt ParseOptions) (*Par
 		if opt.FailOnUnknown {
 			return nil, fmt.Errorf("%s: unknown kind %q", path, doc.Kind)
 		}
+	}
+
+	var target any
+	switch doc.Kind {
+	case KindRepository:
+		target = new(Repository)
+	case KindRepositorySet:
+		target = new(RepositorySet)
+	case KindFile:
+		target = new(File)
+	case KindFileSet:
+		target = new(FileSet)
+	}
+	if target != nil {
+		result.Warnings = append(result.Warnings, unquotedScalarWarnings(data, path, target)...)
 	}
 
 	return result, nil
