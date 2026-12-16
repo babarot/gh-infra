@@ -202,7 +202,7 @@ func fileBlock(changes []fileset.Change, showDiff bool) *ui.FileBlock {
 
 // changeCounts describes a repository's changes for its header, such as
 // "2 to create · 5 to update". It counts as the plan summary does, so the
-// headers add up to the summary.
+// headers add up to the summary. fileChanges are as ForDisplay shows them.
 func changeCounts(repoChanges []repository.Change, fileChanges []fileset.Change) string {
 	rc, ru, rd := repository.CountChanges(repoChanges)
 	fc, fu, fd := fileset.CountChanges(fileChanges)
@@ -211,7 +211,7 @@ func changeCounts(repoChanges []repository.Change, fileChanges []fileset.Change)
 	for _, n := range []struct {
 		count int
 		verb  string
-	}{{rc + fc - fm, "create"}, {ru + fu, "update"}, {rd + fd - fm, "destroy"}, {fm, "move"}} {
+	}{{rc + fc, "create"}, {ru + fu, "update"}, {rd + fd, "destroy"}, {fm, "move"}} {
 		if n.count > 0 {
 			parts = append(parts, fmt.Sprintf("%d to %s", n.count, n.verb))
 		}

@@ -1069,3 +1069,15 @@ func TestPrintPlan_MovedFrom(t *testing.T) {
 		t.Errorf("want one diff, for o/c only, and no create or delete:\n%s", out)
 	}
 }
+
+// A repository header counts a move beside unrelated creates and deletes.
+func TestChangeCounts_MoveWithOtherChanges(t *testing.T) {
+	shown := []fileset.Change{
+		{Type: fileset.ChangeMove, Path: "new", From: "old"},
+		{Type: fileset.ChangeCreate, Path: "a"},
+		{Type: fileset.ChangeDelete, Path: "b"},
+	}
+	if got, want := changeCounts(nil, shown), "1 to create · 1 to destroy · 1 to move"; got != want {
+		t.Errorf("changeCounts = %q, want %q", got, want)
+	}
+}
