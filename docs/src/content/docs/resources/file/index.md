@@ -61,6 +61,7 @@ The combination of `owner` and `name` identifies the target repository (`babarot
 | `files` | *(required)* | List of files to manage — see [File Sources](./sources/) |
 | `files[].patches` | *(none)* | List of unified diff patches (file paths or inline) applied after template expansion — see [Patches](./patches/). |
 | `files[].reconcile` | `additive` | Per-entry reconcile mode: `additive` (add/update), `authoritative` (add/update/delete), or `create_only` (create if missing, never update) — see [Reconcile](./reconcile/). |
+| `files[].moved_from` | *(none)* | The file's previous path. When it exists, it is deleted in the same commit or pull request that writes `path` — see [Moving a file](./reconcile/#moving-a-file). |
 | `files[].executable` | *(none)* | `true` commits the file as executable (`100755`), `false` as non-executable (`100644`). When omitted, the current mode is kept. See [File modes](./delivery/#file-modes). |
 | `files[].description` | *(none)* | What the file is for, written for the target repository. Listed in the default pull request body and available as `.Files` in messages — see [Pull request description](./delivery/#pull-request-description). |
 | `via` | `push` | Delivery method: `push` or `pull_request` — see [Delivery Method](./delivery/). |

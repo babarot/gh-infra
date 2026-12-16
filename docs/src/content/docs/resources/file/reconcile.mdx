@@ -92,6 +92,24 @@ files:
 
 Use this for seed files that repositories manage independently after creation: `VERSION`, `README.md`, `.env.example`, etc.
 
+## Moving a file
+
+To rename a managed file, set `moved_from` to its old path. Where the old path exists, plan deletes it alongside the write to `path`, and apply makes both in the same commit (`via: push`) or pull request (`via: pull_request`). A repository never has both files, which matters for workflows: two copies of a release workflow would both run.
+
+```yaml
+files:
+  - path: .github/workflows/shared-ci.yml
+    source: ./templates/ci.yml
+    moved_from: .github/workflows/ci.yml
+```
+
+- Where the old path is already gone, only `path` is planned. Once every repository has moved, `moved_from` can be removed.
+- The old path is deleted whatever `reconcile` says about `path`, including `create_only` leaving an existing `path` untouched.
+- `moved_from` is rendered as a template like `path`, and is inherited by overrides. It applies to a single file, not a directory source.
+- It is an error for `moved_from` to name a path the same FileSet writes or moves away from another entry. Another FileSet writing the old path to the same repository is a conflict, even while the old path does not exist.
+- If the old path cannot be read, the repository is left out of the plan rather than written without the delete.
+- `import` reads only `path`; it does not pull content from the old path.
+
 ## Mixing modes
 
 Different files can use different modes in the same manifest:

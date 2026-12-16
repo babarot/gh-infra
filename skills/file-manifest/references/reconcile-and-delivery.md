@@ -30,6 +30,24 @@ files:
     reconcile: create_only
 ```
 
+## Moving A File
+
+`moved_from` names a file's previous path. Plan deletes it, where it exists, in the same commit or PR that writes `path`, so a repo never has both (two release workflows would both run).
+
+```yaml
+files:
+  - path: .github/workflows/shared-ci.yml
+    source: ./templates/ci.yml
+    moved_from: .github/workflows/ci.yml
+```
+
+- Missing old path: only `path` is planned; remove `moved_from` once every repo has moved
+- The old path is deleted under any `reconcile`, including `create_only`
+- Rendered as a template; inherited by overrides; not allowed on directory sources
+- Error if the same FileSet writes or also moves the old path; conflict if another FileSet writes it to the same repo
+- Unreadable old path: the repo is left out of the plan
+- `import` reads only `path`
+
 ## Delivery
 
 `push`:

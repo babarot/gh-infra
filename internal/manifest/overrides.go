@@ -119,6 +119,9 @@ func inheritFields(o, base FileEntry) FileEntry {
 	if o.Description == "" {
 		o.Description = base.Description
 	}
+	if o.MovedFrom == "" {
+		o.MovedFrom = base.MovedFrom
+	}
 	return o
 }
 

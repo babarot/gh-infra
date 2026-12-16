@@ -93,6 +93,7 @@ type FileEntry struct {
 	Patches        []string          `yaml:"patches,omitempty"`
 	Vars           map[string]string `yaml:"vars,omitempty"`
 	Reconcile      string            `yaml:"reconcile,omitempty" validate:"omitempty,oneof=additive authoritative create_only"`
+	MovedFrom      string            `yaml:"moved_from,omitempty"` // old path, deleted in the same change that writes path
 	Executable     *bool             `yaml:"executable,omitempty"`
 	Description    string            `yaml:"description,omitempty"` // for .Files in commit and PR messages
 	DirScope       string            `yaml:"-"`

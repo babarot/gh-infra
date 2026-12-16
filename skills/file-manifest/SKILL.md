@@ -46,6 +46,7 @@ Key fields:
 - `files[].vars`: template variables
 - `files[].patches`: unified diff patches
 - `files[].reconcile`: `additive`, `authoritative`, `create_only`
+- `files[].moved_from`: previous path, deleted in the same commit or PR that writes `path`; single files only
 - `files[].executable`: `true` for mode 100755, `false` for 100644, omitted keeps the current mode
 - `files[].description`: what the file does for the target repo; listed in the default PR body and in `.Files`. Write it from the target repo's point of view
 

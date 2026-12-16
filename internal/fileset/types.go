@@ -48,6 +48,10 @@ type Change struct {
 	// content it creates a missing file with.
 	createOnly        bool
 	createOnlyContent string
+	// movedAway is set for the old path of a file with moved_from: a
+	// delete when it exists, a no-op when it does not. Either way the
+	// FileSet asks for the path to be absent (see Conflicts).
+	movedAway bool
 }
 
 // NoCommitsNote explains why a pull_request FileSet is pushed to a repository.

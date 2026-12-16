@@ -13,6 +13,7 @@ import (
 type claim struct {
 	fileSet *manifest.FileSet
 	removed bool
+	moved   bool // removed by moved_from, not reconcile: authoritative
 	content string
 	mode    string
 }
@@ -24,6 +25,8 @@ type claim struct {
 // sets one only when it creates the file.
 func claimOf(c Change) claim {
 	switch {
+	case c.movedAway:
+		return claim{fileSet: c.FileSet, removed: true, moved: true}
 	case c.Type == ChangeDelete:
 		return claim{fileSet: c.FileSet, removed: true}
 	case c.createOnly:
@@ -123,15 +126,24 @@ func conflict(a, b claim, describe func(*manifest.FileSet) string, path string) 
 	case a.removed && b.removed:
 		return nil
 	case a.removed:
-		return deleteConflict(describe(a.fileSet), describe(b.fileSet), path)
+		return removeConflict(a, describe(a.fileSet), describe(b.fileSet), path)
 	case b.removed:
-		return deleteConflict(describe(b.fileSet), describe(a.fileSet), path)
+		return removeConflict(b, describe(b.fileSet), describe(a.fileSet), path)
 	case a.content != b.content:
 		return fmt.Errorf("two FileSets write different content to %s: %s and %s; %s", path, describe(a.fileSet), describe(b.fileSet), conflictHint)
 	case a.mode != "" && b.mode != "" && a.mode != b.mode:
 		return fmt.Errorf("two FileSets set a different executable on %s: %s and %s; %s", path, describe(a.fileSet), describe(b.fileSet), conflictHint)
 	}
 	return nil
+}
+
+// removeConflict says that path, which writer writes, is removed by the
+// claim r of remover.
+func removeConflict(r claim, remover, writer, path string) error {
+	if r.moved {
+		return fmt.Errorf("a FileSet moves %s away with moved_from that another writes: moved by %s, written by %s; %s", path, remover, writer, conflictHint)
+	}
+	return deleteConflict(remover, writer, path)
 }
 
 // deleteConflict says that path, which writer writes, is deleted by deleter
@@ -212,6 +224,9 @@ func DesiredChanges(fs *manifest.FileSet, selects func(target string) bool) ([]C
 				c.createOnly, c.createOnlyContent = true, f.Content
 			}
 			out = append(out, c)
+			if f.MovedFrom != "" {
+				out = append(out, Change{FileSet: fs, FileSetID: fs.Identity(), Target: target, Path: f.MovedFrom, Type: ChangeNoOp, movedAway: true})
+			}
 		}
 	}
 	return out, nil
