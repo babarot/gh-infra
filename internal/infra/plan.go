@@ -311,7 +311,8 @@ func Plan(ctx context.Context, opts PlanOptions) (*PlanResult, error) {
 
 	changed := plannedRepos(repoChanges, fileChanges)
 	upToDate := countUpToDate(slices.Concat(repoNames, fileNames), changed, result.FailedTargets)
-	p.Summary(planSummary(result.Creates, result.Updates, result.Deletes, len(changed), upToDate, len(result.FailedTargets)))
+	moves := fileset.CountMoves(fileChanges)
+	p.Summary(planSummary(result.Creates-moves, result.Updates, result.Deletes-moves, moves, len(changed), upToDate, len(result.FailedTargets)))
 
 	if opts.DryRun {
 		printAPIUsage(p, apiUsage(runner))
@@ -322,13 +323,17 @@ func Plan(ctx context.Context, opts PlanOptions) (*PlanResult, error) {
 // planSummary returns the plan's closing lines: the counts of each kind of
 // change, marked with the symbols the plan uses for them, and which of the
 // planned repositories have changes, are up to date, or were skipped.
-func planSummary(creates, updates, deletes, changed, upToDate, skipped int) string {
+func planSummary(creates, updates, deletes, moves, changed, upToDate, skipped int) string {
 	count := func(n int) string { return ui.Bold.Render(strconv.Itoa(n)) }
 	var b strings.Builder
-	fmt.Fprintf(&b, "Plan: %s %s to create   %s %s to update   %s %s to destroy\n",
+	fmt.Fprintf(&b, "Plan: %s %s to create   %s %s to update   %s %s to destroy",
 		ui.Green.Render(ui.IconAdd), count(creates),
 		ui.Yellow.Render(ui.IconChange), count(updates),
 		ui.Red.Render(ui.IconRemove), count(deletes))
+	if moves > 0 {
+		fmt.Fprintf(&b, "   %s %s to move", ui.Yellow.Render(ui.IconChange), count(moves))
+	}
+	b.WriteString("\n")
 	b.WriteString("      " + ui.Dim.Render("in "+repositories(changed)))
 	if upToDate > 0 {
 		b.WriteString(ui.Dim.Render(fmt.Sprintf(" · %d up to date", upToDate)))

@@ -103,6 +103,7 @@ files:
     moved_from: .github/workflows/ci.yml
 ```
 
+- The plan shows a move as one line, `old → new (moved)`, counted as "to move"; with `--diff` it shows a diff only when the content changes. Apply still deletes the old path and creates the new one. When `path` already exists, the plan shows its update and a separate delete of the old path.
 - Where the old path is already gone, only `path` is planned. Once every repository has moved, `moved_from` can be removed.
 - The old path is deleted whatever `reconcile` says about `path`, including `create_only` leaving an existing `path` untouched.
 - `moved_from` is rendered as a template like `path`, and is inherited by overrides. It applies to a single file, not a directory source.

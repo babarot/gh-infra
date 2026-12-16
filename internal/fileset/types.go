@@ -52,6 +52,8 @@ type Change struct {
 	// delete when it exists, a no-op when it does not. Either way the
 	// FileSet asks for the path to be absent (see Conflicts).
 	movedAway bool
+	// From is the old path of a ChangeMove.
+	From string
 }
 
 // NoCommitsNote explains why a pull_request FileSet is pushed to a repository.
@@ -97,4 +99,7 @@ const (
 	ChangeUpdate ChangeType = "update"
 	ChangeDelete ChangeType = "delete"
 	ChangeNoOp   ChangeType = "noop"
+	// ChangeMove is a moved_from delete and the create of its new path,
+	// shown as one change (see ForDisplay). Plan and apply never hold it.
+	ChangeMove ChangeType = "move"
 )

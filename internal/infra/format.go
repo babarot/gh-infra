@@ -105,6 +105,7 @@ func fileDeliveries(name string, changes []fileset.Change) (any, error) {
 // in plan order. FileSet changes for a repository come after its
 // repository changes.
 func planBlocks(repoChanges []repository.Change, fileChanges []fileset.Change, notes map[string][]string, unseen unseenFunc, showDiff bool) []ui.PlanBlock {
+	fileChanges = fileset.ForDisplay(fileChanges)
 	// Build ordered list of unique repo names (preserving appearance order)
 	seen := make(map[string]bool)
 	var repoNames []string
@@ -205,11 +206,12 @@ func fileBlock(changes []fileset.Change, showDiff bool) *ui.FileBlock {
 func changeCounts(repoChanges []repository.Change, fileChanges []fileset.Change) string {
 	rc, ru, rd := repository.CountChanges(repoChanges)
 	fc, fu, fd := fileset.CountChanges(fileChanges)
+	fm := fileset.CountMoves(fileChanges)
 	var parts []string
 	for _, n := range []struct {
 		count int
 		verb  string
-	}{{rc + fc, "create"}, {ru + fu, "update"}, {rd + fd, "destroy"}} {
+	}{{rc + fc - fm, "create"}, {ru + fu, "update"}, {rd + fd - fm, "destroy"}, {fm, "move"}} {
 		if n.count > 0 {
 			parts = append(parts, fmt.Sprintf("%d to %s", n.count, n.verb))
 		}
@@ -257,6 +259,8 @@ func fileDiff(c fileset.Change) string {
 		desired = c.Desired
 	case fileset.ChangeDelete:
 		current = c.Current
+	case fileset.ChangeMove:
+		current, desired = c.Current, c.Desired
 	default:
 		return ""
 	}
@@ -759,6 +763,8 @@ func changeTypeToItem(c fileset.Change, added, removed int) ui.FileItem {
 		return ui.FileItem{Icon: ui.IconChange, Path: c.Path, Added: added, Removed: removed}
 	case fileset.ChangeDelete:
 		return ui.FileItem{Icon: ui.IconRemove, Path: c.Path, Removed: removed}
+	case fileset.ChangeMove:
+		return ui.FileItem{Icon: ui.IconChange, Path: c.From + " " + ui.IconArrow + " " + c.Path + " (moved)", Added: added, Removed: removed}
 	default:
 		return ui.FileItem{Path: c.Path}
 	}

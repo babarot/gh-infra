@@ -41,6 +41,7 @@ files:
     moved_from: .github/workflows/ci.yml
 ```
 
+- Plan shows `old → new (moved)` and counts it "to move"; `--diff` shows a diff only for changed content. If `path` already exists: its update plus a separate delete
 - Missing old path: only `path` is planned; remove `moved_from` once every repo has moved
 - The old path is deleted under any `reconcile`, including `create_only`
 - Rendered as a template; inherited by overrides; not allowed on directory sources

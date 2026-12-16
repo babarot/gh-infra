@@ -201,3 +201,31 @@ func TestConflicts_MovedFrom(t *testing.T) {
 		t.Errorf("two FileSets moving the same path away: err = %v, want nil", err)
 	}
 }
+
+func TestForDisplay(t *testing.T) {
+	move := []manifest.FileEntry{{Path: newCI, Content: "ci", MovedFrom: oldCI}}
+	for _, tt := range []struct {
+		name  string
+		exist map[string]string
+		want  string
+	}{
+		{"same content", map[string]string{oldCI: "ci"}, "move " + newCI},
+		{"changed content", map[string]string{oldCI: "old"}, "move " + newCI},
+		{"new path exists", map[string]string{oldCI: "ci", newCI: "stale"}, "update " + newCI + "\ndelete " + oldCI},
+		{"old path missing", nil, "create " + newCI + "\nnoop " + oldCI},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			changes, _ := planMove(t, move, tt.exist, nil)
+			shown := ForDisplay(changes)
+			if got := summary(shown); got != tt.want {
+				t.Fatalf("shown:\n%s\nwant:\n%s", got, tt.want)
+			}
+			if c := shown[0]; c.Type == ChangeMove && (c.From != oldCI || c.Current != tt.exist[oldCI] || c.Desired != "ci") {
+				t.Errorf("move = %+v", c)
+			}
+			if n := len(changes); tt.exist[newCI] == "" && tt.exist[oldCI] != "" && n != 2 {
+				t.Errorf("ForDisplay changed the planned changes: %d", n)
+			}
+		})
+	}
+}

@@ -2,12 +2,14 @@ package infra
 
 import (
 	"bytes"
+	"encoding/base64"
 	"fmt"
 	"reflect"
 	"strings"
 	"testing"
 
 	"github.com/babarot/gh-infra/internal/fileset"
+	"github.com/babarot/gh-infra/internal/gh"
 	"github.com/babarot/gh-infra/internal/manifest"
 	"github.com/babarot/gh-infra/internal/repository"
 	"github.com/babarot/gh-infra/internal/ui"
@@ -106,19 +108,21 @@ func TestPrintPlan_OneBlankLineBeforeSummary(t *testing.T) {
 
 func TestPlanSummary(t *testing.T) {
 	tests := []struct {
-		name                       string
-		c, u, d, changed, upToDate int
-		skipped                    int
-		want                       string
+		name                          string
+		c, u, d, m, changed, upToDate int
+		skipped                       int
+		want                          string
 	}{
 		{name: "counts and repositories", c: 4, u: 9, changed: 3, upToDate: 1, skipped: 1,
 			want: "Plan: + 4 to create   ~ 9 to update   - 0 to destroy\n      in 3 repositories · 1 up to date · 1 skipped"},
+		{name: "moves", c: 1, d: 2, m: 3, changed: 2,
+			want: "Plan: + 1 to create   ~ 0 to update   - 2 to destroy   ~ 3 to move\n      in 2 repositories"},
 		{name: "zero up to date and skipped are left out", u: 1, changed: 1,
 			want: "Plan: + 0 to create   ~ 1 to update   - 0 to destroy\n      in 1 repository"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			if got := planSummary(tt.c, tt.u, tt.d, tt.changed, tt.upToDate, tt.skipped); got != tt.want {
+			if got := planSummary(tt.c, tt.u, tt.d, tt.m, tt.changed, tt.upToDate, tt.skipped); got != tt.want {
 				t.Errorf("got\n%s\nwant\n%s", got, tt.want)
 			}
 		})
@@ -1027,5 +1031,41 @@ func TestRepoChangesToDiffGroups_OnlyFieldGroupsArePaths(t *testing.T) {
 		if g.Path != path {
 			t.Errorf("group %q: Path = %v, want %v", g.Header, g.Path, path)
 		}
+	}
+}
+
+// A moved_from rename shows as one line, with a diff only when the content
+// changes, and repositories with the same move are grouped.
+func TestPrintPlan_MovedFrom(t *testing.T) {
+	mock := &gh.MockRunner{Responses: map[string][]byte{}, Errors: map[string]error{}}
+	for _, repo := range []string{"o/a", "o/b", "o/c"} {
+		mock.Errors["api repos/"+repo+"/contents/new.yml"] = gh.ErrNotFound
+	}
+	for repo, old := range map[string]string{"o/a": "x\n", "o/b": "x\n", "o/c": "y\n"} {
+		mock.Responses["api repos/"+repo+"/contents/old.yml"] = []byte(fmt.Sprintf(`{"content":%q,"sha":"s","encoding":"base64"}`, base64.StdEncoding.EncodeToString([]byte(old))))
+	}
+	fs := &manifest.FileSet{
+		Metadata: manifest.FileSetMetadata{Owner: "o", Name: "s"},
+		Spec: manifest.FileSetSpec{
+			Repositories: []manifest.FileSetRepository{{Name: "a"}, {Name: "b"}, {Name: "c"}},
+			Files:        []manifest.FileEntry{{Path: "new.yml", Content: "x\n", MovedFrom: "old.yml"}},
+			Via:          "push",
+		},
+	}
+	changes, err := fileset.NewProcessor(mock, nil).Plan(t.Context(), []*manifest.FileSet{fs}, "", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var buf bytes.Buffer
+	p := ui.NewStandardPrinterWith(&buf, &buf)
+	printPlan(p, nil, changes, true)
+	out := buf.String()
+	for _, want := range []string{"2 repositories", "1 to move", "old.yml → new.yml (moved)", "-y", "+x"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("output lacks %q:\n%s", want, out)
+		}
+	}
+	if strings.Contains(out, "to create") || strings.Contains(out, "to destroy") || strings.Count(out, "+++ new.yml") != 1 {
+		t.Errorf("want one diff, for o/c only, and no create or delete:\n%s", out)
 	}
 }
