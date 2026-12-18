@@ -1,5 +1,15 @@
 # Changelog
 
+## [v0.24.0](https://github.com/babarot/gh-infra/compare/v0.23.0...v0.24.0) - 2026-12-18
+### Breaking Changes
+- Switch to babarot/go-yaml, a fork of goccy/go-yaml by @babarot in https://github.com/babarot/gh-infra/pull/375
+### New Features
+- Manage autolink references by @babarot in https://github.com/babarot/gh-infra/pull/377
+- Move a file with moved_from by @wpfleger96 in https://github.com/babarot/gh-infra/pull/378
+### Bug fixes
+- Find inline content where the YAML parser reports the wrong column by @babarot in https://github.com/babarot/gh-infra/pull/374
+- Fail FileSet changes to an archived repository at plan by @babarot in https://github.com/babarot/gh-infra/pull/376
+
 ## [v0.23.0](https://github.com/babarot/gh-infra/compare/v0.22.2...v0.23.0) - 2026-12-07
 ### New Features
 - Manage Actions policies (workflow execution protections) by @yagihash in https://github.com/babarot/gh-infra/pull/359
