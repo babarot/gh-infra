@@ -656,3 +656,11 @@ func TestFilesFor_OriginsAndBasePatches(t *testing.T) {
 		t.Errorf("LICENSE has no override, got BaseHasPatches")
 	}
 }
+
+func TestFilesFor_InheritsMovedFrom(t *testing.T) {
+	fs := &FileSet{Spec: FileSetSpec{Files: []FileEntry{{Path: "new.yml", Content: "x", MovedFrom: "old.yml"}}}}
+	result := filesFor(t, fs, FileSetRepository{Name: "repo", Overrides: []FileEntry{{Path: "new.yml", Content: "y"}}})
+	if result[0].MovedFrom != "old.yml" {
+		t.Errorf("MovedFrom = %q, want inherited old.yml", result[0].MovedFrom)
+	}
+}

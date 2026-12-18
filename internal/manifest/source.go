@@ -52,10 +52,14 @@ func (r *SourceResolver) ResolveFiles(ctx context.Context, files []FileEntry, ya
 			}
 			// Preserve metadata from the original entry
 			isDir := len(entries) > 1 || strings.HasSuffix(entry.Source, "/")
+			if isDir && entry.MovedFrom != "" {
+				return nil, fmt.Errorf("%s: moved_from applies to a single file, not a directory source", entry.Path)
+			}
 			for i := range entries {
 				entries[i].Vars = entry.Vars
 				entries[i].Patches = patches
 				entries[i].Reconcile = entry.Reconcile
+				entries[i].MovedFrom = entry.MovedFrom
 				entries[i].Executable = entry.Executable
 				entries[i].Description = entry.Description
 				entries[i].Source = entry.Source
@@ -73,10 +77,14 @@ func (r *SourceResolver) ResolveFiles(ctx context.Context, files []FileEntry, ya
 			}
 			// Preserve metadata from the original entry
 			isDir := len(entries) > 1 || strings.HasSuffix(entry.Source, "/")
+			if isDir && entry.MovedFrom != "" {
+				return nil, fmt.Errorf("%s: moved_from applies to a single file, not a directory source", entry.Path)
+			}
 			for i := range entries {
 				entries[i].Vars = entry.Vars
 				entries[i].Patches = patches
 				entries[i].Reconcile = entry.Reconcile
+				entries[i].MovedFrom = entry.MovedFrom
 				entries[i].Executable = entry.Executable
 				entries[i].Description = entry.Description
 				entries[i].Source = entry.Source

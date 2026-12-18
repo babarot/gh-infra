@@ -901,3 +901,42 @@ func TestResolveFiles_GitHubDirectoryKeepsDescription(t *testing.T) {
 		}
 	}
 }
+
+func TestParseFileSet_MovedFrom(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "ci.yml"), []byte("ci\n"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(filepath.Join(dir, "wf"), 0755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "wf", "a.yml"), []byte("a\n"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	parse := func(file string) (*FileSet, error) {
+		doc := `apiVersion: gh-infra/v1
+kind: FileSet
+metadata:
+  owner: o
+spec:
+  repositories:
+    - r
+  files:
+` + file
+		fs, _, _, err := parseFileSet(context.Background(), []byte(doc), filepath.Join(dir, "fileset.yaml"), &SourceResolver{})
+		return fs, err
+	}
+
+	fs, err := parse("    - path: .github/workflows/shared-ci.yml\n      source: ci.yml\n      moved_from: .github/workflows/ci.yml\n")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := fs.Spec.Files[0].MovedFrom; got != ".github/workflows/ci.yml" {
+		t.Errorf("MovedFrom after source resolution = %q", got)
+	}
+
+	_, err = parse("    - path: .github/workflows/\n      source: wf/\n      moved_from: old/\n")
+	if err == nil || !strings.Contains(err.Error(), "moved_from applies to a single file, not a directory source") {
+		t.Errorf("directory source: err = %v", err)
+	}
+}

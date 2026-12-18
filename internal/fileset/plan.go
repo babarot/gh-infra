@@ -117,7 +117,7 @@ func (p *Processor) Plan(ctx context.Context, fileSets []*manifest.FileSet, filt
 				dirEntries[file.DirScope] = entryInfo{i, file.Description}
 			}
 		}
-		var out []Change
+		var out, moves []Change
 		var modes *modeLookup // fetched on first use by a file with `executable` set
 		for i, file := range u.files {
 			updateStatus("fetching file " + file.Path + "...")
@@ -151,6 +151,26 @@ func (p *Processor) Plan(ctx context.Context, fileSets []*manifest.FileSet, filt
 				change.Entry, change.EntryIndex = file.DirScope, e.index
 			}
 			out = append(out, change)
+			if file.MovedFrom != "" {
+				moves = append(moves, movedAway(change, file.MovedFrom))
+			}
+		}
+		if err := checkMoves(out, moves); err != nil {
+			tracker.Error(fullName, err)
+			return unitResult{err: err}
+		}
+		for _, m := range moves {
+			updateStatus("fetching file " + m.Path + "...")
+			old, err := p.fetchCurrentFile(ctx, fullName, m.Path)
+			if err != nil {
+				// Writing the new path alone could leave both files.
+				tracker.Error(fullName, err)
+				return unitResult{}
+			}
+			if old.Exists {
+				m.Type, m.Current, m.SHA = ChangeDelete, old.Content, old.SHA
+			}
+			out = append(out, m)
 		}
 		// Authoritative mode: detect orphaned files in target repo
 		allPlannedPaths := make(map[string]bool)
@@ -260,6 +280,13 @@ func renderFile(file manifest.FileEntry, repo string) (manifest.FileEntry, error
 			return file, fmt.Errorf("template %s for %s: %w", file.Path, repo, err)
 		}
 		file.Content = rendered
+	}
+	if HasTemplate(file.MovedFrom, nil) {
+		rendered, err := RenderTemplate(file.MovedFrom, repo, copyVars(file.Vars))
+		if err != nil {
+			return file, fmt.Errorf("template moved_from %s for %s: %w", file.MovedFrom, repo, err)
+		}
+		file.MovedFrom = rendered
 	}
 	if len(file.Patches) > 0 {
 		patched, err := ApplyPatches(EnsureTrailingNewline(file.Content), file.Patches)
@@ -448,4 +475,41 @@ func (p *Processor) fetchDirectoryContents(ctx context.Context, repo, dirPath st
 		}
 	}
 	return files, nil
+}
+
+// movedAway returns the change for the old path of a file with moved_from,
+// planned by the same entry as c: a no-op until the old path is read.
+func movedAway(c Change, oldPath string) Change {
+	return Change{
+		FileSetID:   c.FileSetID,
+		Target:      c.Target,
+		Path:        oldPath,
+		Type:        ChangeNoOp,
+		Entry:       c.Entry,
+		EntryIndex:  c.EntryIndex,
+		Description: c.Description,
+		movedAway:   true,
+	}
+}
+
+// checkMoves returns an error when a FileSet's moved_from, once rendered,
+// names a path the same FileSet writes or another of its entries moves
+// away: it would delete or keep a file it also declares. Between FileSets
+// the same is a conflict (see Conflicts).
+func checkMoves(writes, moves []Change) error {
+	written := make(map[string]bool, len(writes))
+	for _, c := range writes {
+		written[c.Path] = true
+	}
+	moved := make(map[string]bool, len(moves))
+	for _, m := range moves {
+		switch {
+		case written[m.Path]:
+			return fmt.Errorf("moved_from %s on %s names a file the same FileSet writes", m.Path, m.Entry)
+		case moved[m.Path]:
+			return fmt.Errorf("moved_from %s is set on two entries", m.Path)
+		}
+		moved[m.Path] = true
+	}
+	return nil
 }

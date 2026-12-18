@@ -1,9 +1,12 @@
 package fileset
 
 import (
+	"slices"
 	"strings"
 
 	"github.com/pmezard/go-difflib/difflib"
+
+	"github.com/babarot/gh-infra/internal/manifest"
 )
 
 // HasChanges returns true if any file changes are non-noop.
@@ -48,4 +51,49 @@ func DiffStat(current, desired string) (added, removed int) {
 		}
 	}
 	return
+}
+
+// ForDisplay returns changes as the plan shows them: a moved_from delete and
+// the create of its new path become one ChangeMove at the create's place,
+// diffing the old content against the new. A delete whose new path already
+// exists stays a delete. Apply takes the changes themselves.
+func ForDisplay(changes []Change) []Change {
+	type key struct {
+		fileSet *manifest.FileSet
+		target  string
+		entry   string
+	}
+	moved := make(map[key]Change)
+	for _, c := range changes {
+		if c.movedAway && c.Type == ChangeDelete {
+			moved[key{c.FileSet, c.Target, c.Entry}] = c
+		}
+	}
+	if len(moved) == 0 {
+		return changes
+	}
+	out := make([]Change, 0, len(changes))
+	folded := make(map[key]bool)
+	for _, c := range changes {
+		k := key{c.FileSet, c.Target, c.Entry}
+		if old, ok := moved[k]; ok && c.Type == ChangeCreate && c.Path == c.Entry {
+			c.Type, c.From, c.Current = ChangeMove, old.Path, old.Current
+			folded[k] = true
+		}
+		out = append(out, c)
+	}
+	return slices.DeleteFunc(out, func(c Change) bool {
+		return c.movedAway && c.Type == ChangeDelete && folded[key{c.FileSet, c.Target, c.Entry}]
+	})
+}
+
+// CountMoves returns how many changes ForDisplay shows as a move.
+func CountMoves(changes []Change) int {
+	n := 0
+	for _, c := range ForDisplay(changes) {
+		if c.Type == ChangeMove {
+			n++
+		}
+	}
+	return n
 }
