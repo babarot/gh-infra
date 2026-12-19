@@ -1,0 +1,31 @@
+apiVersion: gh-infra/v1
+kind: FileSet
+metadata:
+  name: shared
+  owner: acme
+spec:
+  repositories:
+    - app
+    - name: lib
+      overrides:
+        - path: LICENSE
+          content: |
+            other
+  commit_message: "chore: sync"
+  via: push
+  branch: sync/shared
+  pr_title: Sync
+  pr_body: Synced
+  files:
+    - path: LICENSE
+      source: ./src/LICENSE
+      patches:
+        - |
+          --- a/LICENSE
+          +++ b/LICENSE
+          @@ -1 +1 @@
+          -line
+          +patched
+    - path: .github/
+      content: x
+      reconcile: authoritative

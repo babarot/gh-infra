@@ -1,0 +1,37 @@
+apiVersion: gh-infra/v1
+kind: RepositorySet
+metadata:
+  owner: acme
+defaults:
+  reconcile:
+    labels: authoritative
+  spec:
+    visibility: public
+    labels:
+      - name: kind/bug
+        color: "d73a4a"
+    actions:
+      enabled: true
+      workflow_permissions: read
+    pages:
+      build_type: legacy
+      source:
+        branch: gh-pages
+repositories:
+  - name: app
+    reconcile:
+      rulesets: authoritative
+    spec:
+      description: An app
+      labels:
+        - name: kind/docs
+          color: "0075ca"
+  - name: lib
+    spec:
+      topics: []
+      # Valid only with the defaults: enabled and build_type come from them.
+      actions:
+        allowed_actions: all
+      pages:
+        source:
+          branch: docs

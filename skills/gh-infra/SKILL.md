@@ -47,7 +47,7 @@ Use:
 - `File` for files in one repository
 - `FileSet` for distributing shared files to many repositories
 
-Every manifest starts with `apiVersion` and `kind`.
+Every manifest starts with `apiVersion` and `kind`. `gh infra schema` prints the JSON Schema of every kind, matching the installed version: read it for the exact fields and allowed values.
 
 Single-repo resources:
 

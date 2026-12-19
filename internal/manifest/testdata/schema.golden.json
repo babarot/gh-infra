@@ -1,0 +1,1801 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "kind": {
+            "const": "Repository"
+          }
+        },
+        "required": [
+          "kind"
+        ]
+      },
+      "then": {
+        "allOf": [
+          {
+            "$ref": "#/definitions/Repository"
+          },
+          {
+            "properties": {
+              "spec": {
+                "properties": {
+                  "actions": {
+                    "dependencies": {
+                      "allowed_actions": [
+                        "enabled"
+                      ],
+                      "can_approve_pull_requests": [
+                        "enabled"
+                      ],
+                      "fork_pr_approval": [
+                        "enabled"
+                      ],
+                      "fork_pr_workflows": [
+                        "enabled"
+                      ],
+                      "selected_actions": [
+                        "enabled"
+                      ],
+                      "sha_pinning_required": [
+                        "enabled"
+                      ],
+                      "workflow_permissions": [
+                        "enabled"
+                      ]
+                    },
+                    "if": {
+                      "required": [
+                        "selected_actions"
+                      ]
+                    },
+                    "then": {
+                      "properties": {
+                        "allowed_actions": {
+                          "const": "selected"
+                        }
+                      },
+                      "required": [
+                        "allowed_actions"
+                      ]
+                    }
+                  },
+                  "pages": {
+                    "allOf": [
+                      {
+                        "if": {
+                          "required": [
+                            "source"
+                          ]
+                        },
+                        "then": {
+                          "properties": {
+                            "build_type": {
+                              "const": "legacy"
+                            }
+                          },
+                          "required": [
+                            "build_type"
+                          ]
+                        }
+                      },
+                      {
+                        "if": {
+                          "properties": {
+                            "build_type": {
+                              "const": "legacy"
+                            }
+                          },
+                          "required": [
+                            "build_type"
+                          ]
+                        },
+                        "then": {
+                          "required": [
+                            "source"
+                          ]
+                        }
+                      }
+                    ]
+                  }
+                }
+              }
+            }
+          }
+        ]
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "kind": {
+            "const": "RepositorySet"
+          }
+        },
+        "required": [
+          "kind"
+        ]
+      },
+      "then": {
+        "$ref": "#/definitions/RepositorySet"
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "kind": {
+            "const": "File"
+          }
+        },
+        "required": [
+          "kind"
+        ]
+      },
+      "then": {
+        "$ref": "#/definitions/File"
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "kind": {
+            "const": "FileSet"
+          }
+        },
+        "required": [
+          "kind"
+        ]
+      },
+      "then": {
+        "$ref": "#/definitions/FileSet"
+      }
+    }
+  ],
+  "definitions": {
+    "Actions": {
+      "additionalProperties": false,
+      "properties": {
+        "allowed_actions": {
+          "enum": [
+            "all",
+            "local_only",
+            "selected"
+          ]
+        },
+        "can_approve_pull_requests": {
+          "type": "boolean"
+        },
+        "enabled": {
+          "type": "boolean"
+        },
+        "fork_pr_approval": {
+          "enum": [
+            "first_time_contributors_new_to_github",
+            "first_time_contributors",
+            "all_external_contributors"
+          ]
+        },
+        "fork_pr_workflows": {
+          "$ref": "#/definitions/ForkPRWorkflows"
+        },
+        "selected_actions": {
+          "$ref": "#/definitions/SelectedActions"
+        },
+        "sha_pinning_required": {
+          "type": "boolean"
+        },
+        "workflow_permissions": {
+          "enum": [
+            "read",
+            "write"
+          ]
+        }
+      },
+      "type": "object"
+    },
+    "ActionsPolicy": {
+      "additionalProperties": false,
+      "properties": {
+        "enforcement": {
+          "enum": [
+            "active",
+            "evaluate",
+            "disabled"
+          ]
+        },
+        "name": {
+          "type": [
+            "string",
+            "number",
+            "boolean"
+          ]
+        },
+        "rules": {
+          "$ref": "#/definitions/ActionsPolicyRules"
+        },
+        "workflow_path": {
+          "$ref": "#/definitions/ActionsPolicyWorkflowPath"
+        }
+      },
+      "required": [
+        "name",
+        "enforcement"
+      ],
+      "type": "object"
+    },
+    "ActionsPolicyActor": {
+      "additionalProperties": false,
+      "properties": {
+        "ai": {
+          "type": [
+            "string",
+            "number",
+            "boolean"
+          ]
+        },
+        "automation": {
+          "type": [
+            "string",
+            "number",
+            "boolean"
+          ]
+        },
+        "custom-role": {
+          "type": [
+            "string",
+            "number",
+            "boolean"
+          ]
+        },
+        "id": {
+          "type": "integer"
+        },
+        "role": {
+          "enum": [
+            "admin",
+            "write",
+            "maintain",
+            ""
+          ]
+        },
+        "team": {
+          "type": [
+            "string",
+            "number",
+            "boolean"
+          ]
+        },
+        "type": {
+          "enum": [
+            "User",
+            "Bot",
+            "Team",
+            "BusinessTeam",
+            "EnterpriseTeam",
+            "IntegrationInstallation",
+            "App",
+            "RepositoryRole",
+            ""
+          ]
+        },
+        "user": {
+          "type": [
+            "string",
+            "number",
+            "boolean"
+          ]
+        }
+      },
+      "type": "object"
+    },
+    "ActionsPolicyActors": {
+      "additionalProperties": false,
+      "properties": {
+        "allowed_actors": {
+          "items": {
+            "$ref": "#/definitions/ActionsPolicyActor"
+          },
+          "type": "array"
+        }
+      },
+      "type": "object"
+    },
+    "ActionsPolicyEvents": {
+      "additionalProperties": false,
+      "properties": {
+        "allowed_events": {
+          "items": {
+            "type": [
+              "string",
+              "number",
+              "boolean"
+            ]
+          },
+          "type": "array"
+        }
+      },
+      "type": "object"
+    },
+    "ActionsPolicyRules": {
+      "additionalProperties": false,
+      "properties": {
+        "restrict_action_events": {
+          "$ref": "#/definitions/ActionsPolicyEvents"
+        },
+        "restrict_actions_actors": {
+          "$ref": "#/definitions/ActionsPolicyActors"
+        }
+      },
+      "type": "object"
+    },
+    "ActionsPolicyWorkflowPath": {
+      "additionalProperties": false,
+      "properties": {
+        "exclude": {
+          "items": {
+            "type": [
+              "string",
+              "number",
+              "boolean"
+            ]
+          },
+          "type": "array"
+        },
+        "include": {
+          "items": {
+            "type": [
+              "string",
+              "number",
+              "boolean"
+            ]
+          },
+          "type": "array"
+        }
+      },
+      "type": "object"
+    },
+    "Autolink": {
+      "additionalProperties": false,
+      "properties": {
+        "is_alphanumeric": {
+          "type": "boolean"
+        },
+        "key_prefix": {
+          "type": [
+            "string",
+            "number",
+            "boolean"
+          ]
+        },
+        "url_template": {
+          "type": [
+            "string",
+            "number",
+            "boolean"
+          ]
+        }
+      },
+      "required": [
+        "key_prefix",
+        "url_template"
+      ],
+      "type": "object"
+    },
+    "BranchProtection": {
+      "additionalProperties": false,
+      "properties": {
+        "allow_deletions": {
+          "type": "boolean"
+        },
+        "allow_force_pushes": {
+          "type": "boolean"
+        },
+        "dismiss_stale_reviews": {
+          "type": "boolean"
+        },
+        "enforce_admins": {
+          "type": "boolean"
+        },
+        "pattern": {
+          "type": [
+            "string",
+            "number",
+            "boolean"
+          ]
+        },
+        "require_code_owner_reviews": {
+          "type": "boolean"
+        },
+        "require_status_checks": {
+          "$ref": "#/definitions/StatusChecks"
+        },
+        "required_reviews": {
+          "type": "integer"
+        },
+        "restrict_pushes": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "pattern"
+      ],
+      "type": "object"
+    },
+    "DeploymentBranchPolicy": {
+      "additionalProperties": false,
+      "properties": {
+        "custom_branch_policies": {
+          "items": {
+            "$ref": "#/definitions/DeploymentBranchRule"
+          },
+          "type": "array"
+        },
+        "protected_branches": {
+          "type": "boolean"
+        }
+      },
+      "type": "object"
+    },
+    "DeploymentBranchRule": {
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": [
+            "string",
+            "number",
+            "boolean"
+          ]
+        },
+        "type": {
+          "enum": [
+            "branch",
+            "tag",
+            ""
+          ]
+        }
+      },
+      "required": [
+        "name"
+      ],
+      "type": "object"
+    },
+    "Environment": {
+      "additionalProperties": false,
+      "properties": {
+        "can_admins_bypass": {
+          "type": "boolean"
+        },
+        "deployment_branch_policy": {
+          "$ref": "#/definitions/DeploymentBranchPolicy"
+        },
+        "name": {
+          "type": [
+            "string",
+            "number",
+            "boolean"
+          ]
+        },
+        "prevent_self_review": {
+          "type": "boolean"
+        },
+        "reviewers": {
+          "items": {
+            "$ref": "#/definitions/EnvironmentReviewer"
+          },
+          "type": "array"
+        },
+        "secrets": {
+          "items": {
+            "$ref": "#/definitions/Secret"
+          },
+          "type": "array"
+        },
+        "variables": {
+          "items": {
+            "$ref": "#/definitions/Variable"
+          },
+          "type": "array"
+        },
+        "wait_timer": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "name"
+      ],
+      "type": "object"
+    },
+    "EnvironmentReviewer": {
+      "additionalProperties": false,
+      "properties": {
+        "team": {
+          "type": [
+            "string",
+            "number",
+            "boolean"
+          ]
+        },
+        "user": {
+          "type": [
+            "string",
+            "number",
+            "boolean"
+          ]
+        }
+      },
+      "type": "object"
+    },
+    "Features": {
+      "additionalProperties": false,
+      "properties": {
+        "discussions": {
+          "type": "boolean"
+        },
+        "issues": {
+          "type": "boolean"
+        },
+        "projects": {
+          "type": "boolean"
+        },
+        "pull_requests": {
+          "$ref": "#/definitions/PullRequests"
+        },
+        "wiki": {
+          "type": "boolean"
+        }
+      },
+      "type": "object"
+    },
+    "File": {
+      "additionalProperties": false,
+      "properties": {
+        "apiVersion": {
+          "default": "gh-infra/v1",
+          "examples": [
+            "gh-infra/v1"
+          ],
+          "type": [
+            "string",
+            "number",
+            "boolean"
+          ]
+        },
+        "kind": {
+          "const": "File"
+        },
+        "metadata": {
+          "$ref": "#/definitions/FileMetadata"
+        },
+        "spec": {
+          "$ref": "#/definitions/FileSpec"
+        }
+      },
+      "type": "object"
+    },
+    "FileEntry": {
+      "additionalProperties": false,
+      "properties": {
+        "content": {
+          "type": [
+            "string",
+            "number",
+            "boolean"
+          ]
+        },
+        "description": {
+          "type": [
+            "string",
+            "number",
+            "boolean"
+          ]
+        },
+        "executable": {
+          "type": "boolean"
+        },
+        "moved_from": {
+          "type": [
+            "string",
+            "number",
+            "boolean"
+          ]
+        },
+        "on_drift": {
+          "deprecated": true,
+          "description": "Deprecated, and will be ignored.",
+          "type": [
+            "string",
+            "number",
+            "boolean"
+          ]
+        },
+        "patches": {
+          "items": {
+            "type": [
+              "string",
+              "number",
+              "boolean"
+            ]
+          },
+          "type": "array"
+        },
+        "path": {
+          "type": [
+            "string",
+            "number",
+            "boolean"
+          ]
+        },
+        "reconcile": {
+          "enum": [
+            "additive",
+            "authoritative",
+            "create_only",
+            "patch",
+            "mirror",
+            ""
+          ]
+        },
+        "source": {
+          "type": [
+            "string",
+            "number",
+            "boolean"
+          ]
+        },
+        "sync_mode": {
+          "deprecated": true,
+          "description": "Deprecated, use \"reconcile\" instead.",
+          "type": [
+            "string",
+            "number",
+            "boolean"
+          ]
+        },
+        "vars": {
+          "additionalProperties": {
+            "type": [
+              "string",
+              "number",
+              "boolean"
+            ]
+          },
+          "type": "object"
+        }
+      },
+      "required": [
+        "path"
+      ],
+      "type": "object"
+    },
+    "FileMetadata": {
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": [
+            "string",
+            "number",
+            "boolean"
+          ]
+        },
+        "owner": {
+          "type": [
+            "string",
+            "number",
+            "boolean"
+          ]
+        }
+      },
+      "required": [
+        "name",
+        "owner"
+      ],
+      "type": "object"
+    },
+    "FileSet": {
+      "additionalProperties": false,
+      "properties": {
+        "apiVersion": {
+          "default": "gh-infra/v1",
+          "examples": [
+            "gh-infra/v1"
+          ],
+          "type": [
+            "string",
+            "number",
+            "boolean"
+          ]
+        },
+        "kind": {
+          "const": "FileSet"
+        },
+        "metadata": {
+          "$ref": "#/definitions/FileSetMetadata"
+        },
+        "spec": {
+          "$ref": "#/definitions/FileSetSpec"
+        }
+      },
+      "type": "object"
+    },
+    "FileSetMetadata": {
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": [
+            "string",
+            "number",
+            "boolean"
+          ]
+        },
+        "owner": {
+          "type": [
+            "string",
+            "number",
+            "boolean"
+          ]
+        }
+      },
+      "required": [
+        "owner"
+      ],
+      "type": "object"
+    },
+    "FileSetRepository": {
+      "oneOf": [
+        {
+          "type": [
+            "string",
+            "number",
+            "boolean"
+          ]
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "name": {
+              "type": [
+                "string",
+                "number",
+                "boolean"
+              ]
+            },
+            "overrides": {
+              "items": {
+                "$ref": "#/definitions/FileEntry"
+              },
+              "type": "array"
+            }
+          },
+          "required": [
+            "name"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "FileSetSpec": {
+      "additionalProperties": false,
+      "properties": {
+        "branch": {
+          "type": [
+            "string",
+            "number",
+            "boolean"
+          ]
+        },
+        "commit_message": {
+          "type": [
+            "string",
+            "number",
+            "boolean"
+          ]
+        },
+        "commit_strategy": {
+          "deprecated": true,
+          "description": "Deprecated, use \"via\" instead.",
+          "type": [
+            "string",
+            "number",
+            "boolean"
+          ]
+        },
+        "files": {
+          "items": {
+            "$ref": "#/definitions/FileEntry"
+          },
+          "type": "array"
+        },
+        "on_apply": {
+          "deprecated": true,
+          "description": "Deprecated, use \"via\" instead.",
+          "type": [
+            "string",
+            "number",
+            "boolean"
+          ]
+        },
+        "on_drift": {
+          "deprecated": true,
+          "description": "Deprecated, and will be ignored.",
+          "type": [
+            "string",
+            "number",
+            "boolean"
+          ]
+        },
+        "pr_body": {
+          "type": [
+            "string",
+            "number",
+            "boolean"
+          ]
+        },
+        "pr_title": {
+          "type": [
+            "string",
+            "number",
+            "boolean"
+          ]
+        },
+        "repositories": {
+          "items": {
+            "$ref": "#/definitions/FileSetRepository"
+          },
+          "type": "array"
+        },
+        "via": {
+          "enum": [
+            "push",
+            "pull_request",
+            ""
+          ]
+        }
+      },
+      "required": [
+        "repositories",
+        "files"
+      ],
+      "type": "object"
+    },
+    "FileSpec": {
+      "additionalProperties": false,
+      "properties": {
+        "branch": {
+          "type": [
+            "string",
+            "number",
+            "boolean"
+          ]
+        },
+        "commit_message": {
+          "type": [
+            "string",
+            "number",
+            "boolean"
+          ]
+        },
+        "commit_strategy": {
+          "deprecated": true,
+          "description": "Deprecated, use \"via\" instead.",
+          "type": [
+            "string",
+            "number",
+            "boolean"
+          ]
+        },
+        "files": {
+          "items": {
+            "$ref": "#/definitions/FileEntry"
+          },
+          "type": "array"
+        },
+        "on_apply": {
+          "deprecated": true,
+          "description": "Deprecated, use \"via\" instead.",
+          "type": [
+            "string",
+            "number",
+            "boolean"
+          ]
+        },
+        "on_drift": {
+          "deprecated": true,
+          "description": "Deprecated, and will be ignored.",
+          "type": [
+            "string",
+            "number",
+            "boolean"
+          ]
+        },
+        "pr_body": {
+          "type": [
+            "string",
+            "number",
+            "boolean"
+          ]
+        },
+        "pr_title": {
+          "type": [
+            "string",
+            "number",
+            "boolean"
+          ]
+        },
+        "via": {
+          "enum": [
+            "push",
+            "pull_request",
+            ""
+          ]
+        }
+      },
+      "required": [
+        "files"
+      ],
+      "type": "object"
+    },
+    "ForkPRWorkflows": {
+      "additionalProperties": false,
+      "properties": {
+        "require_approval_for_fork_pr_workflows": {
+          "type": "boolean"
+        },
+        "run_workflows_from_fork_pull_requests": {
+          "type": "boolean"
+        },
+        "send_secrets_and_variables": {
+          "type": "boolean"
+        },
+        "send_write_tokens_to_workflows": {
+          "type": "boolean"
+        }
+      },
+      "type": "object"
+    },
+    "Label": {
+      "additionalProperties": false,
+      "properties": {
+        "color": {
+          "type": [
+            "string",
+            "number",
+            "boolean"
+          ]
+        },
+        "description": {
+          "type": [
+            "string",
+            "number",
+            "boolean"
+          ]
+        },
+        "name": {
+          "type": [
+            "string",
+            "number",
+            "boolean"
+          ]
+        }
+      },
+      "required": [
+        "name",
+        "color"
+      ],
+      "type": "object"
+    },
+    "MergeStrategy": {
+      "additionalProperties": false,
+      "properties": {
+        "allow_auto_merge": {
+          "type": "boolean"
+        },
+        "allow_merge_commit": {
+          "type": "boolean"
+        },
+        "allow_rebase_merge": {
+          "type": "boolean"
+        },
+        "allow_squash_merge": {
+          "type": "boolean"
+        },
+        "auto_delete_head_branches": {
+          "type": "boolean"
+        },
+        "merge_commit_message": {
+          "enum": [
+            "PR_TITLE",
+            "PR_BODY",
+            "BLANK"
+          ]
+        },
+        "merge_commit_title": {
+          "enum": [
+            "MERGE_MESSAGE",
+            "PR_TITLE"
+          ]
+        },
+        "squash_merge_commit_message": {
+          "enum": [
+            "COMMIT_MESSAGES",
+            "PR_BODY",
+            "BLANK"
+          ]
+        },
+        "squash_merge_commit_title": {
+          "enum": [
+            "PR_TITLE",
+            "COMMIT_OR_PR_TITLE"
+          ]
+        }
+      },
+      "type": "object"
+    },
+    "Milestone": {
+      "additionalProperties": false,
+      "properties": {
+        "description": {
+          "type": [
+            "string",
+            "number",
+            "boolean"
+          ]
+        },
+        "due_on": {
+          "type": [
+            "string",
+            "number",
+            "boolean"
+          ]
+        },
+        "state": {
+          "enum": [
+            "open",
+            "closed"
+          ]
+        },
+        "title": {
+          "type": [
+            "string",
+            "number",
+            "boolean"
+          ]
+        }
+      },
+      "required": [
+        "title"
+      ],
+      "type": "object"
+    },
+    "Pages": {
+      "additionalProperties": false,
+      "properties": {
+        "build_type": {
+          "enum": [
+            "workflow",
+            "legacy"
+          ]
+        },
+        "cname": {
+          "type": [
+            "string",
+            "number",
+            "boolean"
+          ]
+        },
+        "https_enforced": {
+          "type": "boolean"
+        },
+        "source": {
+          "$ref": "#/definitions/PagesSource"
+        }
+      },
+      "type": "object"
+    },
+    "PagesSource": {
+      "additionalProperties": false,
+      "properties": {
+        "branch": {
+          "type": [
+            "string",
+            "number",
+            "boolean"
+          ]
+        },
+        "path": {
+          "enum": [
+            "/",
+            "/docs",
+            ""
+          ]
+        }
+      },
+      "required": [
+        "branch"
+      ],
+      "type": "object"
+    },
+    "PullRequests": {
+      "oneOf": [
+        {
+          "type": "boolean"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "creation": {
+              "enum": [
+                "all",
+                "collaborators_only"
+              ]
+            }
+          },
+          "type": "object"
+        }
+      ]
+    },
+    "Repository": {
+      "additionalProperties": false,
+      "properties": {
+        "apiVersion": {
+          "default": "gh-infra/v1",
+          "examples": [
+            "gh-infra/v1"
+          ],
+          "type": [
+            "string",
+            "number",
+            "boolean"
+          ]
+        },
+        "kind": {
+          "const": "Repository"
+        },
+        "metadata": {
+          "$ref": "#/definitions/RepositoryMetadata"
+        },
+        "reconcile": {
+          "$ref": "#/definitions/RepositoryReconcile"
+        },
+        "spec": {
+          "$ref": "#/definitions/RepositorySpec"
+        }
+      },
+      "type": "object"
+    },
+    "RepositoryMetadata": {
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": [
+            "string",
+            "number",
+            "boolean"
+          ]
+        },
+        "owner": {
+          "type": [
+            "string",
+            "number",
+            "boolean"
+          ]
+        }
+      },
+      "required": [
+        "name",
+        "owner"
+      ],
+      "type": "object"
+    },
+    "RepositoryReconcile": {
+      "additionalProperties": false,
+      "properties": {
+        "actions_policies": {
+          "enum": [
+            "additive",
+            "authoritative"
+          ]
+        },
+        "autolinks": {
+          "enum": [
+            "additive",
+            "authoritative"
+          ]
+        },
+        "branch_protection": {
+          "enum": [
+            "additive",
+            "authoritative"
+          ]
+        },
+        "deployment_branch_policies": {
+          "enum": [
+            "additive",
+            "authoritative"
+          ]
+        },
+        "labels": {
+          "enum": [
+            "additive",
+            "authoritative"
+          ]
+        },
+        "rulesets": {
+          "enum": [
+            "additive",
+            "authoritative"
+          ]
+        }
+      },
+      "type": "object"
+    },
+    "RepositorySet": {
+      "additionalProperties": false,
+      "properties": {
+        "apiVersion": {
+          "default": "gh-infra/v1",
+          "examples": [
+            "gh-infra/v1"
+          ],
+          "type": [
+            "string",
+            "number",
+            "boolean"
+          ]
+        },
+        "defaults": {
+          "$ref": "#/definitions/RepositorySetDefaults"
+        },
+        "kind": {
+          "const": "RepositorySet"
+        },
+        "metadata": {
+          "$ref": "#/definitions/RepositorySetMetadata"
+        },
+        "repositories": {
+          "items": {
+            "$ref": "#/definitions/RepositorySetEntry"
+          },
+          "type": "array"
+        }
+      },
+      "type": "object"
+    },
+    "RepositorySetDefaults": {
+      "additionalProperties": false,
+      "properties": {
+        "reconcile": {
+          "$ref": "#/definitions/RepositoryReconcile"
+        },
+        "spec": {
+          "$ref": "#/definitions/RepositorySpec"
+        }
+      },
+      "type": "object"
+    },
+    "RepositorySetEntry": {
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": [
+            "string",
+            "number",
+            "boolean"
+          ]
+        },
+        "reconcile": {
+          "$ref": "#/definitions/RepositoryReconcile"
+        },
+        "spec": {
+          "$ref": "#/definitions/RepositorySpec"
+        }
+      },
+      "type": "object"
+    },
+    "RepositorySetMetadata": {
+      "additionalProperties": false,
+      "properties": {
+        "owner": {
+          "type": [
+            "string",
+            "number",
+            "boolean"
+          ]
+        }
+      },
+      "type": "object"
+    },
+    "RepositorySpec": {
+      "additionalProperties": false,
+      "properties": {
+        "actions": {
+          "$ref": "#/definitions/Actions"
+        },
+        "actions_policies": {
+          "items": {
+            "$ref": "#/definitions/ActionsPolicy"
+          },
+          "type": "array"
+        },
+        "archived": {
+          "type": "boolean"
+        },
+        "autolinks": {
+          "items": {
+            "$ref": "#/definitions/Autolink"
+          },
+          "type": "array"
+        },
+        "branch_protection": {
+          "items": {
+            "$ref": "#/definitions/BranchProtection"
+          },
+          "type": "array"
+        },
+        "description": {
+          "type": [
+            "string",
+            "number",
+            "boolean"
+          ]
+        },
+        "environments": {
+          "items": {
+            "$ref": "#/definitions/Environment"
+          },
+          "type": "array"
+        },
+        "features": {
+          "$ref": "#/definitions/Features"
+        },
+        "homepage": {
+          "type": [
+            "string",
+            "number",
+            "boolean"
+          ]
+        },
+        "label_sync": {
+          "enum": [
+            "additive",
+            "mirror"
+          ]
+        },
+        "labels": {
+          "items": {
+            "$ref": "#/definitions/Label"
+          },
+          "type": "array"
+        },
+        "merge_strategy": {
+          "$ref": "#/definitions/MergeStrategy"
+        },
+        "milestones": {
+          "items": {
+            "$ref": "#/definitions/Milestone"
+          },
+          "type": "array"
+        },
+        "pages": {
+          "$ref": "#/definitions/Pages"
+        },
+        "release_immutability": {
+          "type": "boolean"
+        },
+        "rulesets": {
+          "items": {
+            "$ref": "#/definitions/Ruleset"
+          },
+          "type": "array"
+        },
+        "secrets": {
+          "items": {
+            "$ref": "#/definitions/Secret"
+          },
+          "type": "array"
+        },
+        "security": {
+          "$ref": "#/definitions/Security"
+        },
+        "topics": {
+          "items": {
+            "type": [
+              "string",
+              "number",
+              "boolean"
+            ]
+          },
+          "type": "array"
+        },
+        "variables": {
+          "items": {
+            "$ref": "#/definitions/Variable"
+          },
+          "type": "array"
+        },
+        "visibility": {
+          "enum": [
+            "public",
+            "private",
+            "internal"
+          ]
+        }
+      },
+      "type": "object"
+    },
+    "Ruleset": {
+      "additionalProperties": false,
+      "properties": {
+        "bypass_actors": {
+          "items": {
+            "$ref": "#/definitions/RulesetBypassActor"
+          },
+          "type": "array"
+        },
+        "conditions": {
+          "$ref": "#/definitions/RulesetConditions"
+        },
+        "enforcement": {
+          "enum": [
+            "active",
+            "evaluate",
+            "disabled"
+          ]
+        },
+        "name": {
+          "type": [
+            "string",
+            "number",
+            "boolean"
+          ]
+        },
+        "rules": {
+          "$ref": "#/definitions/RulesetRules"
+        },
+        "target": {
+          "enum": [
+            "branch",
+            "tag"
+          ]
+        }
+      },
+      "required": [
+        "name"
+      ],
+      "type": "object"
+    },
+    "RulesetBypassActor": {
+      "additionalProperties": false,
+      "properties": {
+        "app": {
+          "type": [
+            "string",
+            "number",
+            "boolean"
+          ]
+        },
+        "bypass_mode": {
+          "enum": [
+            "always",
+            "pull_request",
+            "exempt"
+          ]
+        },
+        "custom-role": {
+          "type": [
+            "string",
+            "number",
+            "boolean"
+          ]
+        },
+        "org-admin": {
+          "type": "boolean"
+        },
+        "role": {
+          "enum": [
+            "admin",
+            "write",
+            "maintain",
+            ""
+          ]
+        },
+        "team": {
+          "type": [
+            "string",
+            "number",
+            "boolean"
+          ]
+        }
+      },
+      "required": [
+        "bypass_mode"
+      ],
+      "type": "object"
+    },
+    "RulesetConditions": {
+      "additionalProperties": false,
+      "properties": {
+        "ref_name": {
+          "$ref": "#/definitions/RulesetRefCondition"
+        }
+      },
+      "type": "object"
+    },
+    "RulesetPullRequest": {
+      "oneOf": [
+        {
+          "const": false
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "allowed_merge_methods": {
+              "items": {
+                "type": [
+                  "string",
+                  "number",
+                  "boolean"
+                ]
+              },
+              "type": "array"
+            },
+            "dismiss_stale_reviews_on_push": {
+              "type": "boolean"
+            },
+            "require_code_owner_review": {
+              "type": "boolean"
+            },
+            "require_last_push_approval": {
+              "type": "boolean"
+            },
+            "required_approving_review_count": {
+              "type": "integer"
+            },
+            "required_review_thread_resolution": {
+              "type": "boolean"
+            }
+          },
+          "type": "object"
+        }
+      ]
+    },
+    "RulesetRefCondition": {
+      "additionalProperties": false,
+      "properties": {
+        "exclude": {
+          "items": {
+            "type": [
+              "string",
+              "number",
+              "boolean"
+            ]
+          },
+          "type": "array"
+        },
+        "include": {
+          "items": {
+            "type": [
+              "string",
+              "number",
+              "boolean"
+            ]
+          },
+          "type": "array"
+        }
+      },
+      "type": "object"
+    },
+    "RulesetRules": {
+      "additionalProperties": false,
+      "properties": {
+        "creation": {
+          "type": "boolean"
+        },
+        "deletion": {
+          "type": "boolean"
+        },
+        "non_fast_forward": {
+          "type": "boolean"
+        },
+        "pull_request": {
+          "$ref": "#/definitions/RulesetPullRequest"
+        },
+        "required_linear_history": {
+          "type": "boolean"
+        },
+        "required_signatures": {
+          "type": "boolean"
+        },
+        "required_status_checks": {
+          "$ref": "#/definitions/RulesetStatusChecks"
+        },
+        "update": {
+          "$ref": "#/definitions/RulesetUpdate"
+        }
+      },
+      "type": "object"
+    },
+    "RulesetStatusCheck": {
+      "additionalProperties": false,
+      "properties": {
+        "app": {
+          "type": [
+            "string",
+            "number",
+            "boolean"
+          ]
+        },
+        "context": {
+          "type": [
+            "string",
+            "number",
+            "boolean"
+          ]
+        }
+      },
+      "type": "object"
+    },
+    "RulesetStatusChecks": {
+      "oneOf": [
+        {
+          "const": false
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "contexts": {
+              "items": {
+                "$ref": "#/definitions/RulesetStatusCheck"
+              },
+              "type": "array"
+            },
+            "strict_required_status_checks_policy": {
+              "type": "boolean"
+            }
+          },
+          "type": "object"
+        }
+      ]
+    },
+    "RulesetUpdate": {
+      "oneOf": [
+        {
+          "type": "boolean"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "allows_fetch_and_merge": {
+              "type": "boolean"
+            }
+          },
+          "type": "object"
+        }
+      ]
+    },
+    "Secret": {
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": [
+            "string",
+            "number",
+            "boolean"
+          ]
+        },
+        "value": {
+          "type": [
+            "string",
+            "number",
+            "boolean"
+          ]
+        }
+      },
+      "required": [
+        "name"
+      ],
+      "type": "object"
+    },
+    "Security": {
+      "additionalProperties": false,
+      "properties": {
+        "automated_security_fixes": {
+          "type": "boolean"
+        },
+        "private_vulnerability_reporting": {
+          "type": "boolean"
+        },
+        "secret_scanning": {
+          "type": "boolean"
+        },
+        "secret_scanning_push_protection": {
+          "type": "boolean"
+        },
+        "vulnerability_alerts": {
+          "type": "boolean"
+        }
+      },
+      "type": "object"
+    },
+    "SelectedActions": {
+      "additionalProperties": false,
+      "properties": {
+        "github_owned_allowed": {
+          "type": "boolean"
+        },
+        "patterns_allowed": {
+          "items": {
+            "type": [
+              "string",
+              "number",
+              "boolean"
+            ]
+          },
+          "type": "array"
+        },
+        "verified_allowed": {
+          "type": "boolean"
+        }
+      },
+      "type": "object"
+    },
+    "StatusChecks": {
+      "additionalProperties": false,
+      "properties": {
+        "contexts": {
+          "items": {
+            "type": [
+              "string",
+              "number",
+              "boolean"
+            ]
+          },
+          "type": "array"
+        },
+        "strict": {
+          "type": "boolean"
+        }
+      },
+      "type": "object"
+    },
+    "Variable": {
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": [
+            "string",
+            "number",
+            "boolean"
+          ]
+        },
+        "value": {
+          "type": [
+            "string",
+            "number",
+            "boolean"
+          ]
+        }
+      },
+      "required": [
+        "name"
+      ],
+      "type": "object"
+    }
+  },
+  "description": "A gh-infra manifest (gh-infra/v1). Generated by `gh infra schema`; `gh infra validate` checks what this schema cannot.",
+  "properties": {
+    "kind": {
+      "enum": [
+        "Repository",
+        "RepositorySet",
+        "File",
+        "FileSet"
+      ]
+    }
+  },
+  "required": [
+    "kind"
+  ],
+  "title": "gh-infra manifest",
+  "type": "object"
+}

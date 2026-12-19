@@ -1,7 +1,7 @@
 ---
 title: JSON output
 sidebar:
-  order: 4
+  order: 5
 ---
 
 `plan` and `apply` can print their result as JSON for CI jobs and AI agents:

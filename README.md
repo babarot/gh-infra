@@ -113,6 +113,7 @@ Plan each pull request and post the plan as a comment, apply on merge, and check
 | `apply [path]` | Apply changes (with confirmation prompt) |
 | `import <owner/repo>` | Export existing repo settings as YAML |
 | `validate [path]` | Check YAML syntax and schema |
+| `schema` | Print the JSON Schema of the manifests, for editors and agents |
 
 ## Path Resolution
 

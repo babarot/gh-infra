@@ -1,0 +1,16 @@
+apiVersion: gh-infra/v1
+kind: FileSet
+metadata:
+  owner: acme
+spec:
+  repositories: [app]
+  on_apply: pull_request
+  on_drift: warn
+  files:
+    - path: a.txt
+      content: a
+      sync_mode: mirror
+      on_drift: overwrite
+    - path: b.txt
+      content: b
+      reconcile: patch

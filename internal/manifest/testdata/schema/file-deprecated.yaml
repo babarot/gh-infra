@@ -1,0 +1,11 @@
+apiVersion: gh-infra/v1
+kind: File
+metadata:
+  name: app
+  owner: acme
+spec:
+  on_apply: push
+  on_drift: skip
+  files:
+    - path: a.txt
+      content: a
