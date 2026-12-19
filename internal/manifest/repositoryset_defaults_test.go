@@ -137,3 +137,89 @@ func TestRepositorySetDefaults_CrossFieldChecksWaitForTheMerge(t *testing.T) {
 		})
 	}
 }
+
+// An entry is checked before it is merged with the defaults: the merge keys
+// each collection, so two items of an entry with the same key would be folded
+// into one when the defaults have that collection, and pass.
+func TestRepositorySetEntry_DuplicatesCheckedBeforeTheMerge(t *testing.T) {
+	tests := []struct {
+		name     string
+		defaults string // the collection in the defaults, not empty
+		entry    string
+		want     string
+	}{
+		{"secrets",
+			"secrets: [{name: A, value: x}]",
+			"secrets: [{name: B, value: x}, {name: B, value: y}]",
+			`a: duplicate name "B" in spec.secrets`},
+		{"variables",
+			"variables: [{name: A, value: x}]",
+			"variables: [{name: B, value: x}, {name: B, value: y}]",
+			`a: duplicate name "B" in spec.variables`},
+		{"labels",
+			"labels: [{name: a, color: d73a4a}]",
+			"labels: [{name: b, color: d73a4a}, {name: b, color: 425df5}]",
+			`a: duplicate name "b" in spec.labels`},
+		{"rulesets",
+			"rulesets: [{name: a, rules: {}}]",
+			"rulesets: [{name: b, rules: {}}, {name: b, enforcement: evaluate, rules: {}}]",
+			`a: duplicate name "b" in spec.rulesets`},
+		{"actions policies",
+			"actions_policies: [{name: a, enforcement: active, rules: {}}]",
+			"actions_policies: [{name: b, enforcement: active, rules: {}}, {name: b, enforcement: disabled, rules: {}}]",
+			`a: duplicate name "b" in spec.actions_policies`},
+		{"branch protection",
+			"branch_protection: [{pattern: main}]",
+			"branch_protection: [{pattern: dev, required_reviews: 1}, {pattern: dev, enforce_admins: true}]",
+			`a: duplicate pattern "dev" in spec.branch_protection`},
+		{"environments",
+			"environments: [{name: staging}]",
+			"environments: [{name: prod, wait_timer: 1}, {name: Prod, can_admins_bypass: false}]",
+			`a: spec.environments: "prod" and "Prod" are the same environment`},
+		{"secrets of an environment",
+			"environments: [{name: prod, secrets: [{name: A, value: x}]}]",
+			"environments: [{name: prod, secrets: [{name: B, value: x}, {name: B, value: y}]}]",
+			`duplicate name "B" in secrets`},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			for where, defaults := range map[string]string{
+				"no defaults":         "  spec: {}\n",
+				"empty in defaults":   "  spec: {" + strings.SplitN(tt.defaults, ":", 2)[0] + ": []}\n",
+				"present in defaults": "  spec: {" + tt.defaults + "}\n",
+			} {
+				_, err := parseSet(t, defaults, "  - name: a\n    spec: {"+tt.entry+"}\n")
+				if err == nil || !strings.Contains(err.Error(), tt.want) {
+					t.Errorf("%s: expected %q, got %v", where, tt.want, err)
+				}
+			}
+		})
+	}
+}
+
+// An entry may still override an item of the defaults with the same key, and
+// give only some fields of a collection merged by field.
+func TestRepositorySetEntry_OverridesTheDefaultsByKey(t *testing.T) {
+	repos, err := parseSet(t,
+		"  spec:\n"+
+			"    secrets: [{name: A, value: x}]\n"+
+			"    branch_protection: [{pattern: main, required_reviews: 1}]\n"+
+			"    environments: [{name: prod, reviewers: [{user: alice}], prevent_self_review: true}]\n",
+		"  - name: a\n    spec:\n"+
+			"      secrets: [{name: A, value: y}]\n"+
+			"      branch_protection: [{pattern: main, enforce_admins: true}]\n"+
+			"      environments: [{name: Prod, wait_timer: 5}]\n")
+	if err != nil {
+		t.Fatalf("expected the manifest to be valid, got %v", err)
+	}
+	s := repos[0].Spec
+	if len(s.Secrets) != 1 || s.Secrets[0].Value != "y" {
+		t.Errorf("secrets = %+v, want A overridden with y", s.Secrets)
+	}
+	if bp := s.BranchProtection; len(bp) != 1 || bp[0].RequiredReviews == nil || bp[0].EnforceAdmins == nil {
+		t.Errorf("branch_protection = %+v, want main merged by field", bp)
+	}
+	if env := s.Environments; len(env) != 1 || len(env[0].Reviewers) != 1 || env[0].WaitTimer == nil {
+		t.Errorf("environments = %+v, want prod merged by field", env)
+	}
+}

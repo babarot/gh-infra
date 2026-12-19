@@ -286,14 +286,12 @@ func parseRepositorySet(data []byte, path string, docIndex int) ([]*Repository, 
 			return nil, nil, nil, fmt.Errorf("%s: %w", path, err)
 		}
 	}
-	// Check label names before merging: merging keys labels by lowercase
-	// name, so names differing only in case would be folded silently.
-	// Autolink prefixes are keyed the same way.
+	// Check each entry before merging too: merging keys collections, so a
+	// second item with the same key would replace the first silently when
+	// the defaults have that collection, and labels and autolinks are keyed
+	// ignoring case.
 	for i := range set.Repositories {
-		if err := checkLabelNames(set.Repositories[i].Name+": spec.labels", set.Repositories[i].Spec.Labels); err != nil {
-			return nil, nil, nil, fmt.Errorf("%s: %w", path, err)
-		}
-		if err := checkAutolinks(set.Repositories[i].Name+": spec.autolinks", set.Repositories[i].Spec.Autolinks); err != nil {
+		if err := set.Repositories[i].Validate(); err != nil {
 			return nil, nil, nil, fmt.Errorf("%s: %w", path, err)
 		}
 	}

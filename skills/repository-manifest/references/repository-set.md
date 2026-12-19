@@ -54,4 +54,5 @@ If a repo entry omits a field, the default value remains active.
 ## Validation
 
 - `defaults` is validated on its own (field values, required fields, each collection item; errors say `defaults.spec...`) even when every entry overrides the value or `repositories: []`
+- each entry gets the same checks before the merge, so a duplicate key in an entry's list (e.g. two secrets named `B`) is an error, not folded by the merge
 - Rules between fields (`actions.enabled` with other actions fields, `selected_actions` with `allowed_actions: selected`, `fork_pr_approval` / `fork_pr_workflows` with `visibility`, push protection with `secret_scanning`, `pages.source` with `build_type: legacy`, `prevent_self_review` with reviewers) are checked only after the merge, so they may be split between `defaults` and an entry
