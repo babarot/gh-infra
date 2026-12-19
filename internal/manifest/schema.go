@@ -1,0 +1,323 @@
+package manifest
+
+import (
+	"encoding/json"
+	"fmt"
+	"maps"
+	"reflect"
+	"strings"
+)
+
+// The JSON Schema of the manifest kinds, for editors (yaml-language-server)
+// and agents that write manifests. It is generated from the manifest types
+// so that it cannot drift from them; see ADR-012 for what it promises.
+//
+// The schema never rejects a manifest gh-infra accepts, except for the
+// cases ADR-012 lists (null values, quoted numbers and booleans, unknown
+// kinds). It
+// may accept manifests gh-infra rejects: validate and plan have the last
+// word.
+
+const schemaDraft = "http://json-schema.org/draft-07/schema#"
+
+// schemaRoots are the kinds and their types, in the order they are listed.
+var schemaRoots = []struct {
+	kind string
+	typ  reflect.Type
+}{
+	{KindRepository, reflect.TypeFor[Repository]()},
+	{KindRepositorySet, reflect.TypeFor[RepositorySet]()},
+	{KindFile, reflect.TypeFor[File]()},
+	{KindFileSet, reflect.TypeFor[FileSet]()},
+}
+
+// schemaOverride returns the schema of a type whose UnmarshalYAML accepts
+// another shape than its fields, using the schema of its fields for the
+// object form. Every such type is listed here or in
+// schemaPlainUnmarshalers; a test checks it.
+func (g *schemaGen) schemaOverride(t reflect.Type) (map[string]any, bool) {
+	switch t {
+	case reflect.TypeFor[PullRequests](), reflect.TypeFor[RulesetUpdate]():
+		// true / false, or the object form, which enables it.
+		return map[string]any{"oneOf": []any{map[string]any{"type": "boolean"}, g.object(t)}}, true
+	case reflect.TypeFor[RulesetPullRequest](), reflect.TypeFor[RulesetStatusChecks]():
+		// false removes the rule; true is an error.
+		return map[string]any{"oneOf": []any{map[string]any{"const": false}, g.object(t)}}, true
+	case reflect.TypeFor[FileSetRepository]():
+		// A repository name, or the object with overrides.
+		return map[string]any{"oneOf": []any{stringSchema(), g.object(t)}}, true
+	}
+	return nil, false
+}
+
+// schemaOverridden are the types schemaOverride writes.
+var schemaOverridden = []reflect.Type{
+	reflect.TypeFor[PullRequests](),
+	reflect.TypeFor[RulesetUpdate](),
+	reflect.TypeFor[RulesetPullRequest](),
+	reflect.TypeFor[RulesetStatusChecks](),
+	reflect.TypeFor[FileSetRepository](),
+}
+
+// schemaPlainUnmarshalers are the types with an UnmarshalYAML that accepts
+// the shape of their fields: it rejects null collections or migrates
+// deprecated fields, and needs no schema of its own.
+var schemaPlainUnmarshalers = []reflect.Type{
+	reflect.TypeFor[RepositorySpec](),
+	reflect.TypeFor[Ruleset](),
+	reflect.TypeFor[Environment](),
+	reflect.TypeFor[DeploymentBranchPolicy](),
+	reflect.TypeFor[FileSpec](),
+	reflect.TypeFor[FileSetSpec](),
+	reflect.TypeFor[FileEntry](),
+}
+
+// schemaFieldEnums widen the enum of a field beyond its validate tag, for
+// values UnmarshalYAML rewrites before validation. Keyed by type name and
+// yaml field name.
+var schemaFieldEnums = map[string][]string{
+	// Deprecated values, rewritten to additive and authoritative.
+	"FileEntry.reconcile": {legacyReconcilePatch, legacyReconcileMirror},
+}
+
+// stringSchema is the schema of a string field. gh-infra takes an unquoted
+// number or boolean as its text (1.10 is "1.10"), and YAML tools read it as
+// a number or a boolean, so all three are accepted.
+func stringSchema() map[string]any {
+	return map[string]any{"type": []any{"string", "number", "boolean"}}
+}
+
+// Schema returns the JSON Schema of the manifest kinds, as indented JSON.
+func Schema() ([]byte, error) {
+	s, err := schemaDocument()
+	if err != nil {
+		return nil, err
+	}
+	out, err := json.MarshalIndent(s, "", "  ")
+	if err != nil {
+		return nil, err
+	}
+	return append(out, '\n'), nil
+}
+
+func schemaDocument() (s map[string]any, err error) {
+	// The generator panics on a type it cannot describe, which is a bug in
+	// the manifest types or here; turn it into an error for the command.
+	defer func() {
+		if r := recover(); r != nil {
+			err = fmt.Errorf("generate schema: %v", r)
+		}
+	}()
+
+	g := &schemaGen{defs: map[string]any{}, names: map[string]reflect.Type{}}
+	kinds := make([]any, 0, len(schemaRoots))
+	var branches []any
+	for _, root := range schemaRoots {
+		kinds = append(kinds, root.kind)
+		ref := g.schema(root.typ)
+		then := ref
+		if root.kind == KindRepository {
+			// Rules across fields of spec hold for a Repository as written.
+			// A RepositorySet entry gets the rest of its spec from the
+			// defaults, so they are left to validate there.
+			then = map[string]any{"allOf": []any{ref, repositoryRules()}}
+		}
+		branches = append(branches, map[string]any{
+			"if":   map[string]any{"properties": map[string]any{"kind": map[string]any{"const": root.kind}}, "required": []any{"kind"}},
+			"then": then,
+		})
+	}
+	return map[string]any{
+		"$schema":     schemaDraft,
+		"title":       "gh-infra manifest",
+		"description": "A gh-infra manifest (" + APIVersion + "). Generated by `gh infra schema`; `gh infra validate` checks what this schema cannot.",
+		"type":        "object",
+		"required":    []any{"kind"},
+		"properties":  map[string]any{"kind": map[string]any{"enum": kinds}},
+		"allOf":       branches,
+		"definitions": g.defs,
+	}, nil
+}
+
+// repositoryRules are the rules across fields of a Repository's spec that
+// JSON Schema states plainly.
+func repositoryRules() map[string]any {
+	// actions.enabled is required with any other actions field: GitHub
+	// needs it in every update.
+	deps := map[string]any{}
+	for f := range reflect.TypeFor[Actions]().Fields() {
+		if name := yamlFieldName(f); name != "enabled" && name != "-" {
+			deps[name] = []any{"enabled"}
+		}
+	}
+	legacy := map[string]any{
+		"required":   []any{"build_type"},
+		"properties": map[string]any{"build_type": map[string]any{"const": PagesBuildTypeLegacy}},
+	}
+	return map[string]any{
+		"properties": map[string]any{
+			"spec": map[string]any{
+				"properties": map[string]any{
+					"actions": map[string]any{
+						"dependencies": deps,
+						// selected_actions only with allowed_actions: selected.
+						"if": map[string]any{"required": []any{"selected_actions"}},
+						"then": map[string]any{
+							"required":   []any{"allowed_actions"},
+							"properties": map[string]any{"allowed_actions": map[string]any{"const": "selected"}},
+						},
+					},
+					// pages.source with build_type: legacy, and only then.
+					"pages": map[string]any{
+						"allOf": []any{
+							map[string]any{"if": map[string]any{"required": []any{"source"}}, "then": legacy},
+							map[string]any{"if": legacy, "then": map[string]any{"required": []any{"source"}}},
+						},
+					},
+				},
+			},
+		},
+	}
+}
+
+type schemaGen struct {
+	defs  map[string]any
+	names map[string]reflect.Type
+}
+
+// schema returns the schema of a value of type t, adding the definitions of
+// the structs it uses.
+func (g *schemaGen) schema(t reflect.Type) map[string]any {
+	if t.Kind() == reflect.Pointer {
+		t = t.Elem()
+	}
+	switch t.Kind() {
+	case reflect.Struct:
+		return g.ref(t)
+	case reflect.Slice:
+		return map[string]any{"type": "array", "items": g.schema(t.Elem())}
+	case reflect.Map:
+		if t.Key().Kind() != reflect.String {
+			panic(fmt.Sprintf("map key of %s is not a string", t))
+		}
+		return map[string]any{"type": "object", "additionalProperties": g.schema(t.Elem())}
+	case reflect.String:
+		return stringSchema()
+	case reflect.Bool:
+		return map[string]any{"type": "boolean"}
+	case reflect.Int:
+		return map[string]any{"type": "integer"}
+	}
+	panic(fmt.Sprintf("no schema for type %s", t))
+}
+
+// ref adds the definition of struct t, once, and returns a reference to it.
+func (g *schemaGen) ref(t reflect.Type) map[string]any {
+	name := t.Name()
+	if prev, ok := g.names[name]; ok {
+		if prev != t {
+			panic(fmt.Sprintf("two types named %s", name))
+		}
+	} else {
+		g.names[name] = t
+		g.defs[name] = nil // reserved, for recursive types
+		if override, ok := g.schemaOverride(t); ok {
+			g.defs[name] = override
+		} else {
+			g.defs[name] = g.object(t)
+		}
+	}
+	return map[string]any{"$ref": "#/definitions/" + name}
+}
+
+// object returns the schema of the fields of struct t. Like the parser, it
+// rejects fields t does not have.
+func (g *schemaGen) object(t reflect.Type) map[string]any {
+	props := map[string]any{}
+	var required []any
+	for f := range t.Fields() {
+		tag, ok := f.Tag.Lookup("yaml")
+		if tag == "-" {
+			continue
+		}
+		if !ok || !f.IsExported() {
+			panic(fmt.Sprintf("%s.%s has no yaml tag", t.Name(), f.Name))
+		}
+		name := yamlFieldName(f)
+		if strings.Contains(tag, ",inline") {
+			panic(fmt.Sprintf("%s.%s is inline", t.Name(), f.Name))
+		}
+		s := g.schema(f.Type)
+		for rule := range strings.SplitSeq(f.Tag.Get("validate"), ",") {
+			switch {
+			case rule == "required":
+				required = append(required, name)
+			case strings.HasPrefix(rule, "oneof="):
+				var enum []any
+				for v := range strings.FieldsSeq(strings.TrimPrefix(rule, "oneof=")) {
+					enum = append(enum, v)
+				}
+				for _, v := range schemaFieldEnums[t.Name()+"."+name] {
+					enum = append(enum, v)
+				}
+				omitempty := strings.Contains(f.Tag.Get("validate"), "omitempty")
+				switch {
+				case f.Type.Kind() == reflect.Pointer:
+				case omitempty:
+					// "" is the zero value of a plain string, which
+					// omitempty lets through as if left out.
+					enum = append(enum, "")
+				default:
+					// Without omitempty, the zero value fails oneof too,
+					// so the field must be there.
+					required = append(required, name)
+				}
+				s = map[string]any{"enum": enum}
+			}
+		}
+		if d, ok := f.Tag.Lookup("deprecated"); ok {
+			s = deprecatedField(s, d)
+		}
+		props[name] = s
+	}
+	for _, root := range schemaRoots {
+		if root.typ == t {
+			// The kind is fixed within its own definition.
+			props["kind"] = map[string]any{"const": root.kind}
+			props["apiVersion"] = map[string]any{
+				"type": stringSchema()["type"], "default": APIVersion, "examples": []any{APIVersion},
+			}
+		}
+	}
+	out := map[string]any{"type": "object", "properties": props, "additionalProperties": false}
+	if len(required) > 0 {
+		out["required"] = dedupe(required)
+	}
+	return out
+}
+
+// deprecatedField marks a field that is still read but deprecated. The tag
+// is "<replacement>:<message>", as MigrateDeprecated reads it.
+func deprecatedField(s map[string]any, tag string) map[string]any {
+	_, msg, _ := strings.Cut(tag, ":")
+	out := map[string]any{"deprecated": true, "description": "Deprecated, " + msg + "."}
+	if ref, ok := s["$ref"]; ok {
+		// Siblings of $ref are ignored in draft-07.
+		out["allOf"] = []any{map[string]any{"$ref": ref}}
+		return out
+	}
+	maps.Copy(out, s)
+	return out
+}
+
+func dedupe(xs []any) []any {
+	seen := map[any]bool{}
+	var out []any
+	for _, x := range xs {
+		if !seen[x] {
+			seen[x] = true
+			out = append(out, x)
+		}
+	}
+	return out
+}

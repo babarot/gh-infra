@@ -1,0 +1,30 @@
+apiVersion: gh-infra/v1
+kind: Repository
+metadata:
+  name: internal-app
+  owner: acme
+spec:
+  visibility: private
+  label_sync: mirror
+  features:
+    pull_requests: true
+  rulesets:
+    - name: tags
+      target: tag
+      bypass_actors: []
+      rules:
+        pull_request: false
+        required_status_checks: false
+        update: true
+  actions:
+    enabled: true
+    fork_pr_workflows:
+      run_workflows_from_fork_pull_requests: true
+      send_write_tokens_to_workflows: false
+      send_secrets_and_variables: false
+      require_approval_for_fork_pr_workflows: true
+  environments:
+    - name: preview
+      deployment_branch_policy: {}
+  pages:
+    build_type: workflow

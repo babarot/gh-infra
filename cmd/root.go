@@ -73,6 +73,7 @@ func NewRootCmd(version, revision string) *cobra.Command {
 		newApplyCmd(),
 		newImportCmd(),
 		newValidateCmd(),
+		newSchemaCmd(),
 	)
 
 	return root

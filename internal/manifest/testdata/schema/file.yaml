@@ -1,0 +1,25 @@
+apiVersion: gh-infra/v1
+kind: File
+metadata:
+  name: app
+  owner: acme
+spec:
+  commit_message: "chore: sync files"
+  via: pull_request
+  branch: sync/files
+  pr_title: Sync files
+  pr_body: Synced by gh-infra
+  files:
+    - path: README.md
+      source: ./src/README.md
+      vars:
+        team: core
+      reconcile: additive
+      description: the readme
+    - path: scripts/run.sh
+      moved_from: run.sh
+      content: |
+        #!/bin/sh
+        echo hi
+      executable: true
+      reconcile: create_only

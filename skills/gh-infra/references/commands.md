@@ -31,6 +31,16 @@ gh infra validate [path...]
 - Exits nonzero on validation failure
 - Accepts multiple paths: `gh infra validate ./repos/ ./files/`
 
+## schema
+
+```bash
+gh infra schema > gh-infra.schema.json
+```
+
+- Prints the JSON Schema (draft-07) of all four kinds, generated from the installed version's types
+- Read it to learn the exact fields, types and allowed values before writing a manifest; run `validate` after, since the schema does not check everything (rules across fields or manifests, anything in a `RepositorySet` that depends on `defaults`)
+- Rejects a few things gh-infra accepts: a key with no value (`description:`), a quoted number in a number field, an unknown `kind`
+
 ## plan
 
 ```bash

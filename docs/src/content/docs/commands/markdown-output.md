@@ -1,7 +1,7 @@
 ---
 title: Markdown output
 sidebar:
-  order: 5
+  order: 6
 ---
 
 `plan --output markdown` prints the plan as a comment to post on a pull request, so the plan can be reviewed before merging:

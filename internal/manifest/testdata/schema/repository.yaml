@@ -1,0 +1,172 @@
+apiVersion: gh-infra/v1
+kind: Repository
+metadata:
+  name: app
+  owner: acme
+reconcile:
+  branch_protection: authoritative
+  labels: authoritative
+  rulesets: additive
+  actions_policies: authoritative
+  autolinks: additive
+  deployment_branch_policies: authoritative
+spec:
+  description: An app
+  homepage: https://example.com
+  visibility: public
+  archived: false
+  topics: [go, cli]
+  labels:
+    - name: kind/bug
+      description: Something is broken
+      color: "d73a4a"
+  milestones:
+    - title: v1.0
+      description: First release
+      state: open
+      due_on: "2027-01-31"
+  autolinks:
+    - key_prefix: "JIRA-"
+      url_template: https://jira.example.com/browse/JIRA-<num>
+      is_alphanumeric: false
+  features:
+    issues: true
+    projects: false
+    wiki: false
+    discussions: true
+    pull_requests:
+      creation: collaborators_only
+  merge_strategy:
+    allow_merge_commit: false
+    allow_squash_merge: true
+    allow_rebase_merge: false
+    allow_auto_merge: true
+    auto_delete_head_branches: true
+    squash_merge_commit_title: PR_TITLE
+    squash_merge_commit_message: PR_BODY
+    merge_commit_title: MERGE_MESSAGE
+    merge_commit_message: PR_TITLE
+  release_immutability: true
+  security:
+    vulnerability_alerts: true
+    automated_security_fixes: true
+    private_vulnerability_reporting: true
+    secret_scanning: true
+    secret_scanning_push_protection: true
+  branch_protection:
+    - pattern: main
+      required_reviews: 1
+      dismiss_stale_reviews: true
+      require_code_owner_reviews: true
+      require_status_checks:
+        strict: true
+        contexts: [ci]
+      enforce_admins: false
+      restrict_pushes: false
+      allow_force_pushes: false
+      allow_deletions: false
+  rulesets:
+    - name: protect-main
+      target: branch
+      enforcement: active
+      bypass_actors:
+        - role: admin
+          bypass_mode: always
+        - team: core
+          bypass_mode: pull_request
+        - app: renovate
+          bypass_mode: always
+        - org-admin: true
+          bypass_mode: always
+        - custom-role: releaser
+          bypass_mode: exempt
+      conditions:
+        ref_name:
+          include: ["~DEFAULT_BRANCH"]
+          exclude: ["refs/heads/tmp/*"]
+      rules:
+        pull_request:
+          required_approving_review_count: 1
+          dismiss_stale_reviews_on_push: true
+          require_code_owner_review: true
+          require_last_push_approval: true
+          required_review_thread_resolution: true
+          allowed_merge_methods: [squash]
+        required_status_checks:
+          strict_required_status_checks_policy: true
+          contexts:
+            - context: ci
+              app: github-actions
+        non_fast_forward: true
+        update:
+          allows_fetch_and_merge: true
+        deletion: true
+        creation: true
+        required_linear_history: true
+        required_signatures: false
+  secrets:
+    - name: TOKEN
+      value: secret
+  variables:
+    - name: REGION
+      value: us-east-1
+  actions:
+    enabled: true
+    allowed_actions: selected
+    sha_pinning_required: true
+    workflow_permissions: read
+    can_approve_pull_requests: false
+    selected_actions:
+      github_owned_allowed: true
+      verified_allowed: false
+      patterns_allowed: ["acme/*"]
+    fork_pr_approval: first_time_contributors
+  actions_policies:
+    - name: limit-events
+      enforcement: active
+      workflow_path:
+        include: [".github/workflows/*.yaml"]
+        exclude: [".github/workflows/manual.yaml"]
+      rules:
+        restrict_actions_actors:
+          allowed_actors:
+            - user: octocat
+            - role: admin
+            - custom-role: releaser
+            - team: core
+            - ai: copilot
+            - automation: id:123
+            - type: Bot
+              id: 42
+        restrict_action_events:
+          allowed_events: [push, pull_request]
+  environments:
+    - name: production
+      wait_timer: 5
+      prevent_self_review: true
+      can_admins_bypass: false
+      reviewers:
+        - user: octocat
+        - team: core
+      deployment_branch_policy:
+        custom_branch_policies:
+          - name: main
+            type: branch
+          - name: v*
+            type: tag
+      variables:
+        - name: STAGE
+          value: prod
+      secrets:
+        - name: DEPLOY_KEY
+          value: key
+    - name: staging
+      deployment_branch_policy:
+        protected_branches: true
+  pages:
+    build_type: legacy
+    source:
+      branch: gh-pages
+      path: /docs
+    cname: docs.example.com
+    https_enforced: true
