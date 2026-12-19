@@ -11,7 +11,6 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
-	"regexp"
 	"slices"
 	"sort"
 	"strings"
@@ -275,16 +274,8 @@ func TestSchema_NeverRejectsWhatGHInfraAccepts(t *testing.T) {
 
 // parserGap reports a mutation that gh-infra accepts but should reject, and
 // the schema rightly rejects. TestSchema_ParserGaps pins each; remove an
-// entry when gh-infra rejects it.
-func parserGap(desc string) bool {
-	desc = regexp.MustCompile(`\[\d+\]`).ReplaceAllString(desc, "[]")
-	switch {
-	// A fraction in an integer field is truncated (1.5 becomes 1).
-	case strings.HasSuffix(desc, ": 1.5") && slices.ContainsFunc(
-		[]string{".required_reviews", ".required_approving_review_count", ".wait_timer", ".id"},
-		func(f string) bool { return strings.HasSuffix(strings.TrimSuffix(desc, ": 1.5"), f) }):
-		return true
-	}
+// entry when gh-infra rejects it. None is left now.
+func parserGap(string) bool {
 	return false
 }
 
@@ -433,10 +424,7 @@ func TestSchema_EveryUnmarshalerIsKnown(t *testing.T) {
 // one, this test fails: remove the case, and its entry in parserGap.
 func TestSchema_ParserGaps(t *testing.T) {
 	s := compileSchema(t)
-	head := "apiVersion: gh-infra/v1\nkind: Repository\nmetadata: {name: a, owner: o}\nspec:\n"
 	tests := map[string]string{
-		// A fraction in an integer field is truncated.
-		"fraction in an integer field": head + "  branch_protection: [{pattern: main, required_reviews: 1.5}]\n",
 		// defaults are checked only as merged into each entry, so a value no
 		// entry uses is not checked.
 		"defaults no entry uses": "apiVersion: gh-infra/v1\nkind: RepositorySet\nmetadata: {owner: o}\n" +
