@@ -3086,7 +3086,7 @@ defaults:
       - name: kind/bug
 repositories:
   - name: repo
-`, "repo: spec.labels[0]: color is required"},
+`, "defaults.spec.labels[0]: color is required"},
 		{"in an entry", `
 apiVersion: v1
 kind: RepositorySet

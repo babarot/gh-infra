@@ -278,17 +278,17 @@ func parseRepositorySet(data []byte, path string, docIndex int) ([]*Repository, 
 		warnings = append(warnings, repositoryWarnings(set.Repositories[i].Spec)...)
 	}
 
-	// Check label names before merging: merging keys labels by lowercase
-	// name, so names differing only in case would be folded silently.
-	// Autolink prefixes are keyed the same way.
+	// Check the defaults on their own, not only as merged into each entry: a
+	// value every entry overrides, or the defaults of a set with no entries,
+	// would otherwise go unchecked.
 	if set.Defaults != nil {
-		if err := checkLabelNames("defaults.spec.labels", set.Defaults.Spec.Labels); err != nil {
-			return nil, nil, nil, fmt.Errorf("%s: %w", path, err)
-		}
-		if err := checkAutolinks("defaults.spec.autolinks", set.Defaults.Spec.Autolinks); err != nil {
+		if err := set.Defaults.Validate(); err != nil {
 			return nil, nil, nil, fmt.Errorf("%s: %w", path, err)
 		}
 	}
+	// Check label names before merging: merging keys labels by lowercase
+	// name, so names differing only in case would be folded silently.
+	// Autolink prefixes are keyed the same way.
 	for i := range set.Repositories {
 		if err := checkLabelNames(set.Repositories[i].Name+": spec.labels", set.Repositories[i].Spec.Labels); err != nil {
 			return nil, nil, nil, fmt.Errorf("%s: %w", path, err)

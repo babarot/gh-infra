@@ -23,6 +23,12 @@ repositories:
         wiki: true    # overrides the default (false → true)
 ```
 
+## Validation
+
+`defaults` is checked on its own as well as merged into each repository, so a wrong value is reported even when every repository overrides it or `repositories` is empty. Errors name the field as `defaults.spec...`.
+
+Rules between fields (for example, `actions.enabled` is required with other `actions` fields, or `pages.source` needs `build_type: legacy`) are checked only on each merged repository, since a repository may supply what `defaults` leaves out.
+
 ## Merge Behavior
 
 How overrides are applied depends on the field type:

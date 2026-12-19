@@ -15,10 +15,7 @@ func (r *Repository) Validate() error {
 		return err
 	}
 	name := r.Metadata.Name
-	if err := checkLabelNames(name+": spec.labels", r.Spec.Labels); err != nil {
-		return err
-	}
-	if err := checkAutolinks(name+": spec.autolinks", r.Spec.Autolinks); err != nil {
+	if err := validateSpecValues(name+": spec", &r.Spec); err != nil {
 		return err
 	}
 	if r.Reconcile != nil {
@@ -28,94 +25,8 @@ func (r *Repository) Validate() error {
 			}
 		}
 	}
-	// Labels: element tag validation
-	for i, l := range r.Spec.Labels {
-		if err := ValidateStruct(fmt.Sprintf("%s: spec.labels[%d]", name, i), &l); err != nil {
-			return err
-		}
-	}
-	// Branch protection: element tag validation
-	for i, bp := range r.Spec.BranchProtection {
-		if err := ValidateStruct(fmt.Sprintf("%s: spec.branch_protection[%d]", name, i), &bp); err != nil {
-			return err
-		}
-	}
-	// Rulesets: element tag validation + cross-field checks
-	for i, rs := range r.Spec.Rulesets {
-		if err := ValidateStruct(fmt.Sprintf("%s: spec.rulesets[%d]", name, i), &rs); err != nil {
-			return err
-		}
-		for j, ba := range rs.BypassActors {
-			// Exactly one actor type must be specified
-			count := 0
-			if ba.Role != "" {
-				count++
-			}
-			if ba.Team != "" {
-				count++
-			}
-			if ba.App != "" {
-				count++
-			}
-			if ba.OrgAdmin != nil {
-				count++
-			}
-			if ba.CustomRole != "" {
-				count++
-			}
-			if count == 0 {
-				return fmt.Errorf("%s: rulesets[%s].bypass_actors[%d] must specify one of: role, team, app, org-admin, or custom-role", name, rs.Name, j)
-			}
-			if count > 1 {
-				return fmt.Errorf("%s: rulesets[%s].bypass_actors[%d] must specify exactly one of: role, team, app, org-admin, or custom-role", name, rs.Name, j)
-			}
-			if err := ValidateStruct(fmt.Sprintf("%s: spec.rulesets[%d].bypass_actors[%d]", name, i, j), &ba); err != nil {
-				return err
-			}
-		}
-		if rs.Conditions != nil && rs.Conditions.RefName != nil {
-			if len(rs.Conditions.RefName.Include) == 0 {
-				return fmt.Errorf("%s: rulesets[%s].conditions.ref_name.include must not be empty", name, rs.Name)
-			}
-		}
-		if rs.Rules.PullRequestEnabled() {
-			if err := validateAllowedMergeMethods(rs.Rules.PullRequest.AllowedMergeMethods); err != nil {
-				return fmt.Errorf("%s: rulesets[%s].rules.pull_request.allowed_merge_methods %w", name, rs.Name, err)
-			}
-		}
-		if update := rs.Rules.Update; update != nil && update.AllowsFetchAndMerge != nil {
-			if update.Enabled != nil && !*update.Enabled {
-				return fmt.Errorf("%s: rulesets[%s].rules.update.allows_fetch_and_merge requires update to be enabled", name, rs.Name)
-			}
-			if rs.Target != nil && *rs.Target == RulesetTargetTag {
-				return fmt.Errorf("%s: rulesets[%s].rules.update.allows_fetch_and_merge is only supported for branch rulesets", name, rs.Name)
-			}
-		}
-	}
-	for i, p := range r.Spec.ActionsPolicies {
-		if err := validateActionsPolicy(fmt.Sprintf("%s: actions_policies[%d]", name, i), p); err != nil {
-			return err
-		}
-	}
-	// Secrets/Variables: element tag validation (unique handled by tags)
-	for i, s := range r.Spec.Secrets {
-		if err := ValidateStruct(fmt.Sprintf("%s: spec.secrets[%d]", name, i), &s); err != nil {
-			return err
-		}
-	}
-	for i, v := range r.Spec.Variables {
-		if err := ValidateStruct(fmt.Sprintf("%s: spec.variables[%d]", name, i), &v); err != nil {
-			return err
-		}
-	}
-	if err := validateEnvironments(name, r.Spec.Environments); err != nil {
+	if err := checkEnvironmentReviewers(name, r.Spec.Environments); err != nil {
 		return err
-	}
-	// Milestones: element tag validation
-	for i, ms := range r.Spec.Milestones {
-		if err := ValidateStruct(fmt.Sprintf("%s: spec.milestones[%d]", name, i), &ms); err != nil {
-			return err
-		}
 	}
 	// Actions: cross-field checks
 	if a := r.Spec.Actions; a != nil {
@@ -159,8 +70,140 @@ func (r *Repository) Validate() error {
 	return nil
 }
 
-// validatePages checks the Pages settings as far as that needs no current
-// state.
+// Validate checks the defaults of a RepositorySet on their own, with the
+// checks that do not depend on the merge into an entry, so that a value no
+// entry uses (every entry overrides it, or there are no entries) is checked
+// too. Messages name the field as defaults.spec....
+//
+// Checks between fields are left to Repository.Validate on each merged
+// entry, since an entry may supply what the defaults lack: actions.enabled
+// for the other actions fields, allowed_actions for selected_actions,
+// visibility for fork_pr_approval and fork_pr_workflows, the fork_pr_workflows
+// fields among themselves, secret_scanning for push protection,
+// pages.build_type for pages.source, reviewers of an environment for
+// prevent_self_review. reconcile.labels with label_sync is left there too.
+func (d *RepositorySetDefaults) Validate() error {
+	if err := validateStructRecursive("", "defaults", d); err != nil {
+		return err
+	}
+	return validateSpecValues("defaults.spec", &d.Spec)
+}
+
+// validateSpecValues checks the values of a spec that do not depend on other
+// fields of it: the elements of each collection (which a set's merge passes
+// on or replaces whole, except branch protection and environments, merged by
+// field but with no check between their fields here) and single values.
+// spec is how messages name the spec: "<name>: spec" or "defaults.spec".
+// The spec's own tags are checked by the caller.
+func validateSpecValues(spec string, s *RepositorySpec) error {
+	if err := checkLabelNames(spec+".labels", s.Labels); err != nil {
+		return err
+	}
+	if err := checkAutolinks(spec+".autolinks", s.Autolinks); err != nil {
+		return err
+	}
+	for i, l := range s.Labels {
+		if err := ValidateStruct(fmt.Sprintf("%s.labels[%d]", spec, i), &l); err != nil {
+			return err
+		}
+	}
+	for i, bp := range s.BranchProtection {
+		if err := ValidateStruct(fmt.Sprintf("%s.branch_protection[%d]", spec, i), &bp); err != nil {
+			return err
+		}
+	}
+	for i, rs := range s.Rulesets {
+		if err := validateRuleset(fmt.Sprintf("%s.rulesets[%d]", spec, i), fmt.Sprintf("%s.rulesets[%s]", spec, rs.Name), rs); err != nil {
+			return err
+		}
+	}
+	for i, p := range s.ActionsPolicies {
+		if err := validateActionsPolicy(fmt.Sprintf("%s.actions_policies[%d]", spec, i), p); err != nil {
+			return err
+		}
+	}
+	for i, sec := range s.Secrets {
+		if err := ValidateStruct(fmt.Sprintf("%s.secrets[%d]", spec, i), &sec); err != nil {
+			return err
+		}
+	}
+	for i, v := range s.Variables {
+		if err := ValidateStruct(fmt.Sprintf("%s.variables[%d]", spec, i), &v); err != nil {
+			return err
+		}
+	}
+	if err := validateEnvironments(spec, s.Environments); err != nil {
+		return err
+	}
+	for i, ms := range s.Milestones {
+		if err := ValidateStruct(fmt.Sprintf("%s.milestones[%d]", spec, i), &ms); err != nil {
+			return err
+		}
+	}
+	// GitHub may store a domain in another form than it was sent in; accept
+	// only the form it reports, so a plan after apply shows no change.
+	if p := s.Pages; p != nil && p.CNAME != nil && *p.CNAME != "" && !validPagesDomain(*p.CNAME) {
+		return fmt.Errorf("%s.pages.cname %q must be a lowercase domain name without a scheme, path or trailing dot (e.g. docs.example.com)", spec, *p.CNAME)
+	}
+	return nil
+}
+
+// validateRuleset checks one ruleset. at names it by index and by name.
+func validateRuleset(at, named string, rs Ruleset) error {
+	if err := ValidateStruct(at, &rs); err != nil {
+		return err
+	}
+	for j, ba := range rs.BypassActors {
+		// Exactly one actor type must be specified
+		count := 0
+		if ba.Role != "" {
+			count++
+		}
+		if ba.Team != "" {
+			count++
+		}
+		if ba.App != "" {
+			count++
+		}
+		if ba.OrgAdmin != nil {
+			count++
+		}
+		if ba.CustomRole != "" {
+			count++
+		}
+		if count == 0 {
+			return fmt.Errorf("%s.bypass_actors[%d] must specify one of: role, team, app, org-admin, or custom-role", named, j)
+		}
+		if count > 1 {
+			return fmt.Errorf("%s.bypass_actors[%d] must specify exactly one of: role, team, app, org-admin, or custom-role", named, j)
+		}
+		if err := ValidateStruct(fmt.Sprintf("%s.bypass_actors[%d]", at, j), &ba); err != nil {
+			return err
+		}
+	}
+	if rs.Conditions != nil && rs.Conditions.RefName != nil {
+		if len(rs.Conditions.RefName.Include) == 0 {
+			return fmt.Errorf("%s.conditions.ref_name.include must not be empty", named)
+		}
+	}
+	if rs.Rules.PullRequestEnabled() {
+		if err := validateAllowedMergeMethods(rs.Rules.PullRequest.AllowedMergeMethods); err != nil {
+			return fmt.Errorf("%s.rules.pull_request.allowed_merge_methods %w", named, err)
+		}
+	}
+	if update := rs.Rules.Update; update != nil && update.AllowsFetchAndMerge != nil {
+		if update.Enabled != nil && !*update.Enabled {
+			return fmt.Errorf("%s.rules.update.allows_fetch_and_merge requires update to be enabled", named)
+		}
+		if rs.Target != nil && *rs.Target == RulesetTargetTag {
+			return fmt.Errorf("%s.rules.update.allows_fetch_and_merge is only supported for branch rulesets", named)
+		}
+	}
+	return nil
+}
+
+// validatePages checks how the Pages site is built, as far as that needs no
+// current state. The domain is checked by validateSpecValues.
 func validatePages(name string, p *Pages) error {
 	if p == nil {
 		return nil
@@ -172,11 +215,6 @@ func validatePages(name string, p *Pages) error {
 	}
 	if p.Source != nil && !p.Legacy() {
 		return fmt.Errorf("%s: pages.source can only be used with \"build_type: legacy\"", name)
-	}
-	// GitHub may store a domain in another form than it was sent in; accept
-	// only the form it reports, so a plan after apply shows no change.
-	if p.CNAME != nil && *p.CNAME != "" && !validPagesDomain(*p.CNAME) {
-		return fmt.Errorf("%s: pages.cname %q must be a lowercase domain name without a scheme, path or trailing dot (e.g. docs.example.com)", name, *p.CNAME)
 	}
 	return nil
 }
@@ -199,22 +237,24 @@ func validPagesDomain(d string) bool {
 }
 
 // validateEnvironments checks the environments the manifest declares, as far
-// as that needs no current state.
-func validateEnvironments(name string, envs []Environment) error {
+// as that needs no current state and no other environment fields than the
+// one checked: a set merges environments by field. spec is how messages name
+// the spec.
+func validateEnvironments(spec string, envs []Environment) error {
 	seen := make(map[string]string, len(envs))
 	for i, env := range envs {
-		path := fmt.Sprintf("%s: spec.environments[%d]", name, i)
+		path := fmt.Sprintf("%s.environments[%d]", spec, i)
 		if err := ValidateStruct(path, &env); err != nil {
 			return err
 		}
 		// GitHub matches environment names case-insensitively.
 		key := strings.ToLower(env.Name)
 		if prev, ok := seen[key]; ok {
-			return fmt.Errorf("%s: environments %q and %q are the same environment on GitHub (environment names are case-insensitive)", name, prev, env.Name)
+			return fmt.Errorf("%s.environments: %q and %q are the same environment on GitHub (environment names are case-insensitive)", spec, prev, env.Name)
 		}
 		seen[key] = env.Name
 
-		path = fmt.Sprintf("%s: environments[%s]", name, env.Name)
+		path = fmt.Sprintf("%s.environments[%s]", spec, env.Name)
 		if w := env.WaitTimer; w != nil && (*w < 0 || *w > EnvironmentWaitTimerMax) {
 			return fmt.Errorf("%s.wait_timer must be between 0 and %d minutes", path, EnvironmentWaitTimerMax)
 		}
@@ -231,11 +271,6 @@ func validateEnvironments(name string, envs []Environment) error {
 				return fmt.Errorf("%s.reviewers[%d] is listed twice", path, j)
 			}
 			reviewers[k] = true
-		}
-		// GitHub keeps prevent_self_review in the reviewers rule, which has
-		// no reviewers to hold it.
-		if env.ReviewersSet && len(env.Reviewers) == 0 && env.PreventSelfReview != nil {
-			return fmt.Errorf("%s.prevent_self_review needs at least one reviewer (remove prevent_self_review or list reviewers)", path)
 		}
 		for j, v := range env.Variables {
 			if err := ValidateStruct(fmt.Sprintf("%s.variables[%d]", path, j), &v); err != nil {
@@ -265,6 +300,19 @@ func validateEnvironments(name string, envs []Environment) error {
 				}
 				rules[k] = true
 			}
+		}
+	}
+	return nil
+}
+
+// checkEnvironmentReviewers rejects prevent_self_review on an environment
+// that lists no reviewers: GitHub keeps it in the reviewers rule, which has
+// none to hold it. It looks at two fields, which a set merges separately, so
+// it runs on the merged repository only.
+func checkEnvironmentReviewers(name string, envs []Environment) error {
+	for _, env := range envs {
+		if env.ReviewersSet && len(env.Reviewers) == 0 && env.PreventSelfReview != nil {
+			return fmt.Errorf("%s: spec.environments[%s].prevent_self_review needs at least one reviewer (remove prevent_self_review or list reviewers)", name, env.Name)
 		}
 	}
 	return nil
