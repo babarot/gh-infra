@@ -89,6 +89,19 @@ func (d *RepositorySetDefaults) Validate() error {
 	return validateSpecValues("defaults.spec", &d.Spec)
 }
 
+// Validate checks an entry of a RepositorySet before it is merged with the
+// defaults, with the same checks as the defaults get: the merge keys each
+// collection, so it would fold two items of the entry with the same key into
+// one (or combine them, for collections merged by field), and the merged
+// repository would show no duplicate. Checks between fields wait for the
+// merge, as for the defaults.
+func (e *RepositorySetEntry) Validate() error {
+	if err := validateStructRecursive(e.Name, "spec", &e.Spec); err != nil {
+		return err
+	}
+	return validateSpecValues(e.Name+": spec", &e.Spec)
+}
+
 // validateSpecValues checks the values of a spec that do not depend on other
 // fields of it: the elements of each collection (which a set's merge passes
 // on or replaces whole, except branch protection and environments, merged by

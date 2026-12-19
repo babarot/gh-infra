@@ -27,6 +27,8 @@ repositories:
 
 `defaults` is checked on its own as well as merged into each repository, so a wrong value is reported even when every repository overrides it or `repositories` is empty. Errors name the field as `defaults.spec...`.
 
+Each repository's own list is checked before the merge as well, so two items with the same key in one list are reported, not folded into one.
+
 Rules between fields (for example, `actions.enabled` is required with other `actions` fields, or `pages.source` needs `build_type: legacy`) are checked only on each merged repository, since a repository may supply what `defaults` leaves out.
 
 ## Merge Behavior
@@ -81,8 +83,10 @@ Collections with a natural key field are merged. Entries with the same key are m
 | `labels` | `name` (ignoring case) | Entry replaced |
 | `branch_protection` | `pattern` | Fields merged (unspecified fields inherit default) |
 | `rulesets` | `name` | Entry replaced |
+| `actions_policies` | `name` | Entry replaced |
 | `secrets` | `name` | Entry replaced |
 | `variables` | `name` | Entry replaced |
+| `autolinks` | `key_prefix` (ignoring case) | Entry replaced |
 | `environments` | `name` (ignoring case) | Fields merged; `reviewers` and `deployment_branch_policy` are each replaced as a whole, `variables` and `secrets` are merged by `name` |
 
 `milestones` is not merged: a non-empty list replaces the defaults' list, and `[]` means none.
