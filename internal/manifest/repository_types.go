@@ -115,7 +115,7 @@ type RepositorySpec struct {
 	Archived            *bool              `yaml:"archived,omitempty"`
 	Topics              []string           `yaml:"topics,omitempty"`
 	Labels              []Label            `yaml:"labels,omitempty"            validate:"unique=name"`
-	LabelSync           *string            `yaml:"label_sync,omitempty"        validate:"omitempty,oneof=additive mirror"`
+	LabelSync           *string            `yaml:"label_sync,omitempty"        validate:"omitempty,oneof=additive mirror" deprecated:":use top-level \"reconcile.labels\" instead"`
 	Milestones          []Milestone        `yaml:"milestones,omitempty"        validate:"unique=title"`
 	Autolinks           []Autolink         `yaml:"autolinks,omitempty"`
 	Features            *Features          `yaml:"features,omitempty"`

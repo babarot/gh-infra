@@ -8,6 +8,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 
 	"github.com/babarot/go-yaml/v2"
@@ -468,11 +469,19 @@ func emptyOverrideWarnings(defaults *RepositorySetDefaults, entry RepositorySpec
 	return warnings
 }
 
+// repositoryWarnings warns about each field of spec set that has a
+// deprecated tag. The tag gives the message, which the schema shows too.
+// The value is not moved (label_sync: reconcile.labels is outside spec),
+// so MigrateDeprecated is not used here.
 func repositoryWarnings(spec RepositorySpec) []string {
-	if spec.LabelSync == nil {
-		return nil
+	var warnings []string
+	rv := reflect.ValueOf(spec)
+	for f := range rv.Type().Fields() {
+		if _, ok := f.Tag.Lookup("deprecated"); ok && !rv.FieldByIndex(f.Index).IsZero() {
+			warnings = append(warnings, deprecationWarning(f))
+		}
 	}
-	return []string{`"label_sync" is deprecated, use top-level "reconcile.labels" instead`}
+	return warnings
 }
 
 // collectFileEntryWarnings drains deprecation warnings from all FileEntry instances.

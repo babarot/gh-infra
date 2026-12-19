@@ -145,7 +145,7 @@ func MigrateDeprecated(v any) ([]string, error) {
 			continue
 		}
 
-		targetYAML, msg := parseDeprecatedTag(tag)
+		targetYAML, _ := parseDeprecatedTag(tag)
 
 		if targetYAML != "" {
 			// Resolve yaml name to Go field
@@ -165,7 +165,7 @@ func MigrateDeprecated(v any) ([]string, error) {
 			targetField.Set(fv)
 		}
 
-		warnings = append(warnings, fmt.Sprintf("%q is deprecated, %s", yamlFieldName(field), msg))
+		warnings = append(warnings, deprecationWarning(field))
 		// Clear the deprecated field
 		fv.SetString("")
 	}
@@ -174,6 +174,12 @@ func MigrateDeprecated(v any) ([]string, error) {
 }
 
 // parseDeprecatedTag splits "TargetField:message" into target and message.
+// deprecationWarning is the warning for a set field with a deprecated tag.
+func deprecationWarning(f reflect.StructField) string {
+	_, msg := parseDeprecatedTag(f.Tag.Get("deprecated"))
+	return fmt.Sprintf("%q is deprecated, %s", yamlFieldName(f), msg)
+}
+
 func parseDeprecatedTag(tag string) (target, msg string) {
 	target, msg, found := strings.Cut(tag, ":")
 	if !found {
