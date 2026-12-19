@@ -436,3 +436,54 @@ func TestSchema_ParserGaps(t *testing.T) {
 		})
 	}
 }
+
+// TestSchema_DeprecatedFieldsAreWarned keeps the deprecated tag the one
+// place that says a field is deprecated: the schema marks it, and parsing
+// warns about it with the tag's message. A tag on a type nothing warns for
+// would mark a field the parser accepts silently.
+func TestSchema_DeprecatedFieldsAreWarned(t *testing.T) {
+	warned := map[reflect.Type]bool{
+		reflect.TypeFor[RepositorySpec](): true, // repositoryWarnings
+		reflect.TypeFor[FileSpec]():       true, // MigrateDeprecated
+		reflect.TypeFor[FileSetSpec]():    true, // MigrateDeprecated
+		reflect.TypeFor[FileEntry]():      true, // MigrateDeprecated
+	}
+	visited := map[reflect.Type]bool{}
+	var visit func(reflect.Type)
+	visit = func(typ reflect.Type) {
+		for typ.Kind() == reflect.Pointer || typ.Kind() == reflect.Slice || typ.Kind() == reflect.Map {
+			typ = typ.Elem()
+		}
+		if typ.Kind() != reflect.Struct || visited[typ] {
+			return
+		}
+		visited[typ] = true
+		for f := range typ.Fields() {
+			if f.Tag.Get("yaml") == "-" {
+				continue
+			}
+			if _, ok := f.Tag.Lookup("deprecated"); ok && !warned[typ] {
+				t.Errorf("%s.%s has a deprecated tag, but nothing warns about it in %s", typ.Name(), yamlFieldName(f), typ.Name())
+			}
+			visit(f.Type)
+		}
+	}
+	for _, root := range schemaRoots {
+		visit(root.typ)
+	}
+
+	// label_sync is warned about with the tag's message.
+	doc := "apiVersion: gh-infra/v1\nkind: Repository\nmetadata: {name: a, owner: o}\nspec:\n  label_sync: mirror\n"
+	path := filepath.Join(t.TempDir(), "m.yaml")
+	if err := os.WriteFile(path, []byte(doc), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	res, err := ParseAll(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := `"label_sync" is deprecated, use top-level "reconcile.labels" instead`
+	if !slices.Contains(res.Warnings, want) {
+		t.Errorf("warnings = %q, want %q", res.Warnings, want)
+	}
+}

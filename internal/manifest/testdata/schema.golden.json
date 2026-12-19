@@ -1356,6 +1356,8 @@
           ]
         },
         "label_sync": {
+          "deprecated": true,
+          "description": "Deprecated, use top-level \"reconcile.labels\" instead.",
           "enum": [
             "additive",
             "mirror"
