@@ -424,12 +424,7 @@ func TestSchema_EveryUnmarshalerIsKnown(t *testing.T) {
 // one, this test fails: remove the case, and its entry in parserGap.
 func TestSchema_ParserGaps(t *testing.T) {
 	s := compileSchema(t)
-	tests := map[string]string{
-		// defaults are checked only as merged into each entry, so a value no
-		// entry uses is not checked.
-		"defaults no entry uses": "apiVersion: gh-infra/v1\nkind: RepositorySet\nmetadata: {owner: o}\n" +
-			"defaults: {spec: {visibility: zzz}}\nrepositories: []\n",
-	}
+	tests := map[string]string{} // none is left now
 	for name, doc := range tests {
 		t.Run(name, func(t *testing.T) {
 			if err := parseAccepts(t, []byte(doc)); err != nil {
