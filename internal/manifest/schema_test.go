@@ -279,11 +279,6 @@ func TestSchema_NeverRejectsWhatGHInfraAccepts(t *testing.T) {
 func parserGap(desc string) bool {
 	desc = regexp.MustCompile(`\[\d+\]`).ReplaceAllString(desc, "[]")
 	switch {
-	// The validate:"required" of a label's name and color is never checked.
-	case strings.HasSuffix(desc, ".labels[].name left out"),
-		strings.HasSuffix(desc, ".labels[].color left out"),
-		strings.HasSuffix(desc, ".labels[]: map[]"):
-		return true
 	// A fraction in an integer field is truncated (1.5 becomes 1).
 	case strings.HasSuffix(desc, ": 1.5") && slices.ContainsFunc(
 		[]string{".required_reviews", ".required_approving_review_count", ".wait_timer", ".id"},
@@ -440,9 +435,6 @@ func TestSchema_ParserGaps(t *testing.T) {
 	s := compileSchema(t)
 	head := "apiVersion: gh-infra/v1\nkind: Repository\nmetadata: {name: a, owner: o}\nspec:\n"
 	tests := map[string]string{
-		// The validate:"required" of a label's name and color is never checked.
-		"label without color": head + "  labels: [{name: x}]\n",
-		"label without name":  head + "  labels: [{color: \"ffffff\"}]\n",
 		// A fraction in an integer field is truncated.
 		"fraction in an integer field": head + "  branch_protection: [{pattern: main, required_reviews: 1.5}]\n",
 		// defaults are checked only as merged into each entry, so a value no

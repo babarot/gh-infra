@@ -28,6 +28,12 @@ func (r *Repository) Validate() error {
 			}
 		}
 	}
+	// Labels: element tag validation
+	for i, l := range r.Spec.Labels {
+		if err := ValidateStruct(fmt.Sprintf("%s: spec.labels[%d]", name, i), &l); err != nil {
+			return err
+		}
+	}
 	// Branch protection: element tag validation
 	for i, bp := range r.Spec.BranchProtection {
 		if err := ValidateStruct(fmt.Sprintf("%s: spec.branch_protection[%d]", name, i), &bp); err != nil {

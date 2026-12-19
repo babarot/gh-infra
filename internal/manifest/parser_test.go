@@ -3038,6 +3038,76 @@ repositories:
 	})
 }
 
+// A label needs a name and a color: without one, apply would create a label
+// named "" or set its color to "".
+func TestLabels_RequireNameAndColor(t *testing.T) {
+	parse := func(t *testing.T, content string) ([]*Repository, error) {
+		t.Helper()
+		path := filepath.Join(t.TempDir(), "labels.yaml")
+		if err := os.WriteFile(path, []byte(content), 0644); err != nil {
+			t.Fatal(err)
+		}
+		return ParsePath(path)
+	}
+
+	for _, tt := range []struct {
+		name, content, want string
+	}{
+		{"without color", `
+apiVersion: v1
+kind: Repository
+metadata:
+  name: repo
+  owner: org
+spec:
+  labels:
+    - name: kind/bug
+`, "repo: spec.labels[0]: color is required"},
+		{"without name", `
+apiVersion: v1
+kind: Repository
+metadata:
+  name: repo
+  owner: org
+spec:
+  labels:
+    - name: kind/bug
+      color: d73a4a
+    - color: d73a4a
+`, "repo: spec.labels[1]: name is required"},
+		{"in defaults", `
+apiVersion: v1
+kind: RepositorySet
+metadata:
+  owner: org
+defaults:
+  spec:
+    labels:
+      - name: kind/bug
+repositories:
+  - name: repo
+`, "repo: spec.labels[0]: color is required"},
+		{"in an entry", `
+apiVersion: v1
+kind: RepositorySet
+metadata:
+  owner: org
+repositories:
+  - name: repo
+    spec:
+      labels:
+        - color: d73a4a
+`, "repo: spec.labels[0]: name is required"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			_, err := parse(t, tt.content)
+			if err == nil || !strings.Contains(err.Error(), tt.want) {
+				t.Errorf("expected %q, got %v", tt.want, err)
+			}
+		})
+	}
+}
+
 func TestParseFileSet_DuplicateRepository(t *testing.T) {
 	dir := t.TempDir()
 	content := `
