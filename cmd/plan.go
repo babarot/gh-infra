@@ -27,16 +27,6 @@ func newPlanCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "plan [path...]",
 		Short: "Show changes between desired state and current GitHub state",
-		Long: "Show the changes apply would make: the differences between the manifests and the current GitHub state.\n" +
-			"plan reads GitHub and changes nothing. With no path, it reads the manifests in the current directory.",
-		Example: `  # Plan every manifest in the current directory
-  gh infra plan
-
-  # Plan one directory, for one repository
-  gh infra plan repos/ --repo babarot/my-cli
-
-  # Machine-readable plan, exiting 2 when there are changes
-  gh infra plan -o json --detailed-exitcode`,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			return runPlan(cmd.Context(), args, planCommandOptions{
 				FilterRepo:       repo,

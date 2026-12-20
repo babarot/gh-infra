@@ -24,11 +24,6 @@ func newImportCmd() *cobra.Command {
 			"With --into, pull GitHub state back into existing local manifests.\n" +
 			"When --into is used without specifying repositories, all repositories\n" +
 			"defined in the manifests are targeted.",
-		Example: `  # Write the settings of a repository as a new manifest
-  gh infra import babarot/my-cli > repos/my-cli.yaml
-
-  # Pull changes made on GitHub back into existing manifests
-  gh infra import --into=repos/`,
 		Args: cobra.ArbitraryArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if autoApprove && intoPath == "" {

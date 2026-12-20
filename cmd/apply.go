@@ -25,14 +25,6 @@ func newApplyCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "apply [path...]",
 		Short: "Apply desired state to GitHub",
-		Long: "Change GitHub to match the manifests. apply shows the plan, asks for confirmation, and makes exactly the changes the plan shows.\n" +
-			"Run plan first and review its changes. --auto-approve skips the confirmation and is meant for CI,\n" +
-			"where the plan was reviewed on the pull request.",
-		Example: `  # Show the plan, then apply it after confirmation
-  gh infra apply repos/
-
-  # In CI, after the plan was reviewed
-  gh infra apply repos/ --auto-approve`,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			return runApply(cmd.Context(), args, applyCommandOptions{
 				FilterRepo:    repo,

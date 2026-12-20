@@ -4,7 +4,7 @@ sidebar:
   order: 1
 ---
 
-Check YAML syntax and schema without reading the repositories on GitHub. GitHub is called only to fetch file sources given as `github://`.
+Check YAML syntax and schema without contacting GitHub.
 
 ```bash
 gh infra validate [path...]

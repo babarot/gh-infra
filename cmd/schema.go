@@ -14,8 +14,6 @@ func newSchemaCmd() *cobra.Command {
 		Short: "Print the JSON Schema of the manifests",
 		Long: "Print the JSON Schema (draft-07) of the manifest kinds, for editors such as yaml-language-server and for agents that write manifests.\n" +
 			"It matches this version of gh-infra. validate checks what the schema cannot.",
-		Example: `  # Point yaml-language-server at the schema
-  gh infra schema > gh-infra.schema.json`,
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			s, err := manifest.Schema()
