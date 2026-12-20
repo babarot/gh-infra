@@ -10,6 +10,19 @@
 - Validate RepositorySet defaults on their own by @babarot in https://github.com/babarot/gh-infra/pull/391
 - Reject a duplicate key in a RepositorySet entry by @babarot in https://github.com/babarot/gh-infra/pull/392
 - Mark label_sync as deprecated in the schema by @babarot in https://github.com/babarot/gh-infra/pull/394
+### Improvements
+- Explain the workflow in the command help by @babarot in https://github.com/babarot/gh-infra/pull/404
+
+## [v0.25.0](https://github.com/babarot/gh-infra/compare/v0.24.0...v0.25.0) - 2026-12-20
+
+### New Features
+- Add a command to print the manifest JSON Schema by @babarot in https://github.com/babarot/gh-infra/pull/384
+### Bug fixes
+- Validate that a label has a name and a color by @babarot in https://github.com/babarot/gh-infra/pull/389
+- Reject a fraction in an integer field by @babarot in https://github.com/babarot/gh-infra/pull/390
+- Validate RepositorySet defaults on their own by @babarot in https://github.com/babarot/gh-infra/pull/391
+- Reject a duplicate key in a RepositorySet entry by @babarot in https://github.com/babarot/gh-infra/pull/392
+- Mark label_sync as deprecated in the schema by @babarot in https://github.com/babarot/gh-infra/pull/394
 
 ## [v0.24.0](https://github.com/babarot/gh-infra/compare/v0.23.0...v0.24.0) - 2026-12-18
 ### Breaking Changes
