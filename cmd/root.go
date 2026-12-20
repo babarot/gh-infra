@@ -54,9 +54,9 @@ Workflow:
 Fields a manifest leaves out are left alone on GitHub. Review the plan before
 running apply, since apply changes GitHub.
 
-To write manifests, read the JSON Schema with "gh infra schema". Agent skills
-with the details are in the repository and install with
-"gh skill install babarot/gh-infra".`,
+To write manifests, read the JSON Schema with "gh infra schema", and the agent
+skills for this version with "gh infra skill". To have an agent load the skills
+on its own, install them with "gh skill install babarot/gh-infra".`,
 		SilenceUsage:  true,
 		SilenceErrors: true,
 		Version:       version + " (" + revision + ")",
@@ -87,6 +87,7 @@ with the details are in the repository and install with
 		newImportCmd(),
 		newValidateCmd(),
 		newSchemaCmd(),
+		newSkillCmd(),
 	)
 
 	return root

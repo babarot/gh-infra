@@ -30,19 +30,20 @@
 | `internal/parallel` | Generic concurrent map utility |
 | `internal/logger` | slog-based structured logger |
 | `internal/yamledit` | In-place YAML node editor (preserves formatting) |
+| `skills` | The agent skills (Markdown), embedded in the binary for `gh infra skill` |
 
 ## Package Dependency Rules
 
 The internal packages form a clean DAG (no circular dependencies). Respect the following layering:
 
 ```
-Layer 0 (leaves):  logger, parallel, yamledit   — no internal imports allowed
+Layer 0 (leaves):  logger, parallel, yamledit, skills   — no internal imports allowed
 Layer 1:           gh (→ logger), ui (→ logger)
 Layer 2:           manifest (→ gh)
 Layer 3:           fileset (→ manifest, gh, parallel), repository (→ manifest, gh, logger, parallel)
 Layer 4:           importer (→ fileset, repository, manifest, gh, yamledit)
 Layer 5:           infra (→ orchestrator, may import all above + ui)
-Layer 6:           cmd (→ infra, ui, manifest, gh, logger, fileset)
+Layer 6:           cmd (→ infra, ui, manifest, gh, logger, fileset, skills)
 ```
 
 Key constraints:
@@ -50,5 +51,5 @@ Key constraints:
 - **Domain packages (repository, importer, fileset, manifest) must NOT depend on `internal/ui` in production code** — the dependency DAG is strictly top-down. When domain packages need progress/diagnostic callbacks, they define their own interfaces and receive implementations from `infra` (Layer 5). Do NOT "unify" these interfaces into `ui` — that would leak presentation concerns into the domain layer. (Test files (`*_test.go`) may import `ui` for test helpers such as formatting utilities; this does not affect the production dependency graph.)
 - `internal/manifest` must NOT depend on upper layers — it is the manifest/schema layer and also owns manifest-adjacent resolution logic (for example source expansion and GitHub identity resolution)
 - `internal/infra` is the orchestrator; other internal packages must NOT depend on it (except cmd)
-- Leaf packages (logger, parallel, yamledit) must NOT import any internal package
+- Leaf packages (logger, parallel, yamledit, skills) must NOT import any internal package
 - `cmd` should access workflow/domain logic through `infra` where practical. Small direct imports of lower layers are acceptable for thin CLI concerns such as validation/path resolution or shared CLI-only types (for example `manifest` in `validate`, `fileset` for diff-entry helpers).
