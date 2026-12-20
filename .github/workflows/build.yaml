@@ -35,7 +35,7 @@ jobs:
           go-version-file: go.mod
           cache: true
       - name: Setup mise
-        uses: jdx/mise-action@7a4e45a543138629540c9a1616d08632b893e492 # v5.0.1
+        uses: jdx/mise-action@138657d3802327733c2c415677eb495ff96a46ca # v5.6.0
         with:
           version: 2026.9.18
       - name: Run golangci-lint and go mod tidy
@@ -57,7 +57,7 @@ jobs:
           go-version-file: go.mod
           cache: true
       - name: Setup mise
-        uses: jdx/mise-action@7a4e45a543138629540c9a1616d08632b893e492 # v5.0.1
+        uses: jdx/mise-action@138657d3802327733c2c415677eb495ff96a46ca # v5.6.0
         with:
           version: 2026.9.18
       - name: Run govulncheck
@@ -84,7 +84,7 @@ jobs:
           go-version-file: go.mod
           cache: true
       - name: Setup mise
-        uses: jdx/mise-action@7a4e45a543138629540c9a1616d08632b893e492 # v5.0.1
+        uses: jdx/mise-action@138657d3802327733c2c415677eb495ff96a46ca # v5.6.0
         with:
           version: 2026.9.18
       - name: Run tests
@@ -93,7 +93,7 @@ jobs:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
       - name: Run octocov
         if: runner.os == 'Linux'
-        uses: k1LoW/octocov-action@73d561f65d59e66899ed5c87e4621a913b5d5c20 # v1.5.0
+        uses: k1LoW/octocov-action@a167dc0dee441b7ffc45e1b862ab55ec0d87f278 # v1.5.2
       - name: Extract coverage
         if: runner.os == 'Linux' && github.ref == 'refs/heads/main'
         run: |
@@ -102,7 +102,7 @@ jobs:
           echo "COVERAGE=$COVERAGE" >> "$GITHUB_ENV"
       - name: Update coverage badge
         if: runner.os == 'Linux' && github.ref == 'refs/heads/main'
-        uses: Schneegans/dynamic-badges-action@0e50b8bad39e7e1afd3e4e9c2b7dd145fad07501 # v1.8.0
+        uses: Schneegans/dynamic-badges-action@28b0fa8bdeb46170ac397105ece0c1fe58f68910 # v1.9.0
         with:
           auth: ${{ secrets.GIST_SECRET }}
           gistID: c8e4b1de0846824230d86cb2d86f38cf
