@@ -6,7 +6,7 @@ paths:
 
 # Agent Skill ↔ Documentation Sync
 
-The Astro documentation (`docs/src/content/docs/`) is the **source of truth** for user-facing feature descriptions. The agent skills (`skills/`) are an **agent-optimized view** of the same information, tailored for LLM consumption. (`.agents/skills` is a symlink to `skills/` for local agent resolution.)
+The Astro documentation (`docs/src/content/docs/`) is the **source of truth** for user-facing feature descriptions. The agent skills (`skills/`) are an **agent-optimized view** of the same information, tailored for LLM consumption. (`.agents/skills` is a symlink to `skills/` for local agent resolution.) The binary embeds `skills/` and prints it unchanged with `gh infra skill`, so a skill must be readable without its install path: link only to files in its own directory.
 
 When either side changes, check whether the other side needs updating.
 
@@ -29,7 +29,7 @@ When either side changes, check whether the other side needs updating.
 | `resources/file/delivery.md`, `resources/file/index.md` | `file-manifest` | `references/reconcile-and-delivery.md` |
 | `resources/fileset/index.mdx`, `resources/fileset/overrides.md` | `file-manifest` | `references/fileset.md` |
 | `commands/import.md`, `internals/import-into.md` | `import-into` | `references/behavior.md`, `references/write-modes.md`, `references/template-safety.md` |
-| `commands/plan.md`, `commands/apply.md`, `commands/validate.md`, `commands/import.md`, `commands/schema.md` | `gh-infra` | `references/commands.md` |
+| `commands/plan.md`, `commands/apply.md`, `commands/validate.md`, `commands/import.md`, `commands/schema.md`, `commands/skill.md` | `gh-infra` | `references/commands.md` |
 | `introduction/principles.md` | `gh-infra` | `SKILL.md` (Key characteristics); also `AGENTS.md` (Design Principles) |
 | `patterns/ci-cd.md`, `patterns/central.mdx`, `patterns/self-managed.mdx` | `ci-cd` | `SKILL.md`, `references/workflows.md`, `references/self-managed.md`, `references/central.md` |
 

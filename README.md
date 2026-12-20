@@ -50,6 +50,8 @@ npx skills add babarot/gh-infra
 
 This gives your agent knowledge of gh-infra commands, YAML schema, and CI/CD patterns so it can write and manage manifests for you.
 
+The same skills are built into gh-infra: `gh infra skill` prints them for the installed version, so an agent can read them without installing anything.
+
 ## Verifying a release
 
 Each asset of a release, and its checksums file, comes with a [build provenance attestation](https://docs.github.com/en/actions/security-for-github-actions/using-artifact-attestations/using-artifact-attestations-to-establish-provenance-for-builds) made by the release workflow. Check that an asset you downloaded was built by that workflow from this repository with the [GitHub CLI](https://cli.github.com/manual/gh_attestation_verify):

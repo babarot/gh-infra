@@ -41,6 +41,18 @@ gh infra schema > gh-infra.schema.json
 - Read it to learn the exact fields, types and allowed values before writing a manifest; run `validate` after, since the schema does not check everything (rules across fields or manifests, anything in a `RepositorySet` that depends on `defaults`)
 - Rejects a few things gh-infra accepts: a key with no value (`description:`), a quoted number in a number field, an unknown `kind`
 
+## skill
+
+```bash
+gh infra skill [name] [reference]
+gh infra skill --all
+```
+
+- Prints these skills as built into the installed binary, so they match its version even when the installed skills are older or missing
+- No argument: each skill, its description and its references. `<name>`: that `SKILL.md`, then how to read its references. `<name> <reference>`: one reference; the link in `SKILL.md` (`./references/labels.md`) works as the argument
+- `--all` prints everything, each file after a `==> <path> <==` line
+- Only prints; installing for an agent is `gh skill install babarot/gh-infra`
+
 ## plan
 
 ```bash
