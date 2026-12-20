@@ -17,9 +17,6 @@ func newValidateCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "validate [path...]",
 		Short: "Validate YAML syntax and schema",
-		Long: "Check the manifests without reading the repositories on GitHub: YAML syntax, the schema, and rules the schema cannot express.\n" +
-			"It calls GitHub only to fetch file sources given as github://. With no path, it reads the manifests in the current directory.",
-		Example: `  gh infra validate repos/ files/`,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			err := runValidate(cmd.Context(), args, failOnUnknown)
 			if interrupted(cmd.Context(), err) {

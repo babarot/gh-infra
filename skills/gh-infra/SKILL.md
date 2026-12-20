@@ -105,7 +105,7 @@ gh infra import <owner/repo>
 
 ### validate
 
-Validate syntax and schema without reading the repositories (only `github://` file sources are fetched):
+Validate syntax and schema without contacting GitHub:
 
 ```bash
 gh infra validate [path...]
