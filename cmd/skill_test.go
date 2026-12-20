@@ -23,6 +23,11 @@ func TestSkillCmd_ListsTheSkills(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	for line := range strings.SplitSeq(out, "\n") {
+		if len(line) > skillListWidth {
+			t.Errorf("line is longer than %d: %q", skillListWidth, line)
+		}
+	}
 	for _, want := range []string{"\nrepository-manifest\n", "References: actions, autolinks", "gh infra skill <name> <reference>", "gh skill install babarot/gh-infra"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("list does not contain %q:\n%s", want, out)

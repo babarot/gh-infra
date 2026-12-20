@@ -83,9 +83,10 @@ func printSkillList(w io.Writer) error {
 	var b strings.Builder
 	b.WriteString("Agent skills for this version of gh-infra:\n")
 	for _, s := range list {
-		fmt.Fprintf(&b, "\n%s\n  %s\n", s.Name, s.Description)
+		fmt.Fprintf(&b, "\n%s\n", s.Name)
+		writeIndented(&b, s.Description)
 		if len(s.References) > 0 {
-			fmt.Fprintf(&b, "  References: %s\n", strings.Join(s.References, ", "))
+			writeIndented(&b, "References: "+strings.Join(s.References, ", "))
 		}
 	}
 	b.WriteString("\nRead a skill:      gh infra skill <name>\n")
@@ -94,6 +95,28 @@ func printSkillList(w io.Writer) error {
 	b.WriteString("Install for an agent to load on its own: gh skill install babarot/gh-infra\n")
 	_, err = io.WriteString(w, b.String())
 	return err
+}
+
+// skillListWidth is where the list wraps. It does not follow the terminal,
+// so the output is the same for a person and for an agent reading a pipe.
+const skillListWidth = 80
+
+// writeIndented writes text indented by two spaces, wrapped at word
+// boundaries to skillListWidth.
+func writeIndented(b *strings.Builder, text string) {
+	const indent = "  "
+	line := indent
+	for word := range strings.FieldsSeq(text) {
+		if line != indent && len(line)+1+len(word) > skillListWidth {
+			b.WriteString(line + "\n")
+			line = indent
+		}
+		if line != indent {
+			line += " "
+		}
+		line += word
+	}
+	b.WriteString(line + "\n")
 }
 
 // printAllSkills prints every SKILL.md and reference, each under a line
