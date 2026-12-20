@@ -41,9 +41,22 @@ func newRunner() (*gh.GHRunner, error) {
 
 func NewRootCmd(version, revision string) *cobra.Command {
 	root := &cobra.Command{
-		Use:           "gh-infra",
-		Short:         "Declarative GitHub infrastructure management",
-		Long:          "Manage GitHub repository settings, branch protection, secrets, and more via YAML.",
+		Use:   "gh-infra",
+		Short: "Declarative GitHub infrastructure management",
+		Long: `Manage GitHub repository settings, branch protection, secrets, and more via YAML.
+
+Workflow:
+  1. import    write the current settings of existing repositories as YAML
+  2. validate  check manifests without reading the repositories on GitHub
+  3. plan      show what apply would change; it changes nothing
+  4. apply     make exactly the changes the plan shows, after confirmation
+
+Fields a manifest leaves out are left alone on GitHub. Review the plan before
+running apply, since apply changes GitHub.
+
+To write manifests, read the JSON Schema with "gh infra schema". Agent skills
+with the details are in the repository and install with
+"gh skill install babarot/gh-infra".`,
 		SilenceUsage:  true,
 		SilenceErrors: true,
 		Version:       version + " (" + revision + ")",
