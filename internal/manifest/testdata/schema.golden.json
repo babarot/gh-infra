@@ -999,6 +999,9 @@
         "allow_squash_merge": {
           "type": "boolean"
         },
+        "allow_update_branch": {
+          "type": "boolean"
+        },
         "auto_delete_head_branches": {
           "type": "boolean"
         },

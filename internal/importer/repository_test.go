@@ -335,6 +335,7 @@ func TestDiffRepository_PatchesOnlyChangedFields(t *testing.T) {
 			AllowSquashMerge:         manifest.Ptr(true),
 			AllowMergeCommit:         manifest.Ptr(true),
 			AllowRebaseMerge:         manifest.Ptr(false),
+			AllowUpdateBranch:        manifest.Ptr(false),
 			AutoDeleteHeadBranches:   manifest.Ptr(true),
 			SquashMergeCommitTitle:   manifest.Ptr("COMMIT_OR_PR_TITLE"),
 			SquashMergeCommitMessage: manifest.Ptr("COMMIT_MESSAGES"),
@@ -355,6 +356,7 @@ func TestDiffRepository_PatchesOnlyChangedFields(t *testing.T) {
 				AllowSquashMerge:         manifest.Ptr(true),
 				AllowMergeCommit:         manifest.Ptr(true),
 				AllowRebaseMerge:         manifest.Ptr(false),
+				AllowUpdateBranch:        manifest.Ptr(true),
 				AutoDeleteHeadBranches:   manifest.Ptr(true),
 				SquashMergeCommitTitle:   manifest.Ptr("COMMIT_OR_PR_TITLE"),
 				SquashMergeCommitMessage: manifest.Ptr("COMMIT_MESSAGES"),
@@ -386,6 +388,7 @@ spec:
     allow_squash_merge: true
     allow_merge_commit: true
     allow_rebase_merge: false
+    allow_update_branch: false
     auto_delete_head_branches: true
     merge_commit_title: PR_TITLE
     merge_commit_message: PR_BODY
@@ -404,6 +407,9 @@ spec:
 	}
 
 	updated := string(mb["/tmp/test.yaml"])
+	if !strings.Contains(updated, "allow_update_branch: true") {
+		t.Fatalf("expected allow_update_branch to be updated:\n%s", updated)
+	}
 	if !strings.Contains(updated, "merge_commit_title: MERGE_MESSAGE") {
 		t.Fatalf("expected merge_commit_title to be updated:\n%s", updated)
 	}

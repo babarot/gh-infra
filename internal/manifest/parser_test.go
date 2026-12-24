@@ -1417,6 +1417,73 @@ repositories:
 	}
 }
 
+func TestMergeMergeStrategy_AllowUpdateBranchFromOverride(t *testing.T) {
+	base := &MergeStrategy{AllowSquashMerge: Ptr(true)}
+	override := &MergeStrategy{AllowUpdateBranch: Ptr(true)}
+
+	result := mergeMergeStrategy(base, override)
+
+	if result.AllowUpdateBranch == nil || !*result.AllowUpdateBranch {
+		t.Errorf("allow_update_branch = %v, want true (from override)", result.AllowUpdateBranch)
+	}
+	if result.AllowSquashMerge == nil || !*result.AllowSquashMerge {
+		t.Errorf("allow_squash_merge = %v, want true (from base)", result.AllowSquashMerge)
+	}
+}
+
+func TestMergeMergeStrategy_AllowUpdateBranchOverridesBase(t *testing.T) {
+	base := &MergeStrategy{AllowUpdateBranch: Ptr(true)}
+	override := &MergeStrategy{AllowUpdateBranch: Ptr(false)}
+
+	result := mergeMergeStrategy(base, override)
+
+	if result.AllowUpdateBranch == nil || *result.AllowUpdateBranch {
+		t.Errorf("allow_update_branch = %v, want false (overridden)", result.AllowUpdateBranch)
+	}
+}
+
+func TestRepositorySet_MergeStrategyAllowUpdateBranchOverride(t *testing.T) {
+	dir := t.TempDir()
+	content := `
+apiVersion: v1
+kind: RepositorySet
+metadata:
+  owner: org
+defaults:
+  spec:
+    merge_strategy:
+      allow_squash_merge: true
+repositories:
+  - name: update-branch-repo
+    spec:
+      merge_strategy:
+        allow_update_branch: true
+`
+	path := filepath.Join(dir, "update-branch.yaml")
+	if err := os.WriteFile(path, []byte(content), 0644); err != nil {
+		t.Fatal(err)
+	}
+
+	repos, err := ParsePath(path)
+	if err != nil {
+		t.Fatalf("ParsePath returned error: %v", err)
+	}
+	if len(repos) != 1 {
+		t.Fatalf("expected 1 repo, got %d", len(repos))
+	}
+
+	ms := repos[0].Spec.MergeStrategy
+	if ms == nil {
+		t.Fatal("merge_strategy is nil after merge")
+	}
+	if ms.AllowUpdateBranch == nil || !*ms.AllowUpdateBranch {
+		t.Errorf("merge_strategy.allow_update_branch = %v, want true (from entry)", ms.AllowUpdateBranch)
+	}
+	if ms.AllowSquashMerge == nil || !*ms.AllowSquashMerge {
+		t.Errorf("merge_strategy.allow_squash_merge = %v, want true (from defaults)", ms.AllowSquashMerge)
+	}
+}
+
 func TestMergeFeatures_NilBase(t *testing.T) {
 	override := &Features{
 		Issues: Ptr(true),

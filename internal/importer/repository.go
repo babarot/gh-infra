@@ -583,6 +583,15 @@ var repositoryFieldDescriptors = []repositoryFieldDescriptor{
 		},
 	},
 	{
+		diffField: "merge_strategy.allow_update_branch",
+		parentKey: "merge_strategy",
+		key:       "allow_update_branch",
+		kind:      fieldBool,
+		boolVal: func(spec manifest.RepositorySpec) *bool {
+			return boolPtrFromMergeStrategy(spec.MergeStrategy, "allow_update_branch")
+		},
+	},
+	{
 		diffField: "merge_strategy.auto_delete_head_branches",
 		parentKey: "merge_strategy",
 		key:       "auto_delete_head_branches",
@@ -1054,6 +1063,8 @@ func boolPtrFromMergeStrategy(m *manifest.MergeStrategy, field string) *bool {
 		return m.AllowRebaseMerge
 	case "allow_auto_merge":
 		return m.AllowAutoMerge
+	case "allow_update_branch":
+		return m.AllowUpdateBranch
 	case "auto_delete_head_branches":
 		return m.AutoDeleteHeadBranches
 	default:
@@ -1312,6 +1323,7 @@ func compareMergeStrategy(local, imported *manifest.MergeStrategy) []FieldDiff {
 	diffs = appendBoolPtrDiff(diffs, "merge_strategy.allow_squash_merge", l.AllowSquashMerge, i.AllowSquashMerge)
 	diffs = appendBoolPtrDiff(diffs, "merge_strategy.allow_rebase_merge", l.AllowRebaseMerge, i.AllowRebaseMerge)
 	diffs = appendBoolPtrDiff(diffs, "merge_strategy.allow_auto_merge", l.AllowAutoMerge, i.AllowAutoMerge)
+	diffs = appendBoolPtrDiff(diffs, "merge_strategy.allow_update_branch", l.AllowUpdateBranch, i.AllowUpdateBranch)
 	diffs = appendBoolPtrDiff(diffs, "merge_strategy.auto_delete_head_branches", l.AutoDeleteHeadBranches, i.AutoDeleteHeadBranches)
 	diffs = appendPtrDiff(diffs, "merge_strategy.squash_merge_commit_title", l.SquashMergeCommitTitle, i.SquashMergeCommitTitle)
 	diffs = appendPtrDiff(diffs, "merge_strategy.squash_merge_commit_message", l.SquashMergeCommitMessage, i.SquashMergeCommitMessage)
@@ -2547,6 +2559,10 @@ func minimalMergeStrategy(defaults, imported *manifest.MergeStrategy) *manifest.
 	}
 	if !boolPtrEqual(d.AllowAutoMerge, i.AllowAutoMerge) {
 		m.AllowAutoMerge = i.AllowAutoMerge
+		any = true
+	}
+	if !boolPtrEqual(d.AllowUpdateBranch, i.AllowUpdateBranch) {
+		m.AllowUpdateBranch = i.AllowUpdateBranch
 		any = true
 	}
 	if !boolPtrEqual(d.AutoDeleteHeadBranches, i.AutoDeleteHeadBranches) {

@@ -726,6 +726,9 @@ func mergeMergeStrategy(base, override *MergeStrategy) *MergeStrategy {
 	if override.AllowAutoMerge != nil {
 		result.AllowAutoMerge = override.AllowAutoMerge
 	}
+	if override.AllowUpdateBranch != nil {
+		result.AllowUpdateBranch = override.AllowUpdateBranch
+	}
 	if override.AutoDeleteHeadBranches != nil {
 		result.AutoDeleteHeadBranches = override.AutoDeleteHeadBranches
 	}

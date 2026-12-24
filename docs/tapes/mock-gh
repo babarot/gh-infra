@@ -196,6 +196,7 @@ if [[ "$args" == *"--jq"*"squash_merge_commit_title"* ]]; then
   "merge_commit_title": "MERGE_MESSAGE",
   "merge_commit_message": "PR_TITLE",
   "allow_auto_merge": false,
+  "allow_update_branch": false,
   "has_pull_requests": true,
   "pull_request_creation_policy": "all"
 }'

@@ -41,7 +41,7 @@ func roundTripState() *CurrentState {
 		Topics:   []string{"cli", "go"},
 		Features: CurrentFeatures{Issues: true, Projects: false, Wiki: true, Discussions: true, PullRequests: true, PullRequestCreation: manifest.PullRequestCreationAll},
 		MergeStrategy: CurrentMergeStrategy{
-			AllowMergeCommit: true, AllowSquashMerge: true, AllowRebaseMerge: false, AllowAutoMerge: true, AutoDeleteHeadBranches: true,
+			AllowMergeCommit: true, AllowSquashMerge: true, AllowRebaseMerge: false, AllowAutoMerge: true, AllowUpdateBranch: true, AutoDeleteHeadBranches: true,
 			MergeCommitTitle: "MERGE_MESSAGE", MergeCommitMessage: "PR_TITLE",
 			SquashMergeCommitTitle: "COMMIT_OR_PR_TITLE", SquashMergeCommitMessage: "COMMIT_MESSAGES",
 		},

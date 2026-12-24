@@ -71,6 +71,8 @@ func keepUnread(imported *manifest.RepositorySpec, local manifest.RepositorySpec
 				switch field {
 				case "allow_auto_merge":
 					m.AllowAutoMerge = l.AllowAutoMerge
+				case "allow_update_branch":
+					m.AllowUpdateBranch = l.AllowUpdateBranch
 				case "merge_commit_title":
 					m.MergeCommitTitle = l.MergeCommitTitle
 				case "merge_commit_message":

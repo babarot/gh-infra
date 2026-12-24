@@ -151,6 +151,7 @@ type fakeRepo struct {
 	AllowSquashMerge          bool     `json:"allow_squash_merge"`
 	AllowRebaseMerge          bool     `json:"allow_rebase_merge"`
 	AllowAutoMerge            bool     `json:"allow_auto_merge"`
+	AllowUpdateBranch         bool     `json:"allow_update_branch"`
 	DeleteBranchOnMerge       bool     `json:"delete_branch_on_merge"`
 	MergeCommitTitle          string   `json:"merge_commit_title"`
 	MergeCommitMessage        string   `json:"merge_commit_message"`
@@ -661,6 +662,7 @@ var repoBoolFields = map[string]func(*fakeRepo) *bool{
 	"allow_squash_merge":     func(r *fakeRepo) *bool { return &r.AllowSquashMerge },
 	"allow_rebase_merge":     func(r *fakeRepo) *bool { return &r.AllowRebaseMerge },
 	"allow_auto_merge":       func(r *fakeRepo) *bool { return &r.AllowAutoMerge },
+	"allow_update_branch":    func(r *fakeRepo) *bool { return &r.AllowUpdateBranch },
 	"delete_branch_on_merge": func(r *fakeRepo) *bool { return &r.DeleteBranchOnMerge },
 }
 
@@ -684,8 +686,8 @@ func (f *fakeGitHub) apiRepo(method string, body []byte, rest []string) ([]byte,
 		all := mustJSONMap(*r)
 		var keys []string
 		switch jq {
-		case "{squash_merge_commit_title,squash_merge_commit_message,merge_commit_title,merge_commit_message,allow_auto_merge,has_pull_requests,pull_request_creation_policy}":
-			keys = []string{"squash_merge_commit_title", "squash_merge_commit_message", "merge_commit_title", "merge_commit_message", "allow_auto_merge", "has_pull_requests", "pull_request_creation_policy"}
+		case "{squash_merge_commit_title,squash_merge_commit_message,merge_commit_title,merge_commit_message,allow_auto_merge,allow_update_branch,has_pull_requests,pull_request_creation_policy}":
+			keys = []string{"squash_merge_commit_title", "squash_merge_commit_message", "merge_commit_title", "merge_commit_message", "allow_auto_merge", "allow_update_branch", "has_pull_requests", "pull_request_creation_policy"}
 		case "{squash_merge_commit_title,squash_merge_commit_message,merge_commit_title,merge_commit_message}":
 			keys = []string{"squash_merge_commit_title", "squash_merge_commit_message", "merge_commit_title", "merge_commit_message"}
 		default:

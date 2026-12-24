@@ -321,6 +321,14 @@ func TestDiff_MergeStrategy_BoolFlags(t *testing.T) {
 			wantField: "allow_auto_merge",
 		},
 		{
+			name: "allow_update_branch enabled",
+			setup: func(ms *manifest.MergeStrategy, c *CurrentState) {
+				ms.AllowUpdateBranch = manifest.Ptr(true)
+				c.MergeStrategy.AllowUpdateBranch = false
+			},
+			wantField: "allow_update_branch",
+		},
+		{
 			name: "auto_delete_head_branches enabled",
 			setup: func(ms *manifest.MergeStrategy, c *CurrentState) {
 				ms.AutoDeleteHeadBranches = manifest.Ptr(true)

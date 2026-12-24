@@ -261,6 +261,7 @@ func (p *Processor) FetchRepository(ctx context.Context, owner, name string, des
 		g.Go(fetchSetting("commit message settings", []string{
 			"features.pull_requests",
 			"merge_strategy.allow_auto_merge",
+			"merge_strategy.allow_update_branch",
 			"merge_strategy.merge_commit_message",
 			"merge_strategy.merge_commit_title",
 			"merge_strategy.squash_merge_commit_message",
@@ -352,6 +353,7 @@ func (p *Processor) FetchRepository(ctx context.Context, owner, name string, des
 	repo.MergeStrategy.SquashMergeCommitTitle = commitMsgSettings.SquashMergeCommitTitle
 	repo.MergeStrategy.SquashMergeCommitMessage = commitMsgSettings.SquashMergeCommitMessage
 	repo.MergeStrategy.AllowAutoMerge = commitMsgSettings.AllowAutoMerge
+	repo.MergeStrategy.AllowUpdateBranch = commitMsgSettings.AllowUpdateBranch
 	repo.Features.PullRequests = commitMsgSettings.HasPullRequests
 	repo.Features.PullRequestCreation = commitMsgSettings.PullRequestCreation
 	repo.Security = CurrentSecurity{
@@ -438,6 +440,7 @@ type commitMessageSettings struct {
 	SquashMergeCommitTitle   string
 	SquashMergeCommitMessage string
 	AllowAutoMerge           bool
+	AllowUpdateBranch        bool
 	HasPullRequests          bool
 	PullRequestCreation      string
 }
@@ -445,7 +448,7 @@ type commitMessageSettings struct {
 func (p *Processor) fetchCommitMessageSettings(ctx context.Context, owner, name string) (commitMessageSettings, error) {
 	out, err := p.runner.Run(ctx,
 		"api", fmt.Sprintf("repos/%s/%s", owner, name),
-		"--jq", "{squash_merge_commit_title,squash_merge_commit_message,merge_commit_title,merge_commit_message,allow_auto_merge,has_pull_requests,pull_request_creation_policy}",
+		"--jq", "{squash_merge_commit_title,squash_merge_commit_message,merge_commit_title,merge_commit_message,allow_auto_merge,allow_update_branch,has_pull_requests,pull_request_creation_policy}",
 	)
 	if err != nil {
 		return commitMessageSettings{}, err
@@ -457,6 +460,7 @@ func (p *Processor) fetchCommitMessageSettings(ctx context.Context, owner, name 
 		MergeCommitTitle          *string `json:"merge_commit_title"`
 		MergeCommitMessage        *string `json:"merge_commit_message"`
 		AllowAutoMerge            bool    `json:"allow_auto_merge"`
+		AllowUpdateBranch         bool    `json:"allow_update_branch"`
 		HasPullRequests           *bool   `json:"has_pull_requests"`
 		PullRequestCreationPolicy *string `json:"pull_request_creation_policy"`
 	}
@@ -486,6 +490,7 @@ func (p *Processor) fetchCommitMessageSettings(ctx context.Context, owner, name 
 		SquashMergeCommitTitle:   deref(raw.SquashMergeCommitTitle, "COMMIT_OR_PR_TITLE"),
 		SquashMergeCommitMessage: deref(raw.SquashMergeCommitMessage, "COMMIT_MESSAGES"),
 		AllowAutoMerge:           raw.AllowAutoMerge,
+		AllowUpdateBranch:        raw.AllowUpdateBranch,
 		HasPullRequests:          hasPR,
 		PullRequestCreation:      prCreation,
 	}, nil
