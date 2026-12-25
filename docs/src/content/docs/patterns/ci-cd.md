@@ -214,7 +214,7 @@ Store it as a secret (for example `GH_INFRA_TOKEN`) and pass it as `GH_TOKEN`.
 |---|---|---|
 | description, homepage, visibility, archived, topics, features, merge strategy | Metadata | Administration: write |
 | branch protection, Actions settings, release immutability, vulnerability alerts, automated security fixes | Administration: read | Administration: write |
-| rulesets, private vulnerability reporting | Metadata | Administration: write |
+| rulesets, private vulnerability reporting | Metadata (Administration: write for a ruleset whose `bypass_actors` the manifest sets) | Administration: write |
 | labels, milestones | Issues: read | Issues: write |
 | secrets | Secrets: read | Secrets: write |
 | variables | Variables: read | Variables: write |

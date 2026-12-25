@@ -164,6 +164,13 @@ Teams and custom roles are looked up in the organization that owns the repositor
 
 Exactly one actor type field must be specified per entry. Names are automatically resolved to numeric IDs — see [Ruleset Identity Resolution](../../internals/ruleset-identity-resolution/) for details.
 
+### Reading the bypass actors
+
+GitHub returns the bypass actors of a ruleset only to a token with write access to the ruleset (the Administration permission with write access), and leaves them out for any other, whether or not the ruleset has any. gh-infra does not read that as no actor:
+
+- `plan` reports that the bypass actors cannot be read and leaves the repository out when the manifest sets `bypass_actors` for that ruleset, instead of planning them as a change. A token that only reads can plan a ruleset whose `bypass_actors` the manifest leaves out.
+- `import` leaves `bypass_actors` out of that ruleset and says so, and `import --into` keeps the manifest's and warns that they could not be read.
+
 ## Conditions
 
 Specify which branches or tags the ruleset targets using `fnmatch`-style patterns:

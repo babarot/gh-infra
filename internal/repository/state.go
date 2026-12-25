@@ -5,7 +5,9 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"net/url"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -131,7 +133,26 @@ func (p *Processor) FetchRepository(ctx context.Context, owner, name string, des
 			status("fetching rulesets...")
 			var err error
 			rulesets, err = p.fetchRulesets(ctx, owner, name, strict)
-			return record("rulesets", err)
+			if err != nil {
+				return record("rulesets", err)
+			}
+			// GitHub returns a ruleset's bypass actors only to a token with
+			// write access to it. Import leaves the ones it did not get
+			// unread; a manifest that sets them cannot be planned against
+			// them, and one that leaves them out compares nothing.
+			for _, rsName := range slices.Sorted(maps.Keys(rulesets)) {
+				if !rulesets[rsName].BypassActorsUnread {
+					continue
+				}
+				if !strict {
+					_ = record(rulesetKey(rsName, "bypass_actors"), unreadSetting(errBypassActorsUnreadable))
+					continue
+				}
+				if i := slices.IndexFunc(spec.Rulesets, func(r manifest.Ruleset) bool { return r.Name == rsName }); i >= 0 && spec.Rulesets[i].HasBypassActors() {
+					return fmt.Errorf("cannot read bypass_actors of ruleset %q of %s/%s: %w", rsName, owner, name, errBypassActorsUnreadable)
+				}
+			}
+			return nil
 		})
 	}
 
@@ -1059,11 +1080,13 @@ func (p *Processor) fetchRuleset(ctx context.Context, owner, name string, id int
 	}
 
 	var raw struct {
-		ID           int    `json:"id"`
-		Name         string `json:"name"`
-		Target       string `json:"target"`
-		Enforcement  string `json:"enforcement"`
-		BypassActors []struct {
+		ID          int    `json:"id"`
+		Name        string `json:"name"`
+		Target      string `json:"target"`
+		Enforcement string `json:"enforcement"`
+		// A pointer: GitHub leaves bypass_actors out for a token without
+		// write access to the ruleset, and returns [] for no actor.
+		BypassActors *[]struct {
 			ActorID    int    `json:"actor_id"`
 			ActorType  string `json:"actor_type"`
 			BypassMode string `json:"bypass_mode"`
@@ -1087,12 +1110,16 @@ func (p *Processor) fetchRuleset(ctx context.Context, owner, name string, id int
 		Enforcement: raw.Enforcement,
 	}
 
-	for _, ba := range raw.BypassActors {
-		rs.BypassActors = append(rs.BypassActors, CurrentRulesetBypassActor{
-			ActorID:    ba.ActorID,
-			ActorType:  ba.ActorType,
-			BypassMode: ba.BypassMode,
-		})
+	if raw.BypassActors == nil {
+		rs.BypassActorsUnread = true
+	} else {
+		for _, ba := range *raw.BypassActors {
+			rs.BypassActors = append(rs.BypassActors, CurrentRulesetBypassActor{
+				ActorID:    ba.ActorID,
+				ActorType:  ba.ActorType,
+				BypassMode: ba.BypassMode,
+			})
+		}
 	}
 
 	if raw.Conditions.RefName != nil {
@@ -1821,6 +1848,15 @@ func isParseError(err error) bool {
 
 // unreadSetting marks err as a setting import could not read.
 func unreadSetting(err error) error { return unreadError{err: err} }
+
+// errBypassActorsUnreadable marks the bypass actors of a ruleset that GitHub
+// did not return.
+var errBypassActorsUnreadable = errors.New("GitHub returns them only to a token with write access to the ruleset (the Administration permission, write)")
+
+// rulesetKey is the Unread key of part, a field of the ruleset name.
+func rulesetKey(name, part string) string {
+	return "rulesets." + name + "." + part
+}
 
 // environmentKey is the Unread key of part, a field of the environment env.
 func environmentKey(env, part string) string {

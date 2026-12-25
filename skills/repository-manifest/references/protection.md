@@ -88,6 +88,7 @@ Use `fnmatch`-style patterns. Special values: `~DEFAULT_BRANCH`, `~ALL`.
 - `bypass_mode`: `always`, `pull_request`, `exempt`
 - `team` and `custom-role` are resolved in the organization that owns the repository (each repo its own), so manifests for several orgs can share a directory
 - updating an existing ruleset changes only what the manifest sets; omitted `target`, `enforcement`, `bypass_actors`, `conditions`, rules (including types gh-infra does not model) and rule parameters keep their current values, and plan compares only what is set
+- GitHub returns a ruleset's `bypass_actors` only to a token with write access to it (Administration: write) and leaves the key out otherwise, which is not "no actor": when the manifest sets `bypass_actors` for that ruleset `plan` fails the repository (`cannot read bypass_actors of ruleset "x" of org/repo`); when it leaves them out, plan works with a read-only token. `import` leaves them out and reports `rulesets.<name>.bypass_actors`, `import --into` keeps the manifest's with a warning
 - remove with `bypass_actors: []`, a toggle or `update` set to `false`, `pull_request: false`, `required_status_checks: false`
 - `pull_request` parameters left out are `0` / `false`, and `required_status_checks` ones are no checks / `false`, only when the rule is created
 - `pull_request.allowed_merge_methods`: a non-empty list of `merge`, `squash`, `rebase`, each once; compared as a set; left out, it is not sent (a new rule allows all three, an existing one keeps its list)

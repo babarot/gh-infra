@@ -160,8 +160,12 @@ type CurrentRuleset struct {
 	Target       string
 	Enforcement  string
 	BypassActors []CurrentRulesetBypassActor
-	Conditions   *CurrentRulesetConditions
-	Rules        CurrentRulesetRules
+	// BypassActorsUnread is set when GitHub did not return bypass_actors,
+	// which it returns only to a token with write access to the ruleset:
+	// BypassActors is then not known to be empty.
+	BypassActorsUnread bool
+	Conditions         *CurrentRulesetConditions
+	Rules              CurrentRulesetRules
 }
 
 type CurrentRulesetBypassActor struct {
