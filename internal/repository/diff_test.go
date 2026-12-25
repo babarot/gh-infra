@@ -810,8 +810,8 @@ func TestDiff_BranchProtection(t *testing.T) {
 		if changes[0].Resource != "BranchProtection[main]" {
 			t.Errorf("expected resource BranchProtection[main], got %q", changes[0].Resource)
 		}
-		if len(changes[0].Details) != 2 {
-			t.Fatalf("expected 2 children (pattern + required_reviews), got %d", len(changes[0].Details))
+		if len(changes[0].Details) != 3 {
+			t.Fatalf("expected 3 children (pattern + pull_request + required_reviews), got %d", len(changes[0].Details))
 		}
 		if changes[0].Details[0].Field != "pattern" {
 			t.Errorf("expected first child field pattern, got %q", changes[0].Details[0].Field)
@@ -819,11 +819,14 @@ func TestDiff_BranchProtection(t *testing.T) {
 		if changes[0].Details[0].NewValue != "main" {
 			t.Errorf("expected pattern value main, got %v", changes[0].Details[0].NewValue)
 		}
-		if changes[0].Details[1].Field != "required_reviews" {
-			t.Errorf("expected second child field required_reviews, got %q", changes[0].Details[1].Field)
+		if changes[0].Details[1].Field != "pull_request" || changes[0].Details[1].NewValue != "enabled" {
+			t.Errorf("expected second child pull_request enabled, got %q %v", changes[0].Details[1].Field, changes[0].Details[1].NewValue)
 		}
-		if changes[0].Details[1].NewValue != 2 {
-			t.Errorf("expected child new value 2, got %v", changes[0].Details[1].NewValue)
+		if changes[0].Details[2].Field != "required_reviews" {
+			t.Errorf("expected third child field required_reviews, got %q", changes[0].Details[2].Field)
+		}
+		if changes[0].Details[2].NewValue != 2 {
+			t.Errorf("expected child new value 2, got %v", changes[0].Details[2].NewValue)
 		}
 	})
 
@@ -853,8 +856,8 @@ func TestDiff_BranchProtection(t *testing.T) {
 		}
 		c := baseState()
 		c.BranchProtection["main"] = &CurrentBranchProtection{
-			Pattern:         "main",
-			RequiredReviews: 1,
+			Pattern:     "main",
+			PullRequest: &CurrentPullRequestRule{RequiredReviews: 1},
 		}
 
 		changes := diffBranchProtection("org/repo", d, c)
@@ -923,7 +926,7 @@ func TestDiff_BranchProtection(t *testing.T) {
 			{Pattern: "main", DismissStaleReviews: manifest.Ptr(true)},
 		}
 		c := baseState()
-		c.BranchProtection["main"] = &CurrentBranchProtection{Pattern: "main", DismissStaleReviews: false}
+		c.BranchProtection["main"] = &CurrentBranchProtection{Pattern: "main", PullRequest: &CurrentPullRequestRule{RequiredReviews: 1}}
 
 		changes := diffBranchProtection("org/repo", d, c)
 		child := childField(t, changes, "dismiss_stale_reviews")
@@ -1062,9 +1065,9 @@ func TestDiff_BranchProtection(t *testing.T) {
 		}
 		c := baseState()
 		c.BranchProtection["main"] = &CurrentBranchProtection{
-			Pattern:         "main",
-			RequiredReviews: 2,
-			EnforceAdmins:   true,
+			Pattern:       "main",
+			PullRequest:   &CurrentPullRequestRule{RequiredReviews: 2},
+			EnforceAdmins: true,
 		}
 
 		changes := diffBranchProtection("org/repo", d, c)
@@ -2703,7 +2706,7 @@ func TestDiffActions_ChildOrder(t *testing.T) {
 func TestDiff_BranchProtection_OnlySetFieldsAreCompared(t *testing.T) {
 	current := baseState()
 	current.BranchProtection = map[string]*CurrentBranchProtection{
-		"main": {Pattern: "main", RequiredReviews: 1, RestrictPushes: true, RequireStatusChecks: &CurrentStatusChecks{Strict: true, Contexts: []string{"ci"}}},
+		"main": {Pattern: "main", PullRequest: &CurrentPullRequestRule{RequiredReviews: 1}, RestrictPushes: true, RequireStatusChecks: &CurrentStatusChecks{Strict: true, Contexts: []string{"ci"}}},
 	}
 
 	desired := baseDesired()

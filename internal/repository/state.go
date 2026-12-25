@@ -974,9 +974,11 @@ func (p *Processor) fetchBranchProtectionRule(ctx context.Context, owner, name, 
 	}
 
 	if raw.RequiredPullRequestReviews != nil {
-		bp.RequiredReviews = raw.RequiredPullRequestReviews.RequiredApprovingReviewCount
-		bp.DismissStaleReviews = raw.RequiredPullRequestReviews.DismissStaleReviews
-		bp.RequireCodeOwnerReviews = raw.RequiredPullRequestReviews.RequireCodeOwnerReviews
+		bp.PullRequest = &CurrentPullRequestRule{
+			RequiredReviews:         raw.RequiredPullRequestReviews.RequiredApprovingReviewCount,
+			DismissStaleReviews:     raw.RequiredPullRequestReviews.DismissStaleReviews,
+			RequireCodeOwnerReviews: raw.RequiredPullRequestReviews.RequireCodeOwnerReviews,
+		}
 	}
 	if raw.RequiredStatusChecks != nil {
 		bp.RequireStatusChecks = &CurrentStatusChecks{

@@ -106,8 +106,8 @@ func TestRoundTrip_ExportThenPlan(t *testing.T) {
 		}},
 		{"branch protection", func(s *CurrentState) {
 			s.BranchProtection = map[string]*CurrentBranchProtection{
-				"main":      {Pattern: "main", RequiredReviews: 2, DismissStaleReviews: true, RequireCodeOwnerReviews: true, EnforceAdmins: true, RestrictPushes: true, RequireStatusChecks: &CurrentStatusChecks{Strict: true, Contexts: []string{"ci"}}},
-				"release/*": {Pattern: "release/*", RequiredReviews: 1, AllowForcePushes: true, AllowDeletions: true, RequireStatusChecks: &CurrentStatusChecks{Contexts: []string{}}},
+				"main":      {Pattern: "main", PullRequest: &CurrentPullRequestRule{RequiredReviews: 2, DismissStaleReviews: true, RequireCodeOwnerReviews: true}, EnforceAdmins: true, RestrictPushes: true, RequireStatusChecks: &CurrentStatusChecks{Strict: true, Contexts: []string{"ci"}}},
+				"release/*": {Pattern: "release/*", PullRequest: &CurrentPullRequestRule{RequiredReviews: 0}, AllowForcePushes: true, AllowDeletions: true, RequireStatusChecks: &CurrentStatusChecks{Contexts: []string{}}},
 				"dev":       {Pattern: "dev"},
 			}
 		}},

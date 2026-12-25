@@ -20,7 +20,7 @@ func fullState() *repository.CurrentState {
 	s.Variables = map[string]string{"ENV": "prod"}
 	s.Autolinks = map[string]*repository.CurrentAutolink{"JIRA-": {ID: 1, KeyPrefix: "JIRA-", URLTemplate: "https://jira.example/<num>", IsAlphanumeric: true}}
 	s.Milestones = map[string]*repository.CurrentMilestone{"v1": {Number: 1, Title: "v1", State: "closed", DueOn: "2025-12-31"}}
-	s.BranchProtection = map[string]*repository.CurrentBranchProtection{"main": {Pattern: "main", RequiredReviews: 1}}
+	s.BranchProtection = map[string]*repository.CurrentBranchProtection{"main": {Pattern: "main", PullRequest: &repository.CurrentPullRequestRule{RequiredReviews: 1}}}
 	s.Rulesets = map[string]*repository.CurrentRuleset{"main": {ID: 1, Name: "main", Target: "branch", Enforcement: "active",
 		BypassActors: []repository.CurrentRulesetBypassActor{{ActorID: 5, ActorType: "RepositoryRole", BypassMode: "always"}},
 		Conditions:   &repository.CurrentRulesetConditions{RefName: &repository.CurrentRulesetRefCondition{Include: []string{"~DEFAULT_BRANCH"}, Exclude: []string{}}}}}

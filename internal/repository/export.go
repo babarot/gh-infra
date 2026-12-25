@@ -52,14 +52,18 @@ func ToManifest(ctx context.Context, r *CurrentState, resolver *manifest.Resolve
 
 	for _, bp := range r.BranchProtection {
 		mbp := manifest.BranchProtection{
-			Pattern:                 bp.Pattern,
-			RequiredReviews:         manifest.Ptr(bp.RequiredReviews),
-			DismissStaleReviews:     manifest.Ptr(bp.DismissStaleReviews),
-			RequireCodeOwnerReviews: manifest.Ptr(bp.RequireCodeOwnerReviews),
-			EnforceAdmins:           manifest.Ptr(bp.EnforceAdmins),
-			RestrictPushes:          manifest.Ptr(bp.RestrictPushes),
-			AllowForcePushes:        manifest.Ptr(bp.AllowForcePushes),
-			AllowDeletions:          manifest.Ptr(bp.AllowDeletions),
+			Pattern:          bp.Pattern,
+			EnforceAdmins:    manifest.Ptr(bp.EnforceAdmins),
+			RestrictPushes:   manifest.Ptr(bp.RestrictPushes),
+			AllowForcePushes: manifest.Ptr(bp.AllowForcePushes),
+			AllowDeletions:   manifest.Ptr(bp.AllowDeletions),
+		}
+		// Written for a branch that does not require pull requests,
+		// required_reviews: 0 would require them.
+		if pr := bp.PullRequest; pr != nil {
+			mbp.RequiredReviews = manifest.Ptr(pr.RequiredReviews)
+			mbp.DismissStaleReviews = manifest.Ptr(pr.DismissStaleReviews)
+			mbp.RequireCodeOwnerReviews = manifest.Ptr(pr.RequireCodeOwnerReviews)
 		}
 		if bp.RequireStatusChecks != nil {
 			mbp.RequireStatusChecks = &manifest.StatusChecks{

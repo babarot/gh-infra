@@ -2210,6 +2210,16 @@ func missingDefaultsWarnings(defaults, imported manifest.RepositorySpec) []RepoW
 	check("branch_protection",
 		keys(len(defaults.BranchProtection), func(i int) string { return defaults.BranchProtection[i].Pattern }),
 		keys(len(imported.BranchProtection), func(i int) string { return imported.BranchProtection[i].Pattern }))
+	for _, dbp := range defaults.BranchProtection {
+		for _, ibp := range imported.BranchProtection {
+			if dbp.Pattern == ibp.Pattern && dbp.RequiredReviews != nil && !ibp.RequiresPullRequest() {
+				warnings = append(warnings, RepoWarning{
+					Field:   fmt.Sprintf("branch_protection.%s", ibp.Pattern),
+					Message: "pull requests are not required on GitHub, but the defaults set required_reviews, which an entry cannot drop (plan will require them)",
+				})
+			}
+		}
+	}
 	check("rulesets",
 		keys(len(defaults.Rulesets), func(i int) string { return defaults.Rulesets[i].Name }),
 		keys(len(imported.Rulesets), func(i int) string { return imported.Rulesets[i].Name }))
@@ -2301,18 +2311,27 @@ func minimalBranchProtection(defaults, imported []manifest.BranchProtection) []m
 			result = append(result, bp)
 			continue
 		}
-		// Same pattern exists in defaults — emit only differing fields.
+		if !bp.RequiresPullRequest() && dbp.RequiredReviews == nil {
+			// GitHub does not require pull requests, so import has no value
+			// for these. Where only they make the defaults require one, false
+			// takes that back. The defaults' required_reviews cannot be taken
+			// back (missingDefaultsWarnings says so).
+			bp.DismissStaleReviews = falseIfOn(dbp.DismissStaleReviews)
+			bp.RequireCodeOwnerReviews = falseIfOn(dbp.RequireCodeOwnerReviews)
+		}
+		// Same pattern exists in defaults — emit only differing fields. A
+		// pull request field without a value has nothing to write.
 		minimal := manifest.BranchProtection{Pattern: bp.Pattern}
 		any := false
-		if !intPtrEqual(dbp.RequiredReviews, bp.RequiredReviews) {
+		if bp.RequiredReviews != nil && !ptrEqualValue(dbp.RequiredReviews, bp.RequiredReviews) {
 			minimal.RequiredReviews = bp.RequiredReviews
 			any = true
 		}
-		if !boolPtrEqual(dbp.DismissStaleReviews, bp.DismissStaleReviews) {
+		if bp.DismissStaleReviews != nil && !boolPtrEqual(dbp.DismissStaleReviews, bp.DismissStaleReviews) {
 			minimal.DismissStaleReviews = bp.DismissStaleReviews
 			any = true
 		}
-		if !boolPtrEqual(dbp.RequireCodeOwnerReviews, bp.RequireCodeOwnerReviews) {
+		if bp.RequireCodeOwnerReviews != nil && !boolPtrEqual(dbp.RequireCodeOwnerReviews, bp.RequireCodeOwnerReviews) {
 			minimal.RequireCodeOwnerReviews = bp.RequireCodeOwnerReviews
 			any = true
 		}
@@ -2341,6 +2360,14 @@ func minimalBranchProtection(defaults, imported []manifest.BranchProtection) []m
 		}
 	}
 	return result
+}
+
+// falseIfOn returns false for a setting that is on, and nil otherwise.
+func falseIfOn(b *bool) *bool {
+	if b == nil || !*b {
+		return nil
+	}
+	return manifest.Ptr(false)
 }
 
 // minimalRulesets returns only rulesets that are new or different from defaults.
@@ -2613,17 +2640,6 @@ func ptrEqual(a, b *string) bool {
 
 func boolPtrEqual(a, b *bool) bool {
 	return derefBool(a) == derefBool(b)
-}
-
-func intPtrEqual(a, b *int) bool {
-	return derefInt(a) == derefInt(b)
-}
-
-func derefInt(p *int) int {
-	if p == nil {
-		return 0
-	}
-	return *p
 }
 
 func derefStr(p *string) string {

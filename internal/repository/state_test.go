@@ -678,8 +678,8 @@ func TestFetchBranchProtection_MultipleBranches(t *testing.T) {
 			t.Errorf("branch %q missing from result", branch)
 			continue
 		}
-		if bp.RequiredReviews != reviews {
-			t.Errorf("branch %q: required_reviews = %d, want %d", branch, bp.RequiredReviews, reviews)
+		if bp.PullRequest == nil || bp.PullRequest.RequiredReviews != reviews {
+			t.Errorf("branch %q: pull request rule = %+v, want %d reviews", branch, bp.PullRequest, reviews)
 		}
 	}
 }

@@ -72,7 +72,7 @@ func TestRoundTrip_ImportIntoRepository(t *testing.T) {
 		{"base", func(*repository.CurrentState) {}},
 		{"branch protection with no required checks", func(s *repository.CurrentState) {
 			s.BranchProtection = map[string]*repository.CurrentBranchProtection{
-				"main": {Pattern: "main", RequiredReviews: 1, RequireStatusChecks: &repository.CurrentStatusChecks{Strict: true, Contexts: []string{}}},
+				"main": {Pattern: "main", PullRequest: &repository.CurrentPullRequestRule{RequiredReviews: 1}, RequireStatusChecks: &repository.CurrentStatusChecks{Strict: true, Contexts: []string{}}},
 			}
 		}},
 		{"branch protection with nil required checks", func(s *repository.CurrentState) {
@@ -189,6 +189,50 @@ func TestRoundTrip_ImportIntoRepositoryMilestones(t *testing.T) {
 	}
 }
 
+// withoutPullRequestRule protects main without requiring pull requests.
+func withoutPullRequestRule(s *repository.CurrentState) {
+	s.BranchProtection = map[string]*repository.CurrentBranchProtection{"main": {Pattern: "main", EnforceAdmins: true}}
+}
+
+// Importing into a manifest an older import wrote takes out the pull request
+// fields of a branch that does not require pull requests.
+func TestRoundTrip_ImportIntoRepositoryPullRequestsNotRequired(t *testing.T) {
+	ctx := context.Background()
+	resolver := manifest.NewResolver(rtRunner{})
+	current := rtState()
+	withoutPullRequestRule(current)
+	imported := repository.ToManifest(ctx, current, resolver)
+
+	m := repository.ToManifest(ctx, current, resolver)
+	bp := &m.Spec.BranchProtection[0]
+	bp.RequiredReviews, bp.DismissStaleReviews, bp.RequireCodeOwnerReviews = manifest.Ptr(0), manifest.Ptr(false), manifest.Ptr(false)
+	path, data := writeYAML(t, m)
+	parsed, err := manifest.ParseAll(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rp, err := DiffRepository(DiffInput{Repos: parsed.RepositoryDocs, Imported: imported, ManifestBytes: map[string][]byte{path: data}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	edited := rp.ManifestEdits[path]
+	for _, field := range []string{"required_reviews", "dismiss_stale_reviews", "require_code_owner_reviews"} {
+		if strings.Contains(string(edited), field) {
+			t.Errorf("import left %s in the manifest\n%s", field, edited)
+		}
+	}
+	if err := os.WriteFile(path, edited, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	reparsed, err := manifest.ParseAll(path)
+	if err != nil {
+		t.Fatalf("%v\n%s", err, edited)
+	}
+	if changes := repository.Diff(ctx, reparsed.Repositories[0], current, repository.DiffOptions{Resolver: resolver.For(current.Owner)}); len(changes) > 0 {
+		t.Errorf("plan after import changes %+v\n%s", changes, edited)
+	}
+}
+
 // withEnvironments gives the repository environments of every kind.
 func withEnvironments(s *repository.CurrentState) {
 	s.Environments = map[string]*repository.CurrentEnvironment{
@@ -220,9 +264,19 @@ func TestRoundTrip_ImportIntoRepositorySet(t *testing.T) {
 		skip     string
 		wantPlan []string // fields the plan still changes after import
 		wantWarn string   // field a warning names
+		wantOver string   // field the entry sets only to override the defaults, which GitHub has no value for
 	}{
 		{name: "defaults match GitHub", defaults: &manifest.RepositorySpec{
 			Description: base.Spec.Description, Features: base.Spec.Features, MergeStrategy: base.Spec.MergeStrategy, Labels: base.Spec.Labels}},
+		{name: "defaults set required_reviews, GitHub does not require pull requests", mutate: withoutPullRequestRule,
+			defaults: &manifest.RepositorySpec{BranchProtection: []manifest.BranchProtection{{Pattern: "main", RequiredReviews: manifest.Ptr(1)}}},
+			// What an older import wrote.
+			entry:    &manifest.RepositorySpec{BranchProtection: []manifest.BranchProtection{{Pattern: "main", RequiredReviews: manifest.Ptr(0)}}},
+			wantPlan: []string{"branch_protection"}, wantWarn: "branch_protection.main"},
+		{name: "defaults turn on a review setting, GitHub does not require pull requests", mutate: withoutPullRequestRule,
+			defaults: &manifest.RepositorySpec{BranchProtection: []manifest.BranchProtection{{Pattern: "main", DismissStaleReviews: manifest.Ptr(true),
+				RestrictPushes: manifest.Ptr(false), AllowForcePushes: manifest.Ptr(false), AllowDeletions: manifest.Ptr(false)}}},
+			wantOver: "branch_protection.main.dismiss_stale_reviews"},
 		{name: "defaults differ in features and merge strategy", defaults: &manifest.RepositorySpec{
 			Features: &manifest.Features{Wiki: manifest.Ptr(false), Discussions: manifest.Ptr(true)}, MergeStrategy: &manifest.MergeStrategy{AllowRebaseMerge: manifest.Ptr(true), AllowUpdateBranch: manifest.Ptr(true)}}},
 		{name: "defaults have a label GitHub does not", defaults: &manifest.RepositorySpec{
@@ -339,7 +393,12 @@ func TestRoundTrip_ImportIntoRepositorySet(t *testing.T) {
 			// The plan can agree while a value lands in the wrong place, so
 			// the merged entry must also read back as what was imported.
 			if len(tt.wantPlan) == 0 {
-				if d := compareSpecs(reparsed.Repositories[0].Spec, imported.Spec); len(d) > 0 {
+				d := compareSpecs(reparsed.Repositories[0].Spec, imported.Spec)
+				if tt.wantOver != "" {
+					if len(d) != 1 || d[0].Field != tt.wantOver {
+						t.Errorf("merged entry differs from the import in %+v, want only %s\n%s", d, tt.wantOver, data)
+					}
+				} else if len(d) > 0 {
 					t.Errorf("merged entry differs from the import: %+v\n%s", d, data)
 				}
 			}
