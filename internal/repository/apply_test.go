@@ -1433,14 +1433,16 @@ func TestApplyRepoPatch_Empty(t *testing.T) {
 	}
 }
 
-const mergeCommitSettingsKey = "api repos/myorg/myrepo --jq {squash_merge_commit_title,squash_merge_commit_message,merge_commit_title,merge_commit_message}"
+// mergeCommitSettingsKey is the fetch of the companion of a title or message
+// that changes alone: the merge settings query.
+var mergeCommitSettingsKey = mergeSettingsCmd("myorg", "myrepo")
 
 func TestApplyMergeStrategyBatch(t *testing.T) {
 	// squash_merge_commit_title is present but squash_merge_commit_message is not,
 	// so the fix fetches the companion message before issuing the PATCH.
 	mock := &gh.MockRunner{
 		Responses: map[string][]byte{
-			mergeCommitSettingsKey: []byte(`{"squash_merge_commit_title":"COMMIT_OR_PR_TITLE","squash_merge_commit_message":"COMMIT_MESSAGES","merge_commit_title":"MERGE_MESSAGE","merge_commit_message":"PR_TITLE"}`),
+			mergeCommitSettingsKey: []byte(`{"autoMergeAllowed":false,"allowUpdateBranch":false,"squashMergeCommitTitle":"COMMIT_OR_PR_TITLE","squashMergeCommitMessage":"COMMIT_MESSAGES","mergeCommitTitle":"MERGE_MESSAGE","mergeCommitMessage":"PR_TITLE"}`),
 		},
 	}
 	proc := NewProcessor(mock, nil)
@@ -2165,7 +2167,7 @@ func TestApplyMergeStrategyBatch_PairedSquashFields(t *testing.T) {
 	// The batch function must fetch the current title and include it.
 	mock := &gh.MockRunner{
 		Responses: map[string][]byte{
-			mergeCommitSettingsKey: []byte(`{"squash_merge_commit_title":"PR_TITLE","squash_merge_commit_message":"COMMIT_MESSAGES","merge_commit_title":"MERGE_MESSAGE","merge_commit_message":"PR_TITLE"}`),
+			mergeCommitSettingsKey: []byte(`{"autoMergeAllowed":false,"allowUpdateBranch":false,"squashMergeCommitTitle":"PR_TITLE","squashMergeCommitMessage":"COMMIT_MESSAGES","mergeCommitTitle":"MERGE_MESSAGE","mergeCommitMessage":"PR_TITLE"}`),
 		},
 	}
 	proc := NewProcessor(mock, nil)
@@ -2223,7 +2225,7 @@ func TestApplyMergeStrategyBatch_PairedMergeFields(t *testing.T) {
 	// must be fetched and sent together.
 	mock := &gh.MockRunner{
 		Responses: map[string][]byte{
-			mergeCommitSettingsKey: []byte(`{"squash_merge_commit_title":"COMMIT_OR_PR_TITLE","squash_merge_commit_message":"COMMIT_MESSAGES","merge_commit_title":"MERGE_MESSAGE","merge_commit_message":"PR_BODY"}`),
+			mergeCommitSettingsKey: []byte(`{"autoMergeAllowed":false,"allowUpdateBranch":false,"squashMergeCommitTitle":"COMMIT_OR_PR_TITLE","squashMergeCommitMessage":"COMMIT_MESSAGES","mergeCommitTitle":"MERGE_MESSAGE","mergeCommitMessage":"PR_BODY"}`),
 		},
 	}
 	proc := NewProcessor(mock, nil)
@@ -2352,7 +2354,7 @@ func TestApplyMergeStrategyBatch_BothPairsIncomplete_SingleFetch(t *testing.T) {
 	// once and both companions filled from that single response.
 	mock := &gh.MockRunner{
 		Responses: map[string][]byte{
-			mergeCommitSettingsKey: []byte(`{"squash_merge_commit_title":"PR_TITLE","squash_merge_commit_message":"COMMIT_MESSAGES","merge_commit_title":"MERGE_MESSAGE","merge_commit_message":"PR_TITLE"}`),
+			mergeCommitSettingsKey: []byte(`{"autoMergeAllowed":false,"allowUpdateBranch":false,"squashMergeCommitTitle":"PR_TITLE","squashMergeCommitMessage":"COMMIT_MESSAGES","mergeCommitTitle":"MERGE_MESSAGE","mergeCommitMessage":"PR_TITLE"}`),
 		},
 	}
 	proc := NewProcessor(mock, nil)
@@ -2396,13 +2398,14 @@ func TestApplyMergeStrategyBatch_BothPairsIncomplete_SingleFetch(t *testing.T) {
 	}
 }
 
-func TestApplyMergeStrategyBatch_NullCompanionSkipped(t *testing.T) {
-	// GitHub may return null for the companion. It must not be sent as the
-	// string "null" (or as an empty string); the PATCH carries only the diff.
+func TestApplyMergeStrategyBatch_UnreadableCompanionFails(t *testing.T) {
+	// A companion GitHub does not return is not guessed and not left out:
+	// the change fails before the PATCH, saying what could not be read.
 	for _, resp := range []string{
-		`{"squash_merge_commit_title":null}`,
-		`{"squash_merge_commit_title":""}`,
+		`{"autoMergeAllowed":false,"allowUpdateBranch":false,"squashMergeCommitTitle":null,"squashMergeCommitMessage":"COMMIT_MESSAGES","mergeCommitTitle":"MERGE_MESSAGE","mergeCommitMessage":"PR_TITLE"}`,
+		`{"autoMergeAllowed":false,"allowUpdateBranch":false,"squashMergeCommitTitle":"","squashMergeCommitMessage":"COMMIT_MESSAGES","mergeCommitTitle":"MERGE_MESSAGE","mergeCommitMessage":"PR_TITLE"}`,
 		`{}`,
+		`null`,
 	} {
 		t.Run(resp, func(t *testing.T) {
 			mock := &gh.MockRunner{
@@ -2424,18 +2427,11 @@ func TestApplyMergeStrategyBatch_NullCompanionSkipped(t *testing.T) {
 			}
 
 			results := proc.Apply(context.Background(), changes, []*manifest.Repository{repo}, noopProgressReporter{})
-			if results[0].Err != nil {
-				t.Fatalf("unexpected error: %v", results[0].Err)
+			if err := results[0].Err; err == nil || !strings.Contains(err.Error(), "GitHub did not return") || !strings.Contains(err.Error(), "squash_merge_commit_title") {
+				t.Fatalf("err = %v, want one that says squash_merge_commit_title was not returned", err)
 			}
-			if len(mock.Called) != 2 {
-				t.Fatalf("expected 2 gh calls, got %d: %v", len(mock.Called), mock.Called)
-			}
-			var payload map[string]any
-			if err := json.Unmarshal(mock.CalledStdin[1], &payload); err != nil {
-				t.Fatalf("failed to parse PATCH payload: %v", err)
-			}
-			if v, ok := payload["squash_merge_commit_title"]; ok {
-				t.Errorf("squash_merge_commit_title = %v, want it omitted", v)
+			if len(mock.Called) != 1 {
+				t.Errorf("expected no PATCH after the companion could not be read, got %d calls: %v", len(mock.Called), mock.Called)
 			}
 		})
 	}
@@ -2476,7 +2472,7 @@ func TestApplyMergeStrategyBatch_CompanionVerified(t *testing.T) {
 	const patchKey = "api repos/myorg/myrepo --method PATCH --header Content-Type: application/json --input -"
 	mock := &gh.MockRunner{
 		Responses: map[string][]byte{
-			mergeCommitSettingsKey: []byte(`{"squash_merge_commit_title":"PR_TITLE","squash_merge_commit_message":"COMMIT_MESSAGES"}`),
+			mergeCommitSettingsKey: []byte(`{"autoMergeAllowed":false,"allowUpdateBranch":false,"squashMergeCommitTitle":"PR_TITLE","squashMergeCommitMessage":"COMMIT_MESSAGES","mergeCommitTitle":"MERGE_MESSAGE","mergeCommitMessage":"PR_TITLE"}`),
 			patchKey:               []byte(`{"squash_merge_commit_title":"PR_TITLE","squash_merge_commit_message":"PR_BODY"}`),
 		},
 	}

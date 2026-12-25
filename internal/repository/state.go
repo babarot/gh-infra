@@ -221,10 +221,11 @@ func (p *Processor) FetchRepository(ctx context.Context, owner, name string, des
 	var (
 		// Initialize with safe defaults so that 403/404 fallback does not
 		// produce a destructive zero-value (e.g. has_pull_requests=false).
-		commitMsgSettings = commitMessageSettings{
+		prSettings = pullRequestSettings{
 			HasPullRequests:     true,
 			PullRequestCreation: manifest.PullRequestCreationAll,
 		}
+		merge                         mergeSettings
 		releaseImmutability           bool
 		vulnerabilityAlerts           bool
 		automatedSecurityFixes        bool
@@ -237,8 +238,9 @@ func (p *Processor) FetchRepository(ctx context.Context, owner, name string, des
 	// keys name. With a spec, a setting that cannot be read is an error (a
 	// 404 too, e.g. GHES without the feature: apply could not set it).
 	// Import leaves one that cannot be read (403, 404, 422, a response that
-	// does not parse, or a security_and_analysis that cannot be read) unread
-	// rather than at its default. Other errors (5xx) propagate.
+	// does not parse, or a security_and_analysis or merge settings GitHub
+	// does not return) unread rather than at its default. Other errors (5xx)
+	// propagate.
 	fetchSetting := func(what string, keys []string, fetch func() error) func() error {
 		return func() error {
 			status("fetching " + what + "...")
@@ -246,7 +248,7 @@ func (p *Processor) FetchRepository(ctx context.Context, owner, name string, des
 			if err == nil {
 				return nil
 			}
-			if !strict && (isIgnorableSubresourceError(err) || isParseError(err) || errors.Is(err, errSecurityAndAnalysisUnreadable) || errors.Is(err, errNotAdministered)) {
+			if !strict && (isIgnorableSubresourceError(err) || isParseError(err) || errors.Is(err, errSecurityAndAnalysisUnreadable) || errors.Is(err, errMergeSettingsUnreadable) || errors.Is(err, errNotAdministered)) {
 				for _, key := range keys {
 					_ = record(key, unreadSetting(err))
 				}
@@ -256,10 +258,9 @@ func (p *Processor) FetchRepository(ctx context.Context, owner, name string, des
 		}
 	}
 
-	if want(manifest.RepositorySpec.ManagesCommitMessageSettings) {
-		// Not available in gh repo view --json.
-		g.Go(fetchSetting("commit message settings", []string{
-			"features.pull_requests",
+	// Neither group is available in gh repo view --json.
+	if want(manifest.RepositorySpec.ManagesMergeSettings) {
+		g.Go(fetchSetting("merge settings", []string{
 			"merge_strategy.allow_auto_merge",
 			"merge_strategy.allow_update_branch",
 			"merge_strategy.merge_commit_message",
@@ -267,9 +268,19 @@ func (p *Processor) FetchRepository(ctx context.Context, owner, name string, des
 			"merge_strategy.squash_merge_commit_message",
 			"merge_strategy.squash_merge_commit_title",
 		}, func() error {
-			s, err := p.fetchCommitMessageSettings(ctx, owner, name)
+			s, err := p.fetchMergeSettings(ctx, owner, name)
 			if err == nil {
-				commitMsgSettings = s
+				merge = s
+			}
+			return err
+		}))
+	}
+
+	if want(manifest.RepositorySpec.ManagesPullRequestSettings) {
+		g.Go(fetchSetting("pull request settings", []string{"features.pull_requests"}, func() error {
+			s, err := p.fetchPullRequestSettings(ctx, owner, name)
+			if err == nil {
+				prSettings = s
 			}
 			return err
 		}))
@@ -348,14 +359,14 @@ func (p *Processor) FetchRepository(ctx context.Context, owner, name string, des
 	repo.Pages = pages
 	repo.Unread = unread
 	repo.ReleaseImmutability = releaseImmutability
-	repo.MergeStrategy.MergeCommitTitle = commitMsgSettings.MergeCommitTitle
-	repo.MergeStrategy.MergeCommitMessage = commitMsgSettings.MergeCommitMessage
-	repo.MergeStrategy.SquashMergeCommitTitle = commitMsgSettings.SquashMergeCommitTitle
-	repo.MergeStrategy.SquashMergeCommitMessage = commitMsgSettings.SquashMergeCommitMessage
-	repo.MergeStrategy.AllowAutoMerge = commitMsgSettings.AllowAutoMerge
-	repo.MergeStrategy.AllowUpdateBranch = commitMsgSettings.AllowUpdateBranch
-	repo.Features.PullRequests = commitMsgSettings.HasPullRequests
-	repo.Features.PullRequestCreation = commitMsgSettings.PullRequestCreation
+	repo.MergeStrategy.MergeCommitTitle = merge.MergeCommitTitle
+	repo.MergeStrategy.MergeCommitMessage = merge.MergeCommitMessage
+	repo.MergeStrategy.SquashMergeCommitTitle = merge.SquashMergeCommitTitle
+	repo.MergeStrategy.SquashMergeCommitMessage = merge.SquashMergeCommitMessage
+	repo.MergeStrategy.AllowAutoMerge = merge.AllowAutoMerge
+	repo.MergeStrategy.AllowUpdateBranch = merge.AllowUpdateBranch
+	repo.Features.PullRequests = prSettings.HasPullRequests
+	repo.Features.PullRequestCreation = prSettings.PullRequestCreation
 	repo.Security = CurrentSecurity{
 		VulnerabilityAlerts:           vulnerabilityAlerts,
 		AutomatedSecurityFixes:        automatedSecurityFixes,
@@ -428,72 +439,159 @@ func (p *Processor) fetchRepoSettings(ctx context.Context, owner, name string) (
 			AllowSquashMerge:       raw.SquashMergeAllowed,
 			AllowRebaseMerge:       raw.RebaseMergeAllowed,
 			AutoDeleteHeadBranches: raw.DeleteBranchOnMerge,
-			// Commit message string fields are populated later via
-			// fetchCommitMessageSettings in the FetchRepository errgroup.
+			// The other merge settings are populated later via
+			// fetchMergeSettings in the FetchRepository errgroup.
 		},
 	}, nil
 }
 
-type commitMessageSettings struct {
+// mergeSettings are the merge settings gh repo view does not return.
+type mergeSettings struct {
 	MergeCommitTitle         string
 	MergeCommitMessage       string
 	SquashMergeCommitTitle   string
 	SquashMergeCommitMessage string
 	AllowAutoMerge           bool
 	AllowUpdateBranch        bool
-	HasPullRequests          bool
-	PullRequestCreation      string
 }
 
-func (p *Processor) fetchCommitMessageSettings(ctx context.Context, owner, name string) (commitMessageSettings, error) {
-	out, err := p.runner.Run(ctx,
-		"api", fmt.Sprintf("repos/%s/%s", owner, name),
-		"--jq", "{squash_merge_commit_title,squash_merge_commit_message,merge_commit_title,merge_commit_message,allow_auto_merge,allow_update_branch,has_pull_requests,pull_request_creation_policy}",
-	)
+// mergeSettingsQuery reads the merge settings through GraphQL, which returns
+// them to any token that can read the repository. The REST API (GET
+// /repos/{owner}/{repo}) returns them only to a token that can push (Contents:
+// write) and answers null to any other, a read-only token that plans
+// included, with nothing to tell that from a value.
+const mergeSettingsQuery = `query($owner:String!,$name:String!){repository(owner:$owner,name:$name){autoMergeAllowed allowUpdateBranch squashMergeCommitTitle squashMergeCommitMessage mergeCommitTitle mergeCommitMessage}}`
+
+// mergeSettingsArgs is the gh command that runs mergeSettingsQuery.
+func mergeSettingsArgs(owner, name string) []string {
+	return []string{
+		"api", "graphql",
+		"-f", "query=" + mergeSettingsQuery,
+		"-f", "owner=" + owner,
+		"-f", "name=" + name,
+		"--jq", ".data.repository",
+	}
+}
+
+// errMergeSettingsUnreadable marks merge settings GitHub does not return: a
+// field left out or null, or a query GitHub answers with an error (a server
+// without one of the fields).
+var errMergeSettingsUnreadable = errors.New("cannot read the merge settings")
+
+// fetchMergeSettings returns the merge settings of mergeSettingsQuery. One
+// GitHub does not return is an error, never read as off or as its default.
+func (p *Processor) fetchMergeSettings(ctx context.Context, owner, name string) (mergeSettings, error) {
+	out, err := p.runner.Run(ctx, mergeSettingsArgs(owner, name)...)
 	if err != nil {
-		return commitMessageSettings{}, err
+		if msg, ok := graphQLAnswer(err); ok {
+			return mergeSettings{}, fmt.Errorf("%w: %s", errMergeSettingsUnreadable, msg)
+		}
+		return mergeSettings{}, err
 	}
 
 	var raw struct {
-		SquashMergeCommitTitle    *string `json:"squash_merge_commit_title"`
-		SquashMergeCommitMessage  *string `json:"squash_merge_commit_message"`
-		MergeCommitTitle          *string `json:"merge_commit_title"`
-		MergeCommitMessage        *string `json:"merge_commit_message"`
-		AllowAutoMerge            bool    `json:"allow_auto_merge"`
-		AllowUpdateBranch         bool    `json:"allow_update_branch"`
+		AutoMergeAllowed         *bool   `json:"autoMergeAllowed"`
+		AllowUpdateBranch        *bool   `json:"allowUpdateBranch"`
+		SquashMergeCommitTitle   *string `json:"squashMergeCommitTitle"`
+		SquashMergeCommitMessage *string `json:"squashMergeCommitMessage"`
+		MergeCommitTitle         *string `json:"mergeCommitTitle"`
+		MergeCommitMessage       *string `json:"mergeCommitMessage"`
+	}
+	if err := json.Unmarshal(out, &raw); err != nil {
+		return mergeSettings{}, err
+	}
+
+	var missing []string
+	flag := func(field string, v *bool) bool {
+		if v == nil {
+			missing = append(missing, field)
+			return false
+		}
+		return *v
+	}
+	text := func(field string, v *string) string {
+		if v == nil || *v == "" {
+			missing = append(missing, field)
+			return ""
+		}
+		return *v
+	}
+	s := mergeSettings{
+		AllowAutoMerge:           flag("allow_auto_merge", raw.AutoMergeAllowed),
+		AllowUpdateBranch:        flag("allow_update_branch", raw.AllowUpdateBranch),
+		SquashMergeCommitTitle:   text("squash_merge_commit_title", raw.SquashMergeCommitTitle),
+		SquashMergeCommitMessage: text("squash_merge_commit_message", raw.SquashMergeCommitMessage),
+		MergeCommitTitle:         text("merge_commit_title", raw.MergeCommitTitle),
+		MergeCommitMessage:       text("merge_commit_message", raw.MergeCommitMessage),
+	}
+	if len(missing) > 0 {
+		return mergeSettings{}, fmt.Errorf("%w: GitHub did not return %s", errMergeSettingsUnreadable, strings.Join(missing, ", "))
+	}
+	return s, nil
+}
+
+// graphQLAnswer returns the message of an error GitHub's GraphQL API answered
+// a gh api graphql call with (a field the server does not have, a resource
+// the token may not access), which gh prints as JSON on stdout. A rate limit,
+// which the runner waits for, and a request that got no answer are not one.
+func graphQLAnswer(err error) (string, bool) {
+	var exitErr *gh.ExitError
+	if !errors.As(err, &exitErr) || errors.Is(err, gh.ErrRateLimited) {
+		return "", false
+	}
+	var resp struct {
+		Errors []struct {
+			Type    string `json:"type"`
+			Message string `json:"message"`
+		} `json:"errors"`
+	}
+	if json.Unmarshal([]byte(exitErr.Stdout), &resp) != nil || len(resp.Errors) == 0 {
+		return "", false
+	}
+	msgs := make([]string, 0, len(resp.Errors))
+	for _, e := range resp.Errors {
+		if e.Type == "RATE_LIMITED" {
+			return "", false
+		}
+		msgs = append(msgs, e.Message)
+	}
+	return strings.Join(msgs, "; "), true
+}
+
+// pullRequestSettings are the pull request feature and its creation policy.
+type pullRequestSettings struct {
+	HasPullRequests     bool
+	PullRequestCreation string
+}
+
+// fetchPullRequestSettings reads them from the REST API, which returns both
+// to any token that can read the repository. A server without the feature
+// leaves them out: pull requests are then on, for everyone.
+func (p *Processor) fetchPullRequestSettings(ctx context.Context, owner, name string) (pullRequestSettings, error) {
+	out, err := p.runner.Run(ctx,
+		"api", fmt.Sprintf("repos/%s/%s", owner, name),
+		"--jq", "{has_pull_requests,pull_request_creation_policy}",
+	)
+	if err != nil {
+		return pullRequestSettings{}, err
+	}
+
+	var raw struct {
 		HasPullRequests           *bool   `json:"has_pull_requests"`
 		PullRequestCreationPolicy *string `json:"pull_request_creation_policy"`
 	}
 	if err := json.Unmarshal(out, &raw); err != nil {
-		return commitMessageSettings{}, err
+		return pullRequestSettings{}, err
 	}
 
-	deref := func(s *string, def string) string {
-		if s != nil && *s != "" {
-			return *s
-		}
-		return def
-	}
-
-	hasPR := true
+	s := pullRequestSettings{HasPullRequests: true, PullRequestCreation: manifest.PullRequestCreationAll}
 	if raw.HasPullRequests != nil {
-		hasPR = *raw.HasPullRequests
+		s.HasPullRequests = *raw.HasPullRequests
 	}
-	prCreation := manifest.PullRequestCreationAll
 	if raw.PullRequestCreationPolicy != nil && *raw.PullRequestCreationPolicy != "" {
-		prCreation = *raw.PullRequestCreationPolicy
+		s.PullRequestCreation = *raw.PullRequestCreationPolicy
 	}
-
-	return commitMessageSettings{
-		MergeCommitTitle:         deref(raw.MergeCommitTitle, "MERGE_MESSAGE"),
-		MergeCommitMessage:       deref(raw.MergeCommitMessage, "PR_TITLE"),
-		SquashMergeCommitTitle:   deref(raw.SquashMergeCommitTitle, "COMMIT_OR_PR_TITLE"),
-		SquashMergeCommitMessage: deref(raw.SquashMergeCommitMessage, "COMMIT_MESSAGES"),
-		AllowAutoMerge:           raw.AllowAutoMerge,
-		AllowUpdateBranch:        raw.AllowUpdateBranch,
-		HasPullRequests:          hasPR,
-		PullRequestCreation:      prCreation,
-	}, nil
+	return s, nil
 }
 
 func (p *Processor) fetchReleaseImmutability(ctx context.Context, owner, name string) (bool, error) {
@@ -1733,7 +1831,6 @@ var permissionFor = map[string]string{
 	"labels":                   "Issues",
 	"autolinks":                "Administration",
 	"milestones":               "Issues",
-	"commit message settings":  "Contents",
 	"release immutability":     "Administration",
 	"vulnerability alerts":     "Administration",
 	"automated security fixes": "Administration",

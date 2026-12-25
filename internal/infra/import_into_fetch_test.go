@@ -55,6 +55,9 @@ func (r *importRunner) Run(ctx context.Context, args ...string) ([]byte, error) 
 		return []byte("[]"), nil
 	case strings.HasSuffix(cmd, "--jq {admin: .permissions.admin, security_and_analysis}"):
 		return []byte(`{"admin":true,"security_and_analysis":{"secret_scanning":{"status":"disabled"},"secret_scanning_push_protection":{"status":"disabled"}}}`), nil
+	case strings.HasPrefix(cmd, "api graphql"):
+		// The merge settings, which GitHub's GraphQL API always returns.
+		return []byte(`{"autoMergeAllowed":false,"allowUpdateBranch":false,"squashMergeCommitTitle":"COMMIT_OR_PR_TITLE","squashMergeCommitMessage":"COMMIT_MESSAGES","mergeCommitTitle":"MERGE_MESSAGE","mergeCommitMessage":"PR_TITLE"}`), nil
 	case strings.Contains(cmd, "--jq {"):
 		return []byte("{}"), nil
 	case strings.Contains(cmd, "--jq"):

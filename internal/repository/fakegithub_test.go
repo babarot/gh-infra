@@ -524,6 +524,10 @@ func (f *fakeGitHub) api(body []byte, args []string) ([]byte, bool, error) {
 		}
 	}
 
+	if path == "graphql" {
+		return f.apiGraphQL(rest)
+	}
+
 	if path == "search/issues" {
 		if jq, _ := fakeFlag(rest, "--jq"); jq != `"\(.total_count) \(.items[0].updated_at // "")"` {
 			return nil, false, errUnknown
@@ -684,20 +688,17 @@ func (f *fakeGitHub) apiRepo(method string, body []byte, rest []string) ([]byte,
 			return mustJSON(map[string]any{"admin": !f.s.NotAdmin && !f.s.AppToken, "security_and_analysis": f.securityAndAnalysis()}), false, nil
 		}
 		all := mustJSONMap(*r)
-		var keys []string
-		switch jq {
-		case "{squash_merge_commit_title,squash_merge_commit_message,merge_commit_title,merge_commit_message,allow_auto_merge,allow_update_branch,has_pull_requests,pull_request_creation_policy}":
-			keys = []string{"squash_merge_commit_title", "squash_merge_commit_message", "merge_commit_title", "merge_commit_message", "allow_auto_merge", "allow_update_branch", "has_pull_requests", "pull_request_creation_policy"}
-		case "{squash_merge_commit_title,squash_merge_commit_message,merge_commit_title,merge_commit_message}":
-			keys = []string{"squash_merge_commit_title", "squash_merge_commit_message", "merge_commit_title", "merge_commit_message"}
-		default:
+		// The pull request settings are returned to any token. The merge
+		// settings are not read here: GET /repos answers null for them to a
+		// token that cannot push (observed), so gh-infra reads them through
+		// GraphQL (apiGraphQL).
+		if jq != "{has_pull_requests,pull_request_creation_policy}" {
 			return nil, false, errUnknown
 		}
-		out := map[string]any{}
-		for _, k := range keys {
-			out[k] = all[k]
-		}
-		return mustJSON(out), false, nil
+		return mustJSON(map[string]any{
+			"has_pull_requests":            all["has_pull_requests"],
+			"pull_request_creation_policy": all["pull_request_creation_policy"],
+		}), false, nil
 	case "PATCH":
 		fields := map[string]any{}
 		if body != nil {
@@ -766,6 +767,36 @@ func (f *fakeGitHub) apiRepo(method string, body []byte, rest []string) ([]byte,
 		return mustJSON(*r), true, nil
 	}
 	return nil, false, errUnknown
+}
+
+// apiGraphQL answers the one query gh-infra sends with gh api graphql: the
+// merge settings, which GitHub returns to any token that can read the
+// repository, one without push access included (observed with a workflow
+// token that has no permissions).
+func (f *fakeGitHub) apiGraphQL(rest []string) ([]byte, bool, error) {
+	fields := map[string]string{}
+	for i, a := range rest {
+		if a == "-f" && i+1 < len(rest) {
+			k, v, _ := strings.Cut(rest[i+1], "=")
+			fields[k] = v
+		}
+	}
+	jq, _ := fakeFlag(rest, "--jq")
+	if fields["query"] != mergeSettingsQuery || jq != ".data.repository" || len(fields) != 3 {
+		return nil, false, errUnknown
+	}
+	if fields["owner"]+"/"+fields["name"] != f.fullName() {
+		return nil, false, errUnknown
+	}
+	r := f.s.Repo
+	return mustJSON(map[string]any{
+		"autoMergeAllowed":         r.AllowAutoMerge,
+		"allowUpdateBranch":        r.AllowUpdateBranch,
+		"squashMergeCommitTitle":   r.SquashMergeCommitTitle,
+		"squashMergeCommitMessage": r.SquashMergeCommitMessage,
+		"mergeCommitTitle":         r.MergeCommitTitle,
+		"mergeCommitMessage":       r.MergeCommitMessage,
+	}), false, nil
 }
 
 // securityAndAnalysis is security_and_analysis as GitHub returns it, nil

@@ -32,7 +32,6 @@ func TestImportUnreadableSettings(t *testing.T) {
 		selectedCmd   = "api repos/o/r/actions/permissions/selected-actions"
 		forkPRCmd     = "api repos/o/r/actions/permissions/fork-pr-contributor-approval"
 		forkWFCmd     = "api repos/o/r/actions/permissions/fork-pr-workflows-private-repos"
-		repoCmd       = "api repos/o/r --jq {squash_merge_commit_title,squash_merge_commit_message,merge_commit_title,merge_commit_message,allow_auto_merge,allow_update_branch,has_pull_requests,pull_request_creation_policy}"
 		immutableCmd  = "api repos/o/r/immutable-releases"
 		alertsCmd     = "api repos/o/r/vulnerability-alerts"
 		fixesCmd      = "api repos/o/r/automated-security-fixes"
@@ -40,10 +39,24 @@ func TestImportUnreadableSettings(t *testing.T) {
 		analysisCmd   = "api repos/o/r --jq {admin: .permissions.admin, security_and_analysis}"
 		autolinksCmd  = "api repos/o/r/autolinks"
 	)
+	mergeCmd := mergeSettingsCmd("o", "r")
+	pullRequestCmd := pullRequestSettingsCmd("o", "r")
 	forbidden := fakeStatus(gh.ErrForbidden, "Resource not accessible by personal access token")
 	notFound := fakeStatus(gh.ErrNotFound, "Not Found")
 	invalid := fakeStatus(gh.ErrValidation, "Validation Failed")
 	serverError := fmt.Errorf("HTTP 502: Bad Gateway")
+
+	mergeKeys := []string{
+		"merge_strategy.allow_auto_merge", "merge_strategy.allow_update_branch",
+		"merge_strategy.merge_commit_message", "merge_strategy.merge_commit_title",
+		"merge_strategy.squash_merge_commit_message", "merge_strategy.squash_merge_commit_title",
+	}
+	// The pull request settings are read apart from them, and still written.
+	noMergeSettings := func(s manifest.RepositorySpec) bool {
+		m := s.MergeStrategy
+		return s.Features.PullRequests != nil && m.AllowAutoMerge == nil && m.AllowUpdateBranch == nil && m.MergeCommitTitle == nil &&
+			m.MergeCommitMessage == nil && m.SquashMergeCommitTitle == nil && m.SquashMergeCommitMessage == nil
+	}
 
 	for _, tt := range []struct {
 		name   string
@@ -113,15 +126,13 @@ func TestImportUnreadableSettings(t *testing.T) {
 			absent: func(s manifest.RepositorySpec) bool { return s.Actions == nil }},
 		// The settings read one by one are left out rather than written at
 		// their defaults.
-		{name: "commit message settings 403", cmd: repoCmd, err: forbidden, unread: []string{
-			"features.pull_requests", "merge_strategy.allow_auto_merge", "merge_strategy.allow_update_branch",
-			"merge_strategy.merge_commit_message", "merge_strategy.merge_commit_title",
-			"merge_strategy.squash_merge_commit_message", "merge_strategy.squash_merge_commit_title",
-		}, absent: func(s manifest.RepositorySpec) bool {
-			m := s.MergeStrategy
-			return s.Features.PullRequests == nil && m.AllowAutoMerge == nil && m.AllowUpdateBranch == nil && m.MergeCommitTitle == nil &&
-				m.MergeCommitMessage == nil && m.SquashMergeCommitTitle == nil && m.SquashMergeCommitMessage == nil
-		}},
+		{name: "merge settings 403", cmd: mergeCmd, err: forbidden, unread: mergeKeys, absent: noMergeSettings},
+		// Never written as off or as GitHub's defaults.
+		{name: "merge settings not returned", cmd: mergeCmd, out: []byte(`{"autoMergeAllowed":null,"allowUpdateBranch":null,"squashMergeCommitTitle":null,"squashMergeCommitMessage":null,"mergeCommitTitle":null,"mergeCommitMessage":null}`),
+			unread: mergeKeys, absent: noMergeSettings},
+		{name: "merge settings unparsable", cmd: mergeCmd, unread: mergeKeys, absent: noMergeSettings},
+		{name: "pull request settings 403", cmd: pullRequestCmd, err: forbidden, unread: []string{"features.pull_requests"},
+			absent: func(s manifest.RepositorySpec) bool { return s.Features.PullRequests == nil }},
 		{name: "release immutability 403", cmd: immutableCmd, err: forbidden, unread: []string{"release_immutability"},
 			absent: func(s manifest.RepositorySpec) bool { return s.ReleaseImmutability == nil }},
 		{name: "release immutability unparsable", cmd: immutableCmd, unread: []string{"release_immutability"},

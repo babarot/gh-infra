@@ -48,17 +48,20 @@ func (s RepositorySpec) ManagesActionsPolicies() bool {
 	return s.ActionsPoliciesSet || len(s.ActionsPolicies) > 0
 }
 
-// ManagesCommitMessageSettings reports whether any setting read from
-// GET /repos/{owner}/{repo} (rather than gh repo view) is managed: auto-merge,
-// branch update suggestions, the merge and squash commit title and message, and pull requests.
-func (s RepositorySpec) ManagesCommitMessageSettings() bool {
-	if m := s.MergeStrategy; m != nil {
-		if m.AllowAutoMerge != nil || m.AllowUpdateBranch != nil ||
-			m.MergeCommitTitle != nil || m.MergeCommitMessage != nil ||
-			m.SquashMergeCommitTitle != nil || m.SquashMergeCommitMessage != nil {
-			return true
-		}
-	}
+// ManagesMergeSettings reports whether any merge setting gh repo view does
+// not return is managed: auto-merge, branch update suggestions, and the merge
+// and squash commit title and message. They are read with a request of their
+// own (GraphQL: GitHub's REST API returns them only to a token that can push).
+func (s RepositorySpec) ManagesMergeSettings() bool {
+	m := s.MergeStrategy
+	return m != nil && (m.AllowAutoMerge != nil || m.AllowUpdateBranch != nil ||
+		m.MergeCommitTitle != nil || m.MergeCommitMessage != nil ||
+		m.SquashMergeCommitTitle != nil || m.SquashMergeCommitMessage != nil)
+}
+
+// ManagesPullRequestSettings reports whether the pull request feature or its
+// creation policy is managed, both read from GET /repos/{owner}/{repo}.
+func (s RepositorySpec) ManagesPullRequestSettings() bool {
 	return s.Features != nil && s.Features.PullRequests != nil
 }
 

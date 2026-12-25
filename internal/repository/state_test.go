@@ -43,13 +43,15 @@ func TestFetchRepository(t *testing.T) {
 				"deleteBranchOnMerge": true,
 				"defaultBranchRef": {"name": "main"}
 			}`),
-			"api repos/myorg/myrepo --jq {squash_merge_commit_title,squash_merge_commit_message,merge_commit_title,merge_commit_message,allow_auto_merge,allow_update_branch,has_pull_requests,pull_request_creation_policy}": []byte(`{
-				"squash_merge_commit_title": "PR_TITLE",
-				"squash_merge_commit_message": "COMMIT_MESSAGES",
-				"merge_commit_title": "MERGE_MESSAGE",
-				"merge_commit_message": "PR_BODY",
-				"allow_auto_merge": false,
-				"allow_update_branch": true,
+			mergeSettingsCmd("myorg", "myrepo"): []byte(`{
+				"squashMergeCommitTitle": "PR_TITLE",
+				"squashMergeCommitMessage": "COMMIT_MESSAGES",
+				"mergeCommitTitle": "MERGE_MESSAGE",
+				"mergeCommitMessage": "PR_BODY",
+				"autoMergeAllowed": false,
+				"allowUpdateBranch": true
+			}`),
+			pullRequestSettingsCmd("myorg", "myrepo"): []byte(`{
 				"has_pull_requests": true,
 				"pull_request_creation_policy": "collaborators_only"
 			}`),
@@ -318,44 +320,6 @@ func TestFetchVariables(t *testing.T) {
 	})
 }
 
-func TestFetchCommitMessageSettings_NullValues(t *testing.T) {
-	mock := &gh.MockRunner{
-		Responses: map[string][]byte{
-			"api repos/myorg/myrepo --jq {squash_merge_commit_title,squash_merge_commit_message,merge_commit_title,merge_commit_message,allow_auto_merge,allow_update_branch,has_pull_requests,pull_request_creation_policy}": []byte(`{
-				"squash_merge_commit_title": null,
-				"squash_merge_commit_message": null,
-				"merge_commit_title": null,
-				"merge_commit_message": null
-			}`),
-		},
-	}
-
-	p := NewProcessor(mock, nil)
-	settings, err := p.fetchCommitMessageSettings(context.Background(), "myorg", "myrepo")
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
-
-	if settings.MergeCommitTitle != "MERGE_MESSAGE" {
-		t.Errorf("MergeCommitTitle = %q, want MERGE_MESSAGE", settings.MergeCommitTitle)
-	}
-	if settings.MergeCommitMessage != "PR_TITLE" {
-		t.Errorf("MergeCommitMessage = %q, want PR_TITLE", settings.MergeCommitMessage)
-	}
-	if settings.SquashMergeCommitTitle != "COMMIT_OR_PR_TITLE" {
-		t.Errorf("SquashMergeCommitTitle = %q, want COMMIT_OR_PR_TITLE", settings.SquashMergeCommitTitle)
-	}
-	if settings.SquashMergeCommitMessage != "COMMIT_MESSAGES" {
-		t.Errorf("SquashMergeCommitMessage = %q, want COMMIT_MESSAGES", settings.SquashMergeCommitMessage)
-	}
-	if !settings.HasPullRequests {
-		t.Error("HasPullRequests should default to true when absent")
-	}
-	if settings.PullRequestCreation != "all" {
-		t.Errorf("PullRequestCreation = %q, want all (default)", settings.PullRequestCreation)
-	}
-}
-
 func TestCurrentState_FullName(t *testing.T) {
 	s := &CurrentState{Owner: "myorg", Name: "myrepo"}
 	if got := s.FullName(); got != "myorg/myrepo" {
@@ -383,12 +347,15 @@ func TestFetchRepoSettings_FetchErrorHandling(t *testing.T) {
 			"deleteBranchOnMerge": true,
 			"defaultBranchRef": {"name": "main"}
 		}`),
-		"api repos/myorg/myrepo --jq {squash_merge_commit_title,squash_merge_commit_message,merge_commit_title,merge_commit_message,allow_auto_merge,allow_update_branch,has_pull_requests,pull_request_creation_policy}": []byte(`{
-			"squash_merge_commit_title": "PR_TITLE",
-			"squash_merge_commit_message": "COMMIT_MESSAGES",
-			"merge_commit_title": "MERGE_MESSAGE",
-			"merge_commit_message": "PR_BODY"
+		mergeSettingsCmd("myorg", "myrepo"): []byte(`{
+			"squashMergeCommitTitle": "PR_TITLE",
+			"squashMergeCommitMessage": "COMMIT_MESSAGES",
+			"mergeCommitTitle": "MERGE_MESSAGE",
+			"mergeCommitMessage": "PR_BODY",
+			"autoMergeAllowed": false,
+			"allowUpdateBranch": false
 		}`),
+		pullRequestSettingsCmd("myorg", "myrepo"):                []byte(`{"has_pull_requests": true, "pull_request_creation_policy": "all"}`),
 		"api repos/myorg/myrepo/immutable-releases":              []byte(`{"enabled": false}`),
 		"api repos/myorg/myrepo/automated-security-fixes":        []byte(`{"enabled": false, "paused": false}`),
 		"api repos/myorg/myrepo/private-vulnerability-reporting": []byte(`{"enabled": false}`),
@@ -397,15 +364,15 @@ func TestFetchRepoSettings_FetchErrorHandling(t *testing.T) {
 		"api repos/myorg/myrepo/environments --paginate --slurp":                               []byte(`[{"total_count":0,"environments":[]}]`),
 	}
 
-	t.Run("commit message settings 404 is ignored", func(t *testing.T) {
+	t.Run("merge settings 404 is ignored", func(t *testing.T) {
 		responses := make(map[string][]byte)
 		maps.Copy(responses, baseResponses)
-		delete(responses, "api repos/myorg/myrepo --jq {squash_merge_commit_title,squash_merge_commit_message,merge_commit_title,merge_commit_message,allow_auto_merge,allow_update_branch,has_pull_requests,pull_request_creation_policy}")
+		delete(responses, mergeSettingsCmd("myorg", "myrepo"))
 
 		mock := &gh.MockRunner{
 			Responses: responses,
 			Errors: map[string]error{
-				"api repos/myorg/myrepo --jq {squash_merge_commit_title,squash_merge_commit_message,merge_commit_title,merge_commit_message,allow_auto_merge,allow_update_branch,has_pull_requests,pull_request_creation_policy}": fmt.Errorf("%w: api error", gh.ErrNotFound),
+				mergeSettingsCmd("myorg", "myrepo"): fmt.Errorf("%w: api error", gh.ErrNotFound),
 			},
 		}
 		p := NewProcessor(mock, nil)
@@ -439,15 +406,15 @@ func TestFetchRepoSettings_FetchErrorHandling(t *testing.T) {
 		}
 	})
 
-	t.Run("commit message settings 500 propagates error", func(t *testing.T) {
+	t.Run("merge settings 500 propagates error", func(t *testing.T) {
 		responses := make(map[string][]byte)
 		maps.Copy(responses, baseResponses)
-		delete(responses, "api repos/myorg/myrepo --jq {squash_merge_commit_title,squash_merge_commit_message,merge_commit_title,merge_commit_message,allow_auto_merge,allow_update_branch,has_pull_requests,pull_request_creation_policy}")
+		delete(responses, mergeSettingsCmd("myorg", "myrepo"))
 
 		mock := &gh.MockRunner{
 			Responses: responses,
 			Errors: map[string]error{
-				"api repos/myorg/myrepo --jq {squash_merge_commit_title,squash_merge_commit_message,merge_commit_title,merge_commit_message,allow_auto_merge,allow_update_branch,has_pull_requests,pull_request_creation_policy}": fmt.Errorf("internal server error"),
+				mergeSettingsCmd("myorg", "myrepo"): fmt.Errorf("internal server error"),
 			},
 		}
 		p := NewProcessor(mock, nil)
@@ -455,8 +422,8 @@ func TestFetchRepoSettings_FetchErrorHandling(t *testing.T) {
 		if err == nil {
 			t.Fatal("expected error for 500, got nil")
 		}
-		if !strings.Contains(err.Error(), "fetch commit message settings") {
-			t.Errorf("expected 'fetch commit message settings' in error, got: %v", err)
+		if !strings.Contains(err.Error(), "fetch merge settings") {
+			t.Errorf("expected 'fetch merge settings' in error, got: %v", err)
 		}
 	})
 

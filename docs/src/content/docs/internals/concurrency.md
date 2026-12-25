@@ -63,7 +63,7 @@ flowchart TB
 **Implementation:** `internal/repository/plan.go` `Plan()` via `parallel.Map`
 
 - `parallel.Map` spawns a fixed pool of 10 worker goroutines that pull jobs from a channel
-- Each worker calls `Fetcher.FetchRepository()`, which internally uses `errgroup` to parallelize sub-fetches (branch protection, rulesets, secrets, variables, actions, commit message settings, release immutability, security endpoints)
+- Each worker calls `Fetcher.FetchRepository()`, which internally uses `errgroup` to parallelize sub-fetches (branch protection, rulesets, secrets, variables, actions, merge settings, pull request settings, release immutability, security endpoints)
 - Within `fetchBranchProtection` and `fetchRulesets`, per-branch and per-ruleset detail fetches are themselves parallelized with `parallel.Map` (capped at `DefaultConcurrency`)
 - Spinner display via `ui.RunRefresh` shows per-repo progress (✓/✗)
 - Results are written to a pre-allocated slice by index — no mutex needed for the result array itself
@@ -255,7 +255,8 @@ During `plan`, each repository triggers the following API calls:
 | API Call | Count | Notes |
 |----------|-------|-------|
 | `gh repo view` (GraphQL) | 1 | General settings, topics, merge strategy |
-| `GET /repos/{owner}/{repo}` | 1 | Commit message title/body settings |
+| `gh api graphql` | 1 | Auto-merge, branch update suggestions, merge and squash commit title and message (the REST API returns these only to a token that can push) |
+| `GET /repos/{owner}/{repo}` | 1 | Pull request feature and creation policy |
 | `GET /repos/{owner}/{repo}/immutable-releases` | 1 | Release immutability |
 | `GET /repos/{owner}/{repo}/vulnerability-alerts` | 1 | Dependabot vulnerability alerts |
 | `GET /repos/{owner}/{repo}/automated-security-fixes` | 1 | Dependabot security updates |

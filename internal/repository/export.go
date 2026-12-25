@@ -287,8 +287,7 @@ func exportSecurity(r *CurrentState) *manifest.Security {
 
 func exportFeatures(r *CurrentState) *manifest.Features {
 	var pr *manifest.PullRequests
-	// Read from GET /repos with the commit message settings; left out when
-	// that could not be read.
+	// Read from GET /repos; left out when that could not be read.
 	if _, unread := r.Unread["features.pull_requests"]; !unread {
 		pr = &manifest.PullRequests{
 			Enabled: manifest.Ptr(r.Features.PullRequests),

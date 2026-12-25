@@ -17,8 +17,9 @@ import (
 func scopeResponses(visibility string) map[string][]byte {
 	return map[string][]byte{
 		"api repos/myorg/myrepo/environments --paginate --slurp": []byte(`[{"total_count":0,"environments":[]}]`),
-		repoViewKey: []byte(`{"visibility":"` + visibility + `"}`),
-		"api repos/myorg/myrepo --jq {squash_merge_commit_title,squash_merge_commit_message,merge_commit_title,merge_commit_message,allow_auto_merge,allow_update_branch,has_pull_requests,pull_request_creation_policy}": []byte(`{}`),
+		repoViewKey:                                                                      []byte(`{"visibility":"` + visibility + `"}`),
+		mergeSettingsCmd("myorg", "myrepo"):                                              []byte(mergeSettingsJSON),
+		pullRequestSettingsCmd("myorg", "myrepo"):                                        []byte(`{}`),
 		"api repos/myorg/myrepo/immutable-releases":                                      []byte(`{"enabled": false}`),
 		"api repos/myorg/myrepo/automated-security-fixes":                                []byte(`{"enabled": false}`),
 		"api repos/myorg/myrepo/private-vulnerability-reporting":                         []byte(`{"enabled": false}`),
@@ -86,8 +87,10 @@ func fetchedGroups(called [][]string) []string {
 			add("fork_pr_workflows")
 		case strings.Contains(c, "/actions/permissions"):
 			add("actions")
-		case strings.Contains(c, "allow_auto_merge"):
-			add("commit_message_settings")
+		case strings.HasPrefix(c, "api graphql"):
+			add("merge_settings")
+		case strings.Contains(c, "has_pull_requests"):
+			add("pull_request_settings")
 		case strings.Contains(c, "immutable-releases"):
 			add("release_immutability")
 		case strings.Contains(c, "vulnerability-alerts"):
@@ -124,9 +127,9 @@ func TestFetchRepository_FetchesOnlyManagedSettings(t *testing.T) {
 		{"actions", manifest.RepositorySpec{Actions: &manifest.Actions{Enabled: yes}}, []string{"actions"}},
 		{"fork PR workflows", manifest.RepositorySpec{Visibility: manifest.Ptr("private"), Actions: &manifest.Actions{Enabled: yes, ForkPRWorkflows: &manifest.ForkPRWorkflows{SendSecretsAndVariables: yes}}}, []string{"actions", "fork_pr_workflows"}},
 		{"merge commits", manifest.RepositorySpec{MergeStrategy: &manifest.MergeStrategy{AllowMergeCommit: yes}}, nil},
-		{"auto merge", manifest.RepositorySpec{MergeStrategy: &manifest.MergeStrategy{AllowAutoMerge: yes}}, []string{"commit_message_settings"}},
-		{"update branch", manifest.RepositorySpec{MergeStrategy: &manifest.MergeStrategy{AllowUpdateBranch: yes}}, []string{"commit_message_settings"}},
-		{"pull requests", manifest.RepositorySpec{Features: &manifest.Features{PullRequests: &manifest.PullRequests{Enabled: yes}}}, []string{"commit_message_settings"}},
+		{"auto merge", manifest.RepositorySpec{MergeStrategy: &manifest.MergeStrategy{AllowAutoMerge: yes}}, []string{"merge_settings"}},
+		{"update branch", manifest.RepositorySpec{MergeStrategy: &manifest.MergeStrategy{AllowUpdateBranch: yes}}, []string{"merge_settings"}},
+		{"pull requests", manifest.RepositorySpec{Features: &manifest.Features{PullRequests: &manifest.PullRequests{Enabled: yes}}}, []string{"pull_request_settings"}},
 		{"wiki", manifest.RepositorySpec{Features: &manifest.Features{Wiki: yes}}, nil},
 		{"automated security fixes need alerts", manifest.RepositorySpec{Security: &manifest.Security{AutomatedSecurityFixes: yes}},
 			[]string{"automated_security_fixes", "vulnerability_alerts"}},
@@ -195,8 +198,8 @@ func TestFetchRepository_FetchesOnlyManagedSettings(t *testing.T) {
 		if _, err := NewProcessor(mock, nil).FetchRepository(context.Background(), "myorg", "myrepo", nil, nil); err != nil {
 			t.Fatal(err)
 		}
-		if got := fetchedGroups(mock.Called); len(got) != 18 {
-			t.Errorf("fetched %v, want all 18 groups", got)
+		if got := fetchedGroups(mock.Called); len(got) != 19 {
+			t.Errorf("fetched %v, want all 19 groups", got)
 		}
 	})
 }
