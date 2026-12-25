@@ -296,8 +296,8 @@ func TestApplyProperties(t *testing.T) {
 }
 
 // checkApplyProperties plans and applies repo against a fake GitHub in state
-// s, and checks the three properties.
-func checkApplyProperties(t *testing.T, s fakeState, repo *manifest.Repository, noPlan bool) {
+// s, and checks the three properties. It returns the state after the apply.
+func checkApplyProperties(t *testing.T, s fakeState, repo *manifest.Repository, noPlan bool) fakeState {
 	t.Helper()
 	ctx := context.Background()
 	fake := newFakeGitHub(repo.Metadata.Owner, repo.Metadata.Name, s)
@@ -354,6 +354,7 @@ func checkApplyProperties(t *testing.T, s fakeState, repo *manifest.Repository, 
 	if len(fake.writes) != writes {
 		t.Errorf("plan wrote to GitHub: %v", fake.writes[writes:])
 	}
+	return after
 }
 
 func specHasSecret(spec manifest.RepositorySpec, name string) bool {

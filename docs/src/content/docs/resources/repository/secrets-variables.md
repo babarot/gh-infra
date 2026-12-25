@@ -19,7 +19,11 @@ spec:
 
 `${ENV_DEPLOY_TOKEN}` is resolved from the environment where `gh infra apply` runs — your terminal or CI environment.
 
-Only variables with the `ENV_` prefix are expanded, so a manifest cannot copy arbitrary variables (such as `GH_TOKEN`) from the apply environment into a secret. `plan` and `apply` fail if a secret references a variable without the `ENV_` prefix, or if a referenced `ENV_*` variable is unset or empty.
+Only variables with the `ENV_` prefix are expanded, so a manifest cannot copy arbitrary variables (such as `GH_TOKEN`) from the apply environment into a secret. `validate`, `plan` and `apply` fail if a secret references a variable without the `ENV_` prefix, or if a reference is malformed (a `${` without its closing `}`, or an empty `${}`).
+
+Only `apply` looks at the variables themselves: it fails if a referenced `ENV_*` variable is unset or empty. `validate` and `plan` do not need the secrets, so a pull request job can run them without.
+
+The value of a variable is used as it is, for every repository that inherits the secret from the `defaults` of a `RepositorySet` too: a `$` or `${...}` in it is not expanded again.
 
 ### Limitations
 
