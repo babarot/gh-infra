@@ -234,6 +234,8 @@ An entry cannot drop single default items. When the repository has only some of 
       ⚠ labels      in defaults but not on GitHub: kind/docs (an entry cannot drop default items, so plan will create them)
 ```
 
+The same goes for a branch that does not require pull requests while the defaults set `required_reviews` for it: any value of `required_reviews` [requires them](../../resources/repository/branch-protection/#requiring-pull-requests), so an entry cannot take it back, and import shows a warning for `branch_protection.<pattern>`. When only `dismiss_stale_reviews: true` or `require_code_owner_reviews: true` of the defaults requires them, import writes `false` in the entry.
+
 ### What Gets Skipped
 
 | Source | Reason |

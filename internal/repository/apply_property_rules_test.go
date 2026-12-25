@@ -106,6 +106,7 @@ func flattenRulesets(out map[string]string, rulesets []*fakeRuleset) {
 
 // branchProtectionPaths maps a planned branch protection field to its state.
 var branchProtectionPaths = map[string]string{
+	"pull_request":                   ".required_pull_request_reviews",
 	"required_reviews":               ".required_pull_request_reviews.required_approving_review_count",
 	"dismiss_stale_reviews":          ".required_pull_request_reviews.dismiss_stale_reviews",
 	"require_code_owner_reviews":     ".required_pull_request_reviews.require_code_owner_reviews",
@@ -289,6 +290,27 @@ func TestApplyPropertiesBranchProtectionAndRulesets(t *testing.T) {
 		}}}},
 		{name: "reviews added to a protection without them", spec: manifest.RepositorySpec{BranchProtection: []manifest.BranchProtection{{
 			Pattern: "develop", RequiredReviews: iptr(1), RequireCodeOwnerReviews: bptr(true),
+		}}}},
+		// develop does not require pull requests.
+		{name: "pull requests required with no approval", spec: manifest.RepositorySpec{BranchProtection: []manifest.BranchProtection{{
+			Pattern: "develop", RequiredReviews: iptr(0),
+		}}}},
+		{name: "pull requests required and another field", spec: manifest.RepositorySpec{BranchProtection: []manifest.BranchProtection{{
+			Pattern: "develop", RequiredReviews: iptr(0), DismissStaleReviews: bptr(false), RequireCodeOwnerReviews: bptr(false), EnforceAdmins: bptr(true),
+		}}}},
+		{name: "review settings off without a pull request rule", noPlan: true, spec: manifest.RepositorySpec{BranchProtection: []manifest.BranchProtection{{
+			Pattern: "develop", DismissStaleReviews: bptr(false), RequireCodeOwnerReviews: bptr(false),
+		}}}},
+		{name: "review settings off and another field", spec: manifest.RepositorySpec{BranchProtection: []manifest.BranchProtection{{
+			Pattern: "develop", DismissStaleReviews: bptr(false), EnforceAdmins: bptr(true),
+		}}}},
+		{name: "pull requests already required with no approval", noPlan: true, state: func(s *fakeState) {
+			s.Protections["develop"].Reviews = &fakeReviews{}
+		}, spec: manifest.RepositorySpec{BranchProtection: []manifest.BranchProtection{{
+			Pattern: "develop", RequiredReviews: iptr(0), DismissStaleReviews: bptr(false),
+		}}}},
+		{name: "a new protection with review settings off", spec: manifest.RepositorySpec{BranchProtection: []manifest.BranchProtection{{
+			Pattern: "release", DismissStaleReviews: bptr(false), EnforceAdmins: bptr(true),
 		}}}},
 		{name: "status check contexts", spec: manifest.RepositorySpec{BranchProtection: []manifest.BranchProtection{{
 			Pattern: "main", RequireStatusChecks: &manifest.StatusChecks{Strict: true, Contexts: []string{"ci", "test"}},

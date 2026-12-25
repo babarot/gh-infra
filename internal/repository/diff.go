@@ -697,9 +697,7 @@ func diffBranchProtection(name string, desired *manifest.Repository, current *Cu
 			children := []Change{
 				{Type: ChangeCreate, Field: "pattern", NewValue: dbp.Pattern},
 			}
-			appendIfSet(&children, "required_reviews", dbp.RequiredReviews)
-			appendIfSet(&children, "dismiss_stale_reviews", dbp.DismissStaleReviews)
-			appendIfSet(&children, "require_code_owner_reviews", dbp.RequireCodeOwnerReviews)
+			appendPullRequestRule(&children, dbp)
 			appendIfSet(&children, "enforce_admins", dbp.EnforceAdmins)
 			appendIfSet(&children, "restrict_pushes", dbp.RestrictPushes)
 			appendIfSet(&children, "allow_force_pushes", dbp.AllowForcePushes)
@@ -726,9 +724,13 @@ func diffBranchProtection(name string, desired *manifest.Repository, current *Cu
 		}
 
 		var fieldChanges []Change
-		appendChildChanged(&fieldChanges, "required_reviews", dbp.RequiredReviews, cbp.RequiredReviews)
-		appendChildChanged(&fieldChanges, "dismiss_stale_reviews", dbp.DismissStaleReviews, cbp.DismissStaleReviews)
-		appendChildChanged(&fieldChanges, "require_code_owner_reviews", dbp.RequireCodeOwnerReviews, cbp.RequireCodeOwnerReviews)
+		if pr := cbp.PullRequest; pr != nil {
+			appendChildChanged(&fieldChanges, "required_reviews", dbp.RequiredReviews, pr.RequiredReviews)
+			appendChildChanged(&fieldChanges, "dismiss_stale_reviews", dbp.DismissStaleReviews, pr.DismissStaleReviews)
+			appendChildChanged(&fieldChanges, "require_code_owner_reviews", dbp.RequireCodeOwnerReviews, pr.RequireCodeOwnerReviews)
+		} else if dbp.RequiresPullRequest() {
+			appendPullRequestRule(&fieldChanges, dbp)
+		}
 		// On a protected branch, what the manifest leaves out keeps its
 		// current value (apply builds the update from the current
 		// protection), so only what it sets is compared.
@@ -795,6 +797,19 @@ func diffBranchProtection(name string, desired *manifest.Repository, current *Cu
 	}
 
 	return changes
+}
+
+// appendPullRequestRule appends the changes of a branch that does not require
+// pull requests yet: that it will, when bp asks for it, since the branch then
+// refuses direct pushes, which required_reviews: 0 alone would not say; then
+// the fields bp sets.
+func appendPullRequestRule(children *[]Change, bp manifest.BranchProtection) {
+	if bp.RequiresPullRequest() {
+		*children = append(*children, Change{Type: ChangeCreate, Field: "pull_request", NewValue: "enabled"})
+	}
+	appendIfSet(children, "required_reviews", bp.RequiredReviews)
+	appendIfSet(children, "dismiss_stale_reviews", bp.DismissStaleReviews)
+	appendIfSet(children, "require_code_owner_reviews", bp.RequireCodeOwnerReviews)
 }
 
 func diffRulesets(ctx context.Context, name string, desired *manifest.Repository, current *CurrentState, resolver *manifest.Resolver) []Change {
@@ -1098,10 +1113,21 @@ func rsDeleteChildren(rs *CurrentRuleset) []Change {
 	return deleteChildrenFromFields(rs, rulesetDeleteFields)
 }
 
+// pullRequestDeleteField shows a field of the pull request rule, and nothing
+// when the branch does not require pull requests.
+func pullRequestDeleteField(field string, value func(*CurrentPullRequestRule) any) deleteField[*CurrentBranchProtection] {
+	return deleteField[*CurrentBranchProtection]{Field: field, Value: func(bp *CurrentBranchProtection) (any, bool) {
+		if bp.PullRequest == nil {
+			return nil, false
+		}
+		return value(bp.PullRequest), true
+	}}
+}
+
 var branchProtectionDeleteFields = []deleteField[*CurrentBranchProtection]{
-	{Field: "required_reviews", Value: func(bp *CurrentBranchProtection) (any, bool) { return bp.RequiredReviews, true }},
-	{Field: "dismiss_stale_reviews", Value: func(bp *CurrentBranchProtection) (any, bool) { return bp.DismissStaleReviews, true }},
-	{Field: "require_code_owner_reviews", Value: func(bp *CurrentBranchProtection) (any, bool) { return bp.RequireCodeOwnerReviews, true }},
+	pullRequestDeleteField("required_reviews", func(pr *CurrentPullRequestRule) any { return pr.RequiredReviews }),
+	pullRequestDeleteField("dismiss_stale_reviews", func(pr *CurrentPullRequestRule) any { return pr.DismissStaleReviews }),
+	pullRequestDeleteField("require_code_owner_reviews", func(pr *CurrentPullRequestRule) any { return pr.RequireCodeOwnerReviews }),
 	{Field: "enforce_admins", Value: func(bp *CurrentBranchProtection) (any, bool) { return bp.EnforceAdmins, true }},
 	{Field: "allow_force_pushes", Value: func(bp *CurrentBranchProtection) (any, bool) { return bp.AllowForcePushes, true }},
 	{Field: "allow_deletions", Value: func(bp *CurrentBranchProtection) (any, bool) { return bp.AllowDeletions, true }},

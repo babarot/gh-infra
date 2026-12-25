@@ -33,13 +33,11 @@ func TestToManifest(t *testing.T) {
 		},
 		BranchProtection: map[string]*CurrentBranchProtection{
 			"main": {
-				Pattern:                 "main",
-				RequiredReviews:         2,
-				DismissStaleReviews:     true,
-				RequireCodeOwnerReviews: true,
-				EnforceAdmins:           true,
-				AllowForcePushes:        false,
-				AllowDeletions:          false,
+				Pattern:          "main",
+				PullRequest:      &CurrentPullRequestRule{RequiredReviews: 2, DismissStaleReviews: true, RequireCodeOwnerReviews: true},
+				EnforceAdmins:    true,
+				AllowForcePushes: false,
+				AllowDeletions:   false,
 				RequireStatusChecks: &CurrentStatusChecks{
 					Strict:   true,
 					Contexts: []string{"ci/test"},

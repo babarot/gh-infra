@@ -137,15 +137,22 @@ type CurrentMergeStrategy struct {
 }
 
 type CurrentBranchProtection struct {
-	Pattern                 string
+	Pattern             string
+	PullRequest         *CurrentPullRequestRule // nil: pull requests are not required
+	RequireStatusChecks *CurrentStatusChecks
+	EnforceAdmins       bool
+	RestrictPushes      bool // push restrictions are configured
+	AllowForcePushes    bool
+	AllowDeletions      bool
+}
+
+// CurrentPullRequestRule is "Require a pull request before merging" of a
+// branch protection rule. It can be on with 0 required reviews, which is not
+// the same as off: a branch with it takes no direct push.
+type CurrentPullRequestRule struct {
 	RequiredReviews         int
 	DismissStaleReviews     bool
 	RequireCodeOwnerReviews bool
-	RequireStatusChecks     *CurrentStatusChecks
-	EnforceAdmins           bool
-	RestrictPushes          bool // push restrictions are configured
-	AllowForcePushes        bool
-	AllowDeletions          bool
 }
 
 type CurrentStatusChecks struct {

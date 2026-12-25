@@ -415,6 +415,15 @@ type BranchProtection struct {
 	AllowDeletions          *bool         `yaml:"allow_deletions,omitempty"`
 }
 
+// RequiresPullRequest reports whether the rule makes GitHub require a pull
+// request before merging: with any number of required reviews, 0 included, or
+// with a review setting turned on. A review setting that is false asks for
+// nothing on a branch that does not require pull requests.
+func (bp BranchProtection) RequiresPullRequest() bool {
+	on := func(b *bool) bool { return b != nil && *b }
+	return bp.RequiredReviews != nil || on(bp.DismissStaleReviews) || on(bp.RequireCodeOwnerReviews)
+}
+
 type StatusChecks struct {
 	Strict   bool     `yaml:"strict"`
 	Contexts []string `yaml:"contexts"`

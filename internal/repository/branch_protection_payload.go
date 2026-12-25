@@ -20,7 +20,7 @@ func buildBranchProtectionPayload(bp *manifest.BranchProtection) map[string]any 
 		payload["restrictions"] = emptyRestrictions()
 	}
 
-	if bp.RequiredReviews != nil || bp.DismissStaleReviews != nil || bp.RequireCodeOwnerReviews != nil {
+	if bp.RequiresPullRequest() {
 		payload["required_pull_request_reviews"] = overlayReviews(map[string]any{}, bp)
 	} else {
 		payload["required_pull_request_reviews"] = nil
@@ -212,12 +212,12 @@ func buildBranchProtectionUpdatePayload(bp *manifest.BranchProtection, current [
 		payload["allow_deletions"] = *bp.AllowDeletions
 	}
 
-	if bp.RequiredReviews != nil || bp.DismissStaleReviews != nil || bp.RequireCodeOwnerReviews != nil {
-		reviews, _ := payload["required_pull_request_reviews"].(map[string]any)
-		if reviews == nil {
-			reviews = map[string]any{}
-		}
+	// An object, even an empty one, requires pull requests, so none is added
+	// to a branch without one unless the manifest asks for it.
+	if reviews, ok := payload["required_pull_request_reviews"].(map[string]any); ok {
 		payload["required_pull_request_reviews"] = overlayReviews(reviews, bp)
+	} else if bp.RequiresPullRequest() {
+		payload["required_pull_request_reviews"] = overlayReviews(map[string]any{}, bp)
 	}
 
 	if sc := bp.RequireStatusChecks; sc != nil {

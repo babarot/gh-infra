@@ -14,6 +14,7 @@ gh infra import my-org/my-project my-org/my-cli --into=repos/
 - `RepositorySet`: preserve defaults vs per-repo overrides where possible
   - a collection the repo has none of while defaults have some (`labels`, `rulesets`, `branch_protection`, `variables`, `topics`, `milestones`) is written as `[]`
   - an entry cannot drop single default items: if the repo has only some of the defaults' items, import warns (`cannot be fully imported`) and still writes the other differences; plan will create the missing items. Fix by changing defaults or using a standalone `Repository`
+  - branch protection of a branch that does not require pull requests: `required_reviews`, `dismiss_stale_reviews` and `require_code_owner_reviews` are not written (and are removed from a `Repository` manifest). If the defaults set `required_reviews`, the entry cannot take it back: import warns on `branch_protection.<pattern>` and plan will require pull requests. If only the defaults' `true` settings require them, `false` is written in the entry
 - inline `File` / `FileSet` entries: update manifest `content: |`
 - local-source file entries: update the local source file
 

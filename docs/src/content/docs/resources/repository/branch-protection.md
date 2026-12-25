@@ -69,7 +69,7 @@ spec:
 | Field | Type | Description |
 |-------|------|-------------|
 | `pattern` | string | Branch name or pattern (e.g., `main`, `release/*`) |
-| `required_reviews` | int | Number of required approving reviews |
+| `required_reviews` | int | Number of required approving reviews. Setting it requires a pull request before merging, also with `0` (see [Requiring pull requests](#requiring-pull-requests)) |
 | `dismiss_stale_reviews` | bool | Dismiss approvals when new commits are pushed |
 | `require_code_owner_reviews` | bool | Require review from code owners |
 | `require_status_checks.strict` | bool | Require branch to be up to date before merging. `false` when `require_status_checks` is written without it |
@@ -78,6 +78,31 @@ spec:
 | `restrict_pushes` | bool | Restrict who can push to matching branches. `true` adds a restriction (only admins can push, unless users or teams are already allowed on GitHub); `false` removes it. Organization repositories only |
 | `allow_force_pushes` | bool | Allow force pushes to matching branches |
 | `allow_deletions` | bool | Allow deleting matching branches |
+
+## Requiring pull requests
+
+GitHub's "Require a pull request before merging" is on or off apart from the number of approvals: with it on and `0` approvals, changes still go through a pull request, and a direct push to the branch is rejected (an admin's only with `enforce_admins: true`). The manifest turns it on with any of:
+
+- `required_reviews`, whatever its value
+- `dismiss_stale_reviews: true`
+- `require_code_owner_reviews: true`
+
+When the branch does not require pull requests yet, `plan` shows that it will:
+
+```
+  ~ my-org/my-project                                        1 to update
+      ~ branch protection "main"
+          + pull_request      enabled
+          + required_reviews  0
+```
+
+`pull_request` is only shown in the plan; it is not a field of the manifest. When you turn the requirement on, write `required_reviews` too, so that the number of approvals is yours and not GitHub's choice.
+
+To leave pull requests as they are on GitHub, leave the three fields out. `dismiss_stale_reviews: false` and `require_code_owner_reviews: false` do not turn the requirement on. gh-infra cannot turn it off: do that on GitHub. An entry of a `RepositorySet` cannot take back a `required_reviews` of the defaults either.
+
+:::note
+Older versions of `import` wrote `required_reviews: 0`, `dismiss_stale_reviews: false` and `require_code_owner_reviews: false` for a branch that does not require pull requests too. With such a manifest, `plan` now shows `+ pull_request  enabled`. If you do not want it, remove the three lines, or run `gh infra import <owner/repo> --into=<path>`, which removes them. When they come from the defaults of a `RepositorySet`, remove them there.
+:::
 
 ## Updating an existing rule
 

@@ -151,6 +151,8 @@ repositories:
           required_reviews: 1       # appended
 ```
 
+An entry can change the defaults' `required_reviews`, but not take it back: `0` still [requires a pull request](../../repository/branch-protection/#requiring-pull-requests).
+
 #### Rulesets
 
 Same-name rulesets are replaced entirely.

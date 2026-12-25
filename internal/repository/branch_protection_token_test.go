@@ -50,7 +50,7 @@ func TestFetchBranchProtection_Token(t *testing.T) {
 		switch {
 		case !rule && bp != nil:
 			t.Errorf("a rule for main, which has none: %+v", bp)
-		case rule && (bp == nil || bp.RequiredReviews != 2 || !bp.EnforceAdmins):
+		case rule && (bp == nil || bp.PullRequest == nil || bp.PullRequest.RequiredReviews != 2 || !bp.EnforceAdmins):
 			t.Errorf("the rule of main = %+v, want 2 reviews and enforce_admins", bp)
 		}
 	}
