@@ -399,8 +399,8 @@ func validateMergeCommitPairs(desired *manifest.Repository, current *CurrentStat
 		if p.desiredMessage != nil {
 			effectiveMessage = *p.desiredMessage
 		}
-		// The current value is unknown when the commit message settings could
-		// not be fetched (403/404 fallback). Leave the pair to GitHub rather
+		// The current value is unknown when the merge settings could not be
+		// read (import leaves them unread). Leave the pair to GitHub rather
 		// than reporting a combination with an empty half.
 		if effectiveTitle == "" || effectiveMessage == "" {
 			continue

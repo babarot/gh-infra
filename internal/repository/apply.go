@@ -541,10 +541,10 @@ var mergeCommitPairs = [][2]string{
 }
 
 // fillMergeCommitCompanions adds the current value of the missing half of each
-// coupled pair to payload. The repository is fetched at most once per call,
-// and only when a pair is incomplete. A companion that GitHub reports as null
-// or empty is left out rather than sent as a guessed value; the PATCH then
-// fails the same way it would have without the companion.
+// coupled pair to payload. The merge settings are fetched at most once per
+// call, and only when a pair is incomplete, through GraphQL: the REST API
+// answers null to a token that cannot push (mergeSettingsQuery). Settings
+// that cannot be read fail the change rather than send a guessed value.
 func (p *Processor) fillMergeCommitCompanions(ctx context.Context, fullName string, payload map[string]any) error {
 	var missing []string
 	for _, pair := range mergeCommitPairs {
@@ -561,20 +561,22 @@ func (p *Processor) fillMergeCommitCompanions(ctx context.Context, fullName stri
 		return nil
 	}
 
-	out, err := p.runner.Run(ctx, "api", fmt.Sprintf("repos/%s", fullName),
-		"--jq", "{squash_merge_commit_title,squash_merge_commit_message,merge_commit_title,merge_commit_message}",
-	)
+	owner, name, ok := strings.Cut(fullName, "/")
+	if !ok {
+		return fmt.Errorf("invalid repository name %q", fullName)
+	}
+	current, err := p.fetchMergeSettings(ctx, owner, name)
 	if err != nil {
 		return err
 	}
-	var current map[string]*string
-	if err := json.Unmarshal(out, &current); err != nil {
-		return fmt.Errorf("parse merge commit settings: %w", err)
+	companions := map[string]string{
+		"squash_merge_commit_title":   current.SquashMergeCommitTitle,
+		"squash_merge_commit_message": current.SquashMergeCommitMessage,
+		"merge_commit_title":          current.MergeCommitTitle,
+		"merge_commit_message":        current.MergeCommitMessage,
 	}
 	for _, field := range missing {
-		if v := current[field]; v != nil && *v != "" {
-			payload[field] = *v
-		}
+		payload[field] = companions[field]
 	}
 	return nil
 }

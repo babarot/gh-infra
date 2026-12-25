@@ -7,7 +7,8 @@
 # Directory layout:
 #   $MOCK_DIR/{owner}/{repo}/
 #     view.json                  — gh repo view --json response
-#     commit-settings.json       — squash/merge commit title/message (optional)
+#     commit-settings.json       — merge and pull request settings gh repo view does not
+#                                  return, by their REST names (optional)
 #     contents/{path}            — raw file content (base64-encoded on the fly)
 #     pr-number                  — number of the pull request gh-infra opens (default 42)
 #     labels.json                — gh label list --json name,color,description response
@@ -38,6 +39,21 @@ delay() {
 
 # Extract "owner/repo" from various argument patterns.
 extract_repo() {
+  # gh api graphql -f query=... -f owner=owner -f name=repo
+  if [[ "${1:-} ${2:-}" == "api graphql" ]]; then
+    local owner="" name=""
+    for arg in "$@"; do
+      case "$arg" in
+        owner=*) owner="${arg#owner=}" ;;
+        name=*) name="${arg#name=}" ;;
+      esac
+    done
+    if [[ -n "$owner" && -n "$name" ]]; then
+      echo "$owner/$name"
+    fi
+    return
+  fi
+
   # gh api repos/owner/repo/...
   if [[ "$*" =~ repos/([^/[:space:]]+/[^/[:space:]]+) ]]; then
     echo "${BASH_REMATCH[1]}"
@@ -187,9 +203,9 @@ fi
 # Repository REST API
 # ---------------------------------------------------------------------------
 
-# Commit message settings
-if [[ "$args" == *"--jq"*"squash_merge_commit_title"* ]]; then
-  delay
+# The merge and pull request settings gh repo view does not return, kept in
+# commit-settings.json by their REST names.
+commit_settings() {
   read_data "$repo" "commit-settings.json" '{
   "squash_merge_commit_title": "COMMIT_OR_PR_TITLE",
   "squash_merge_commit_message": "COMMIT_MESSAGES",
@@ -200,6 +216,31 @@ if [[ "$args" == *"--jq"*"squash_merge_commit_title"* ]]; then
   "has_pull_requests": true,
   "pull_request_creation_policy": "all"
 }'
+}
+
+# Merge settings: gh api graphql -f query=... --jq .data.repository. GitHub
+# returns them through GraphQL to any token that can read the repository
+# (the REST API answers null to one that cannot push).
+if [[ "$args" == "api graphql "*"autoMergeAllowed"* ]]; then
+  delay
+  commit_settings | jq -c '{
+    autoMergeAllowed: (.allow_auto_merge // false),
+    allowUpdateBranch: (.allow_update_branch // false),
+    squashMergeCommitTitle: (.squash_merge_commit_title // "COMMIT_OR_PR_TITLE"),
+    squashMergeCommitMessage: (.squash_merge_commit_message // "COMMIT_MESSAGES"),
+    mergeCommitTitle: (.merge_commit_title // "MERGE_MESSAGE"),
+    mergeCommitMessage: (.merge_commit_message // "PR_TITLE")
+  }'
+  exit 0
+fi
+
+# Pull request settings: gh api repos/owner/repo --jq {has_pull_requests,...}
+if [[ "$args" == *"--jq"*"has_pull_requests"* ]]; then
+  delay
+  commit_settings | jq -c '{
+    has_pull_requests: (if has("has_pull_requests") then .has_pull_requests else true end),
+    pull_request_creation_policy: (.pull_request_creation_policy // "all")
+  }'
   exit 0
 fi
 

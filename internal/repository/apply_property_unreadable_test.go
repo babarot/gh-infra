@@ -60,12 +60,13 @@ func TestPlanUnreadableManagedSettings(t *testing.T) {
 		selectedCmd   = "api repos/o/r/actions/permissions/selected-actions"
 		forkPRCmd     = "api repos/o/r/actions/permissions/fork-pr-contributor-approval"
 		forkWFCmd     = "api repos/o/r/actions/permissions/fork-pr-workflows-private-repos"
-		repoCmd       = "api repos/o/r --jq {squash_merge_commit_title,squash_merge_commit_message,merge_commit_title,merge_commit_message,allow_auto_merge,allow_update_branch,has_pull_requests,pull_request_creation_policy}"
 		immutableCmd  = "api repos/o/r/immutable-releases"
 		alertsCmd     = "api repos/o/r/vulnerability-alerts"
 		analysisCmd   = "api repos/o/r --jq {admin: .permissions.admin, security_and_analysis}"
 		autolinksCmd  = "api repos/o/r/autolinks"
 	)
+	mergeCmd := mergeSettingsCmd("o", "r")
+	pullRequestCmd := pullRequestSettingsCmd("o", "r")
 	notFound := fakeStatus(gh.ErrNotFound, "Not Found")
 	invalid := fakeStatus(gh.ErrValidation, "Validation Failed")
 	forbidden := fakeStatus(gh.ErrForbidden, "Resource not accessible by personal access token")
@@ -155,7 +156,12 @@ func TestPlanUnreadableManagedSettings(t *testing.T) {
 		// default: a 404 (GHES without the feature) could not be applied.
 		{name: "release immutability 404", spec: manifest.RepositorySpec{ReleaseImmutability: manifest.Ptr(true)}, cmd: immutableCmd, err: notFound, wantErr: true},
 		{name: "release immutability unparsable", spec: manifest.RepositorySpec{ReleaseImmutability: manifest.Ptr(true)}, cmd: immutableCmd, wantErr: true},
-		{name: "commit message settings 404", spec: manifest.RepositorySpec{MergeStrategy: &manifest.MergeStrategy{AllowAutoMerge: manifest.Ptr(false)}}, cmd: repoCmd, err: notFound, wantErr: true},
+		{name: "merge settings 404", spec: manifest.RepositorySpec{MergeStrategy: &manifest.MergeStrategy{AllowAutoMerge: manifest.Ptr(false)}}, cmd: mergeCmd, err: notFound, wantErr: true},
+		// Not read as off: with false in the manifest, the plan would say
+		// there is nothing to change.
+		{name: "merge settings not returned", spec: manifest.RepositorySpec{MergeStrategy: &manifest.MergeStrategy{AllowUpdateBranch: manifest.Ptr(false)}},
+			cmd: mergeCmd, out: []byte(`{"autoMergeAllowed":null,"allowUpdateBranch":null,"squashMergeCommitTitle":null,"squashMergeCommitMessage":null,"mergeCommitTitle":null,"mergeCommitMessage":null}`), wantErr: true},
+		{name: "pull request settings 404", spec: manifest.RepositorySpec{Features: &manifest.Features{PullRequests: &manifest.PullRequests{Enabled: manifest.Ptr(true)}}}, cmd: pullRequestCmd, err: notFound, wantErr: true},
 		// GitHub documents a 404 of the vulnerability alerts as disabled.
 		{name: "vulnerability alerts 404", spec: manifest.RepositorySpec{Security: &manifest.Security{VulnerabilityAlerts: manifest.Ptr(false)}}, cmd: alertsCmd, err: notFound},
 		// GitHub returns security_and_analysis only to admins (and
