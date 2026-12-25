@@ -25,6 +25,8 @@ Only `apply` looks at the variables themselves: it fails if a referenced `ENV_*`
 
 The value of a variable is used as it is, for every repository that inherits the secret from the `defaults` of a `RepositorySet` too: a `$` or `${...}` in it is not expanded again.
 
+`apply` passes the value to `gh` on stdin, so it is not in the process list or in the [log](../../../internals/logging/). A value that ends in a newline, such as a private key, is set with that newline, which needs `gh` 2.23.0 or later; with an older `gh`, setting that secret fails.
+
 ### Limitations
 
 GitHub does not expose secret values via the API. This means:

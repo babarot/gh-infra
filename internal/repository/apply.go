@@ -1081,10 +1081,7 @@ func (p *Processor) applySecret(ctx context.Context, c Change, repo *manifest.Re
 		}
 	}
 
-	_, err := p.runner.Run(ctx, "secret", "set", c.Field,
-		"--repo", fullName,
-		"--body", value,
-	)
+	err := p.setSecret(ctx, fullName, "", c.Field, value)
 	return wrapError(err, fullName, "secret:"+c.Field)
 }
 
@@ -1102,6 +1099,8 @@ func (p *Processor) applyVariable(ctx context.Context, c Change, repo *manifest.
 		}
 	}
 
+	// Not on stdin, as a secret is: gh drops a newline at the end there, and
+	// plan would show the difference on every run.
 	_, err := p.runner.Run(ctx, "variable", "set", c.Field,
 		"--repo", fullName,
 		"--body", value,

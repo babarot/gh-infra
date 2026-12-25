@@ -288,6 +288,23 @@ if [[ "$args" == *"/environments"*"--paginate"* && "$args" != *"--method"* ]]; t
   exit 0
 fi
 
+# gh version, asked before a secret whose value ends in a newline is set
+if [[ "$args" == "version" ]]; then
+  echo "gh version 2.103.3 (2026-10-26)"
+  exit 0
+fi
+
+# Setting a secret: the value comes on stdin, never in the arguments
+if [[ "$args" == *"secret set"* ]]; then
+  delay
+  if [[ "$args" == *"--body"* ]]; then
+    echo "mock-gh: a secret's value in the arguments" >&2
+    exit 1
+  fi
+  cat >/dev/null
+  exit 0
+fi
+
 # Secrets
 if [[ "$args" == *"secret list"* ]]; then
   delay

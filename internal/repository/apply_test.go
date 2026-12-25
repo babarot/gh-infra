@@ -554,9 +554,12 @@ func TestApplySecretSet(t *testing.T) {
 		t.Fatalf("unexpected error: %v", results[0].Err)
 	}
 	args := mock.Called[0]
-	expected := []string{"secret", "set", "MY_SECRET", "--repo", "myorg/myrepo", "--body", "secret-value"}
+	expected := []string{"secret", "set", "MY_SECRET", "--repo", "myorg/myrepo"}
 	if strings.Join(args, " ") != strings.Join(expected, " ") {
 		t.Errorf("args: got %v, want %v", args, expected)
+	}
+	if got := string(mock.CalledStdin[0]); got != "secret-value" {
+		t.Errorf("stdin = %q, want the value alone", got)
 	}
 }
 

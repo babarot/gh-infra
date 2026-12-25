@@ -435,7 +435,7 @@ func TestApplyEnvironmentSecrets(t *testing.T) {
 		Spec: manifest.RepositorySpec{
 			Secrets: []manifest.Secret{{Name: "TOKEN", Value: "repo-token"}},
 			Environments: []manifest.Environment{
-				{Name: "production", Secrets: []manifest.Secret{{Name: "TOKEN", Value: "prod-token"}, {Name: "EXISTING", Value: "after"}}},
+				{Name: "production", Secrets: []manifest.Secret{{Name: "TOKEN", Value: "prod-token\n"}, {Name: "EXISTING", Value: "after"}}},
 				{Name: "staging", Secrets: []manifest.Secret{{Name: "TOKEN", Value: "staging-token"}}},
 			},
 		},
@@ -462,7 +462,7 @@ func TestApplyEnvironmentSecrets(t *testing.T) {
 	for _, e := range got.Environments {
 		envs[e.Name] = e
 	}
-	if v := envs["production"].Secrets["TOKEN"]; v != "prod-token" {
+	if v := envs["production"].Secrets["TOKEN"]; v != "prod-token\n" {
 		t.Errorf("production TOKEN = %q", v)
 	}
 	if v := envs["production"].Secrets["EXISTING"]; v != "before" {
