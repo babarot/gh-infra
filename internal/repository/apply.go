@@ -493,14 +493,16 @@ func (p *Processor) applyRepoPatch(ctx context.Context, fullName string, repo *m
 	return wrapError(err, fullName, "settings")
 }
 
-// applyMergeStrategyBatch batches merge strategy children into a single repos
-// PATCH call. Used during updates when multiple merge strategy fields change
-// together.
+// applyMergeStrategyBatch sends the changed merge strategy fields in a single
+// repos PATCH call. Every update of merge_strategy goes through it, whether
+// one field changes or several.
 //
 // GitHub requires squash_merge_commit_title and squash_merge_commit_message to
 // be sent together, and merge_commit_title and merge_commit_message to be sent
-// together. If only one half of a coupled pair appears in the diff, fetch the
-// current value of the companion from GitHub so both are always present.
+// together. If only one half of a coupled pair appears in the diff, the
+// current value of the companion is read from GitHub so both are always
+// present; when it cannot be read, the change fails and nothing is sent
+// (fillMergeCommitCompanions).
 func (p *Processor) applyMergeStrategyBatch(ctx context.Context, c Change) ApplyResult {
 	fullName := c.Name
 	payload := map[string]any{}
