@@ -114,11 +114,14 @@ type fakeState struct {
 	Variables  map[string]string
 	Milestones []fakeMilestone
 
-	Branches      []string
-	Protections   map[string]*fakeProtection
-	Rulesets      []*fakeRuleset
-	NextRulesetID int
-	Org           fakeOrg
+	Branches    []string
+	Protections map[string]*fakeProtection
+	// RulesetProtected are branches a ruleset protects. GitHub lists them
+	// as protected too, though they may have no rule (observed).
+	RulesetProtected []string
+	Rulesets         []*fakeRuleset
+	NextRulesetID    int
+	Org              fakeOrg
 
 	Environments     []*fakeEnvironment
 	NextBranchRuleID int

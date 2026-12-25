@@ -136,8 +136,9 @@ func (f *fakeGitHub) apiBranches(sub, method string, body []byte, rest []string)
 			return nil, false, errUnknown
 		}
 		var names []string
+		// Any token that reads the repository gets the list (observed).
 		for _, b := range f.s.Branches {
-			if f.s.Protections[b] != nil {
+			if f.s.Protections[b] != nil || slices.Contains(f.s.RulesetProtected, b) {
 				names = append(names, b)
 			}
 		}
@@ -157,9 +158,14 @@ func (f *fakeGitHub) apiBranches(sub, method string, body []byte, rest []string)
 	}
 	switch method {
 	case "GET":
+		// 404 for a token that is not an admin's, whether or not the branch
+		// has a rule (observed).
+		if f.s.NotAdmin {
+			return nil, false, fakeStatus(gh.ErrNotFound, "Not Found")
+		}
 		p := f.s.Protections[branch]
 		if p == nil {
-			return nil, false, fakeStatus(gh.ErrNotFound, "branch not protected")
+			return nil, false, fakeStatus(gh.ErrNotFound, "Branch not protected")
 		}
 		return mustJSON(protectionResponse(p)), false, nil
 	case "PUT":

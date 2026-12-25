@@ -655,7 +655,10 @@ func TestFetchBranchProtection_MultipleBranches(t *testing.T) {
 	}
 
 	p := NewProcessor(mock, nil)
-	got, err := p.fetchBranchProtection(context.Background(), "myorg", "myrepo", false)
+	got, err := p.fetchBranchProtection(context.Background(), "myorg", "myrepo", false, func() (bool, error) {
+		t.Error("asked whether the token administers the repository, with no 404")
+		return false, nil
+	})
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -682,7 +685,8 @@ func TestFetchBranchProtection_MultipleBranches(t *testing.T) {
 }
 
 func TestFetchBranchProtection_IndividualFailureSkipped(t *testing.T) {
-	// Two branches, one fetch fails. The failure must not abort the whole fetch.
+	// Two branches, one without a rule, read by a token that administers
+	// the repository. It must not abort the whole fetch.
 	mock := &gh.MockRunner{
 		Responses: map[string][]byte{
 			"api repos/myorg/myrepo/branches?protected=true&per_page=100 --paginate --jq .[].name": []byte("main\nbroken\n"),
@@ -695,7 +699,7 @@ func TestFetchBranchProtection_IndividualFailureSkipped(t *testing.T) {
 	}
 
 	p := NewProcessor(mock, nil)
-	got, err := p.fetchBranchProtection(context.Background(), "myorg", "myrepo", false)
+	got, err := p.fetchBranchProtection(context.Background(), "myorg", "myrepo", false, func() (bool, error) { return true, nil })
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
