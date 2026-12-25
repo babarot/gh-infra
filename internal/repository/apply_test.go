@@ -1333,7 +1333,7 @@ func TestApplyRepoPatch_BatchesSettings(t *testing.T) {
 		AllowSquashMerge:         manifest.Ptr(true),
 		AllowRebaseMerge:         manifest.Ptr(false),
 		AllowAutoMerge:           manifest.Ptr(true),
-		AllowUpdateBranch:        manifest.Ptr(true),
+		AllowUpdateBranch:        manifest.Ptr(false),
 		AutoDeleteHeadBranches:   manifest.Ptr(true),
 		SquashMergeCommitTitle:   manifest.Ptr("COMMIT_OR_PR_TITLE"),
 		SquashMergeCommitMessage: manifest.Ptr("COMMIT_MESSAGES"),
@@ -1392,8 +1392,8 @@ func TestApplyRepoPatch_BatchesSettings(t *testing.T) {
 	if payload["allow_auto_merge"] != true {
 		t.Errorf("allow_auto_merge = %v, want true", payload["allow_auto_merge"])
 	}
-	if payload["allow_update_branch"] != true {
-		t.Errorf("allow_update_branch = %v, want true", payload["allow_update_branch"])
+	if payload["allow_update_branch"] != false {
+		t.Errorf("allow_update_branch = %v, want false", payload["allow_update_branch"])
 	}
 	if payload["delete_branch_on_merge"] != true {
 		t.Errorf("delete_branch_on_merge = %v, want true", payload["delete_branch_on_merge"])

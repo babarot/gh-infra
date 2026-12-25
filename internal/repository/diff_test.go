@@ -325,6 +325,8 @@ func TestDiff_MergeStrategy_BoolFlags(t *testing.T) {
 			setup: func(ms *manifest.MergeStrategy, c *CurrentState) {
 				ms.AllowUpdateBranch = manifest.Ptr(true)
 				c.MergeStrategy.AllowUpdateBranch = false
+				// Unlike the setting next to it, so comparing with that one shows no change.
+				c.MergeStrategy.AllowAutoMerge = true
 			},
 			wantField: "allow_update_branch",
 		},

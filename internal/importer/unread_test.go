@@ -379,3 +379,23 @@ func TestKeepUnreadLeavesNoEmptyObject(t *testing.T) {
 		t.Errorf("left empty objects: %+v %+v %+v", imported.MergeStrategy, imported.Features, imported.Security)
 	}
 }
+
+// A merge strategy setting that could not be read is put back from its own
+// field of the manifest, not from the one next to it.
+func TestKeepUnreadMergeStrategyField(t *testing.T) {
+	local := manifest.RepositorySpec{MergeStrategy: &manifest.MergeStrategy{
+		AllowAutoMerge: manifest.Ptr(true), AllowUpdateBranch: manifest.Ptr(false),
+	}}
+
+	var imported manifest.RepositorySpec
+	keepUnread(&imported, local, map[string]error{"merge_strategy.allow_update_branch": gh.ErrForbidden})
+	if m := imported.MergeStrategy; m == nil || m.AllowUpdateBranch == nil || *m.AllowUpdateBranch || m.AllowAutoMerge != nil {
+		t.Errorf("allow_update_branch: got %+v, want only allow_update_branch: false", m)
+	}
+
+	imported = manifest.RepositorySpec{}
+	keepUnread(&imported, local, map[string]error{"merge_strategy.allow_auto_merge": gh.ErrForbidden})
+	if m := imported.MergeStrategy; m == nil || m.AllowAutoMerge == nil || !*m.AllowAutoMerge || m.AllowUpdateBranch != nil {
+		t.Errorf("allow_auto_merge: got %+v, want only allow_auto_merge: true", m)
+	}
+}
