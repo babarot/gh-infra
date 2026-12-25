@@ -64,7 +64,7 @@ func TestApplyPropertiesNewRepository(t *testing.T) {
 			Milestones: []manifest.Milestone{{Title: "v1"}, {Title: "v2", Description: ptr("second"), DueOn: ptr("2026-12-31")}},
 		}},
 		{name: "secrets and variables", spec: manifest.RepositorySpec{
-			Secrets:   []manifest.Secret{{Name: "TOKEN", Value: "s3cret"}},
+			Secrets:   []manifest.Secret{{Name: "TOKEN", Value: "s3cret"}, {Name: "KEY", Value: "key\n"}},
 			Variables: []manifest.Variable{{Name: "ENV", Value: "dev"}},
 		}},
 		{name: "rulesets", spec: manifest.RepositorySpec{Rulesets: []manifest.Ruleset{{

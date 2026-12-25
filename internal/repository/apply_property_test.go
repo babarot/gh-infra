@@ -218,6 +218,14 @@ func TestApplyProperties(t *testing.T) {
 			Secrets:   []manifest.Secret{{Name: "NEW", Value: "s3cret"}},
 			Variables: []manifest.Variable{{Name: "ENV", Value: "dev"}, {Name: "NEW", Value: "x"}},
 		}},
+		// gh drops newlines at the end of a value it reads from stdin.
+		{name: "secrets with newlines and characters to escape", spec: manifest.RepositorySpec{Secrets: []manifest.Secret{
+			{Name: "TOKEN", Value: "-----BEGIN KEY-----\nabc=\n-----END KEY-----\n"},
+			{Name: "CRLF", Value: "a\r\n\r\n"},
+			{Name: "ESCAPES", Value: "say \"hi\" # $HOME ${X} $(id) \\n \\$ \\\n"},
+			{Name: "QUOTED", Value: "\"$HOME\" \\"},
+			{Name: "EMPTY", Value: ""},
+		}}},
 		{name: "pages enabled", spec: manifest.RepositorySpec{Pages: &manifest.Pages{
 			BuildType: ptr("workflow"), CNAME: ptr("docs.example.com"), HTTPSEnforced: bptr(false),
 		}}},

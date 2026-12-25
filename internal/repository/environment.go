@@ -626,7 +626,12 @@ func (p *Processor) applyEnvironment(ctx context.Context, c Change, repo *manife
 		if !ok {
 			return wrapError(fmt.Errorf("%s %q of environment %q is not in the manifest", c.Field, key, envName), fullName, target)
 		}
-		_, err := p.runner.Run(ctx, c.Field, "set", key, "--repo", fullName, "--env", envName, "--body", value)
+		var err error
+		if c.Field == envFieldSecret {
+			err = p.setSecret(ctx, fullName, envName, key, value)
+		} else {
+			_, err = p.runner.Run(ctx, "variable", "set", key, "--repo", fullName, "--env", envName, "--body", value)
+		}
 		return wrapError(err, fullName, target+":"+c.Field+":"+key)
 
 	case c.Field == envFieldBranchRule && c.Type == ChangeDelete:

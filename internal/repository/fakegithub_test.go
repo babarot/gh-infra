@@ -5,12 +5,15 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"net/url"
 	"slices"
 	"sort"
 	"strconv"
 	"strings"
 	"sync"
+
+	"github.com/joho/godotenv"
 
 	"github.com/babarot/gh-infra/internal/gh"
 )
@@ -337,6 +340,9 @@ func (f *fakeGitHub) aboutRepository(args []string) bool {
 }
 
 func (f *fakeGitHub) dispatch(body []byte, args []string) ([]byte, bool, error) {
+	if len(args) == 1 && args[0] == "version" {
+		return []byte("gh version 2.103.3 (2026-10-26)\nhttps://github.com/cli/cli/releases/tag/v2.103.3\n"), false, nil
+	}
 	if len(args) < 2 {
 		return nil, false, errUnknown
 	}
@@ -348,7 +354,7 @@ func (f *fakeGitHub) dispatch(body []byte, args []string) ([]byte, bool, error) 
 	case "label":
 		return f.labelCmd(args[1:])
 	case "secret":
-		return f.secretCmd(args[1:])
+		return f.secretCmd(body, args[1:])
 	case "variable":
 		return f.variableCmd(args[1:])
 	}
@@ -1076,7 +1082,11 @@ func (f *fakeGitHub) labelCmd(args []string) ([]byte, bool, error) {
 	return nil, false, errUnknown
 }
 
-func (f *fakeGitHub) secretCmd(args []string) ([]byte, bool, error) {
+// ghStdinValue is the value gh secret set reads from stdin: without --body it
+// drops every newline at the end.
+func ghStdinValue(body []byte) string { return strings.TrimRight(string(body), "\r\n") }
+
+func (f *fakeGitHub) secretCmd(body []byte, args []string) ([]byte, bool, error) {
 	if repo, _ := fakeFlag(args, "--repo"); repo != f.fullName() {
 		return nil, false, errUnknown
 	}
@@ -1096,11 +1106,28 @@ func (f *fakeGitHub) secretCmd(args []string) ([]byte, bool, error) {
 		sort.Strings(names)
 		return fakeLines(names), false, nil
 	case "set":
-		v, ok := fakeFlag(args, "--body")
-		if !ok {
-			return nil, false, errUnknown
+		// A value in the arguments can be read by other users (ps) and gets
+		// into logs, so only stdin is accepted.
+		if _, ok := fakeFlag(args, "--body"); ok {
+			return nil, false, errors.New("a secret's value in the arguments")
 		}
-		secrets[args[1]] = v
+		if body == nil {
+			return nil, false, errors.New("no value on stdin")
+		}
+		if file, ok := fakeFlag(args, "--env-file"); ok {
+			if file != "-" {
+				return nil, false, errUnknown
+			}
+			// The parser gh uses, and its version: how it reads quotes and
+			// escapes differs from version to version.
+			values, err := godotenv.UnmarshalBytes(body)
+			if err != nil {
+				return nil, false, err
+			}
+			maps.Copy(secrets, values)
+			return nil, true, nil
+		}
+		secrets[args[1]] = ghStdinValue(body)
 		return nil, true, nil
 	}
 	return nil, false, errUnknown

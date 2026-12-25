@@ -53,7 +53,7 @@ func (r newRepositoryRunner) retry(ctx context.Context, args []string, run func(
 		if err == nil || !gh.IsRepoNotFound(err) || attempt >= len(newRepositoryRetryDelays) {
 			return out, err
 		}
-		logger.Debug("404 from a new repository, retrying", "args", args, "attempt", attempt+1)
+		logger.Debug("404 from a new repository, retrying", "cmd", gh.CommandString(args), "attempt", attempt+1)
 		if err := r.sleep(ctx, newRepositoryRetryDelays[attempt]); err != nil {
 			return nil, err
 		}

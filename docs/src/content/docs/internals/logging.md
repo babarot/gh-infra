@@ -21,6 +21,8 @@ gh infra plan ./repos/ --log-level=trace
 | `debug` | Every gh command executed, response sizes, diff results |
 | `trace` | Everything above + full API response bodies (stdout/stderr) |
 
+The value of `--body` in a command is shown as `***`. Secret values are not in the log at any level: they go to `gh` on stdin, not as arguments.
+
 ## Example with trace
 
 Useful for debugging API issues:

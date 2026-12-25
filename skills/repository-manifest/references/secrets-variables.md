@@ -17,6 +17,7 @@ Rules:
 - the variable's value is used as it is; `$` or `${...}` in it is not expanded
 - `plan` cannot diff existing secret values
 - use `gh infra apply --force-secrets` after secret rotation
+- a value that ends in a newline (a private key) keeps it; setting it needs `gh` 2.23.0 or later
 
 Environment secrets and variables go under `spec.environments[].secrets` / `variables`: see [environments.md](./environments.md).
 

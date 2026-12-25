@@ -30,7 +30,8 @@ const (
 // Runner abstracts gh command execution for testability.
 type Runner interface {
 	Run(ctx context.Context, args ...string) ([]byte, error)
-	// RunWithStdin executes a gh command with body as stdin (for --input - usage).
+	// RunWithStdin executes a gh command with body as stdin: for --input -,
+	// and for a secret's value, which must not be an argument.
 	RunWithStdin(ctx context.Context, body []byte, args ...string) ([]byte, error)
 }
 
@@ -121,7 +122,7 @@ func (r *GHRunner) RunWithStdin(ctx context.Context, body []byte, args ...string
 }
 
 func (r *GHRunner) runInternal(ctx context.Context, body []byte, args []string) ([]byte, error) {
-	cmdStr := "gh " + strings.Join(args, " ")
+	cmdStr := CommandString(args)
 
 	if r.DryRun {
 		logger.Info("dry-run", "cmd", cmdStr)
