@@ -19,12 +19,13 @@ import (
 // "merge_strategy.allow_auto_merge", "features.pull_requests"), or
 // "environments.<name>.variables" and
 // "environments.<name>.deployment_branch_policy" for a part of an
-// environment.
+// environment, or "rulesets.<name>.bypass_actors" for the bypass actors of a
+// ruleset.
 func keepUnread(imported *manifest.RepositorySpec, local manifest.RepositorySpec, unread map[string]error) {
 	if len(unread) == 0 {
 		return
 	}
-	cloned := false
+	cloned, clonedRulesets := false, false
 	for key := range unread {
 		switch key {
 		case "branch_protection":
@@ -83,6 +84,16 @@ func keepUnread(imported *manifest.RepositorySpec, local manifest.RepositorySpec
 					m.SquashMergeCommitMessage = l.SquashMergeCommitMessage
 				}
 				imported.MergeStrategy = nilIfZero(m)
+				continue
+			}
+			if name, ok := rulesetBypassActors(key); ok {
+				if !clonedRulesets {
+					// The rulesets are shared with the other manifests of
+					// the repository.
+					imported.Rulesets = slices.Clone(imported.Rulesets)
+					clonedRulesets = true
+				}
+				keepUnreadBypassActors(imported.Rulesets, local.Rulesets, name)
 				continue
 			}
 			env, part, ok := environmentPart(key)
@@ -169,6 +180,30 @@ func keepUnreadEnvironmentPart(imported *[]manifest.Environment, local []manifes
 	case "deployment_branch_policy":
 		(*imported)[i].DeploymentBranchPolicy = l.DeploymentBranchPolicy
 	}
+}
+
+// keepUnreadBypassActors gives the ruleset name of imported the manifest's
+// bypass actors. A ruleset the manifest does not declare is left as it is:
+// without them, as import read it, or, in the override of a RepositorySet
+// entry, with the defaults' that the merged spec gave it.
+func keepUnreadBypassActors(imported, local []manifest.Ruleset, name string) {
+	i := slices.IndexFunc(imported, func(r manifest.Ruleset) bool { return r.Name == name })
+	j := slices.IndexFunc(local, func(r manifest.Ruleset) bool { return r.Name == name })
+	if i < 0 || j < 0 {
+		return
+	}
+	imported[i].BypassActors, imported[i].BypassActorsSet = local[j].BypassActors, local[j].BypassActorsSet
+}
+
+// rulesetBypassActors returns the ruleset whose bypass actors the Unread key
+// names.
+func rulesetBypassActors(key string) (name string, ok bool) {
+	rest, found := strings.CutPrefix(key, "rulesets.")
+	if !found {
+		return "", false
+	}
+	name, ok = strings.CutSuffix(rest, ".bypass_actors")
+	return name, ok && name != ""
 }
 
 // environmentPart splits an Unread key of a part of an environment.

@@ -406,7 +406,11 @@ func (f *fakeGitHub) rulesetResponse(rs *fakeRuleset, full bool) map[string]any 
 		out["source"] = f.owner
 	}
 	if full {
-		out["bypass_actors"] = rs.BypassActors
+		// Only to a token with write access to the ruleset; left out for
+		// any other (observed).
+		if !f.s.NotAdmin {
+			out["bypass_actors"] = rs.BypassActors
+		}
 		out["conditions"] = rs.Conditions
 		out["rules"] = rs.Rules
 		out["current_user_can_bypass"] = "always"

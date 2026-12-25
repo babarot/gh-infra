@@ -2,6 +2,7 @@ package importer
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"strings"
@@ -21,7 +22,8 @@ func fullState() *repository.CurrentState {
 	s.Milestones = map[string]*repository.CurrentMilestone{"v1": {Number: 1, Title: "v1", State: "closed", DueOn: "2025-12-31"}}
 	s.BranchProtection = map[string]*repository.CurrentBranchProtection{"main": {Pattern: "main", RequiredReviews: 1}}
 	s.Rulesets = map[string]*repository.CurrentRuleset{"main": {ID: 1, Name: "main", Target: "branch", Enforcement: "active",
-		Conditions: &repository.CurrentRulesetConditions{RefName: &repository.CurrentRulesetRefCondition{Include: []string{"~DEFAULT_BRANCH"}, Exclude: []string{}}}}}
+		BypassActors: []repository.CurrentRulesetBypassActor{{ActorID: 5, ActorType: "RepositoryRole", BypassMode: "always"}},
+		Conditions:   &repository.CurrentRulesetConditions{RefName: &repository.CurrentRulesetRefCondition{Include: []string{"~DEFAULT_BRANCH"}, Exclude: []string{}}}}}
 	// The single settings differ from the defaults FetchRepository leaves
 	// them at when they cannot be read.
 	s.ReleaseImmutability = true
@@ -51,6 +53,9 @@ var unreadCases = []struct {
 	{"actions", func(s *repository.CurrentState) { s.Actions = repository.CurrentActions{} }},
 	{"environments.production.variables", func(s *repository.CurrentState) { s.Environments["production"].Variables = nil }},
 	{"environments.production.deployment_branch_policy", func(s *repository.CurrentState) { s.Environments["production"].BranchRules = nil }},
+	{"rulesets.main.bypass_actors", func(s *repository.CurrentState) {
+		s.Rulesets["main"].BypassActors, s.Rulesets["main"].BypassActorsUnread = nil, true
+	}},
 	{"release_immutability", func(s *repository.CurrentState) { s.ReleaseImmutability = false }},
 	{"security.vulnerability_alerts", func(s *repository.CurrentState) { s.Security.VulnerabilityAlerts = false }},
 	{"security.automated_security_fixes", func(s *repository.CurrentState) { s.Security.AutomatedSecurityFixes = false }},
@@ -397,5 +402,128 @@ func TestKeepUnreadMergeStrategyField(t *testing.T) {
 	keepUnread(&imported, local, map[string]error{"merge_strategy.allow_auto_merge": gh.ErrForbidden})
 	if m := imported.MergeStrategy; m == nil || m.AllowAutoMerge == nil || !*m.AllowAutoMerge || m.AllowUpdateBranch != nil {
 		t.Errorf("allow_auto_merge: got %+v, want only allow_auto_merge: true", m)
+	}
+}
+
+// The bypass actors of a ruleset that could not be read are put back from
+// the same ruleset of the manifest. A ruleset the manifest does not declare
+// is left as it is.
+func TestKeepUnreadBypassActors(t *testing.T) {
+	admin := []manifest.RulesetBypassActor{{Role: "admin", BypassMode: "always"}}
+	team := []manifest.RulesetBypassActor{{Team: "sre", BypassMode: "pull_request"}}
+	local := manifest.RepositorySpec{Rulesets: []manifest.Ruleset{
+		{Name: "main", BypassActors: admin},
+		{Name: "none", BypassActorsSet: true},
+		{Name: "a.b", BypassActors: team},
+	}}
+	shared := []manifest.Ruleset{{Name: "main"}, {Name: "none"}, {Name: "a.b"}, {Name: "undeclared", BypassActors: team}}
+	imported := manifest.RepositorySpec{Rulesets: shared}
+	keepUnread(&imported, local, map[string]error{
+		"rulesets.main.bypass_actors":       gh.ErrForbidden,
+		"rulesets.none.bypass_actors":       gh.ErrForbidden,
+		"rulesets.undeclared.bypass_actors": gh.ErrForbidden,
+		"rulesets.gone.bypass_actors":       gh.ErrForbidden,
+	})
+	got := map[string]manifest.Ruleset{}
+	for _, r := range imported.Rulesets {
+		got[r.Name] = r
+	}
+	if r := got["main"]; len(r.BypassActors) != 1 || r.BypassActors[0].Role != "admin" {
+		t.Errorf("main: %+v, want the manifest's admin", r.BypassActors)
+	}
+	if r := got["none"]; !r.BypassActorsSet || len(r.BypassActors) != 0 {
+		t.Errorf("none: set %v %+v, want the manifest's []", r.BypassActorsSet, r.BypassActors)
+	}
+	if r := got["a.b"]; r.HasBypassActors() {
+		t.Errorf("a.b, which was read: %+v", r.BypassActors)
+	}
+	if r := got["undeclared"]; len(r.BypassActors) != 1 || r.BypassActors[0].Team != "sre" {
+		t.Errorf("undeclared: %+v, want it left as it was", r.BypassActors)
+	}
+	// The rulesets are shared with the other manifests of the repository.
+	if shared[0].HasBypassActors() {
+		t.Errorf("changed the shared rulesets: %+v", shared[0])
+	}
+
+	imported = manifest.RepositorySpec{Rulesets: []manifest.Ruleset{{Name: "a.b"}}}
+	keepUnread(&imported, local, map[string]error{"rulesets.a.b.bypass_actors": gh.ErrForbidden})
+	if r := imported.Rulesets[0]; len(r.BypassActors) != 1 || r.BypassActors[0].Team != "sre" {
+		t.Errorf("a.b: %+v, want the manifest's team", r.BypassActors)
+	}
+}
+
+// In a RepositorySet, a ruleset of the defaults whose bypass actors could not
+// be read is not written into the entry, and one that changed on GitHub is
+// written with the defaults' bypass actors, not without them.
+func TestImportIntoRepositorySetKeepsUnreadBypassActors(t *testing.T) {
+	ctx := context.Background()
+	resolver := manifest.NewResolver(rtRunner{})
+	// Without an exclude list, as the defaults are read from YAML.
+	state := func() *repository.CurrentState {
+		s := fullState()
+		s.Rulesets["main"].Conditions.RefName.Exclude = nil
+		return s
+	}
+	defaults := repository.ToManifest(ctx, state(), resolver).Spec.Rulesets
+	set := map[string]any{
+		"apiVersion":   manifest.APIVersion,
+		"kind":         manifest.KindRepositorySet,
+		"metadata":     map[string]any{"owner": "o"},
+		"defaults":     map[string]any{"spec": manifest.RepositorySpec{Rulesets: defaults}},
+		"repositories": []map[string]any{{"name": "r"}},
+	}
+	path, data := writeYAML(t, set)
+	parsed, err := manifest.ParseAll(path)
+	if err != nil {
+		t.Fatalf("%v\n%s", err, data)
+	}
+	unread := map[string]error{"rulesets.main.bypass_actors": errors.New("not returned")}
+	diff := func(change func(*repository.CurrentState)) RepoResult {
+		t.Helper()
+		current := state()
+		current.Rulesets["main"].BypassActors, current.Rulesets["main"].BypassActorsUnread = nil, true
+		current.Unread = unread
+		change(current)
+		rp, err := DiffRepositorySet(DiffInput{Repos: parsed.RepositoryDocs, Imported: repository.ToManifest(ctx, current, resolver),
+			ManifestBytes: map[string][]byte{path: data}, Unread: unread})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return rp
+	}
+
+	same := diff(func(*repository.CurrentState) {})
+	for _, d := range same.Diffs {
+		if strings.HasPrefix(d.Field, "rulesets") {
+			t.Errorf("changed the entry's rulesets, whose bypass actors could not be read: %+v", d)
+		}
+	}
+	if !hasWarning(same.Warnings, "rulesets.main.bypass_actors", "could not be read (not returned); left as in the manifest") {
+		t.Errorf("no warning for the bypass actors: %+v", same.Warnings)
+	}
+
+	changed := diff(func(s *repository.CurrentState) { s.Rulesets["main"].Enforcement = "evaluate" })
+	edited, ok := changed.ManifestEdits[path]
+	if !ok {
+		t.Fatalf("the entry was not written: %+v", changed.Diffs)
+	}
+	if err := os.WriteFile(path, edited, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	reparsed, err := manifest.ParseAll(path)
+	if err != nil {
+		t.Fatalf("%v\n%s", err, edited)
+	}
+	var main *manifest.Ruleset
+	for i, r := range reparsed.Repositories[0].Spec.Rulesets {
+		if r.Name == "main" {
+			main = &reparsed.Repositories[0].Spec.Rulesets[i]
+		}
+	}
+	if main == nil || main.Enforcement == nil || *main.Enforcement != "evaluate" {
+		t.Fatalf("ruleset main = %+v, want enforcement evaluate\n%s", main, edited)
+	}
+	if len(main.BypassActors) != 1 || main.BypassActors[0].Role != "admin" {
+		t.Errorf("bypass actors of main = %+v, want the defaults' admin\n%s", main.BypassActors, edited)
 	}
 }
