@@ -9,6 +9,8 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"regexp"
+	"slices"
 	"strings"
 
 	"github.com/babarot/go-yaml/v2"
@@ -1046,56 +1048,113 @@ func mergeForkPRWorkflows(base, override *ForkPRWorkflows) *ForkPRWorkflows {
 	return &result
 }
 
-// expandEnvVars replaces ${ENV_*} references with environment variable values.
-// Only ENV_-prefixed names are expanded so that a manifest cannot pull
-// arbitrary variables (e.g. GH_TOKEN) from the apply environment into a
-// secret. It returns the expanded string along with any references that were
-// not ENV_-prefixed and any ENV_* variables that are unset or empty.
-func expandEnvVars(s string) (expanded string, disallowed, missing []string) {
-	expanded = os.Expand(s, func(key string) string {
-		if !strings.HasPrefix(key, "ENV_") {
-			disallowed = append(disallowed, key)
-			return "${" + key + "}"
+// secretRef matches what a secret's value may refer to a variable with:
+// ${name}, $name, and the $ forms a shell expands ($1, $$, ...). A ${ that
+// does not start a complete ${name} matches alone.
+var secretRef = regexp.MustCompile(`\$\{[^${}]*\}|\$\{|\$[A-Za-z_][A-Za-z0-9_]*|\$[0-9*#$@!?-]`)
+
+// secretRefName returns the ENV_ variable that ref, a match of secretRef,
+// refers to, or an error that says why the value cannot be used. Only
+// ENV_-prefixed names are allowed, so that a manifest cannot pull arbitrary
+// variables (e.g. GH_TOKEN) from the apply environment into a secret.
+func secretRefName(ref string) (string, error) {
+	name, braced := strings.CutPrefix(ref, "${")
+	if braced {
+		var closed bool
+		if name, closed = strings.CutSuffix(name, "}"); !closed {
+			return "", errors.New("has a ${ without its closing }: write a reference as ${ENV_NAME}")
 		}
-		v := os.Getenv(key)
-		if v == "" {
-			missing = append(missing, key)
+		if name == "" {
+			return "", errors.New("has an empty ${}: write a reference as ${ENV_NAME}")
 		}
-		return v
+	} else {
+		name = ref[1:]
+	}
+	if strings.HasPrefix(name, "ENV_") {
+		return name, nil
+	}
+	if !braced {
+		// The text after a bare $ may be part of a literal secret.
+		return "", errors.New("has a $ that does not refer to an ENV_ variable: only ${ENV_*} variables are allowed")
+	}
+	return "", fmt.Errorf("references ${%s}: only ${ENV_*} variables are allowed", name)
+}
+
+// expandSecretRefs replaces each reference in a secret's value with what
+// lookup returns for its variable, which is not looked at for references
+// again. If a reference cannot be replaced it returns the value as it is and
+// an error for each such reference.
+func expandSecretRefs(value string, lookup func(name string) (string, error)) (string, []error) {
+	var errs []error
+	expanded := secretRef.ReplaceAllStringFunc(value, func(ref string) string {
+		name, err := secretRefName(ref)
+		if err == nil {
+			var v string
+			if v, err = lookup(name); err == nil {
+				return v
+			}
+		}
+		errs = append(errs, err)
+		return ref
 	})
-	return expanded, disallowed, missing
+	if len(errs) > 0 {
+		return value, errs
+	}
+	return expanded, nil
+}
+
+// CheckSecretRefs returns an error if a secret's value has a malformed
+// reference or one to a variable without the ENV_ prefix. It does not look at
+// the variables: validate and plan run where the secrets need not be set.
+func CheckSecretRefs(repos []*Repository) error {
+	_, err := expandSecrets(repos, func(string) (string, error) { return "", nil })
+	return err
 }
 
 // ResolveSecrets expands ${ENV_*} references in secret values. It returns an
-// error if a secret references a variable without the ENV_ prefix, or if a
-// referenced ENV_* variable is unset or empty, rather than silently storing a
-// corrupted value.
+// error for what CheckSecretRefs does, or if a referenced ENV_* variable is
+// unset or empty, rather than silently storing a corrupted value. A secret
+// with an error keeps the value the manifest gives it.
 func ResolveSecrets(repos []*Repository) error {
+	specs, err := expandSecrets(repos, func(name string) (string, error) {
+		v := os.Getenv(name)
+		if v == "" {
+			return "", fmt.Errorf("references ${%s}, which is unset or empty", name)
+		}
+		return v, nil
+	})
+	for i, repo := range repos {
+		repo.Spec = specs[i]
+	}
+	return err
+}
+
+// expandSecrets returns the spec of each repository with the references in
+// its secrets' values expanded. It leaves repos alone: the repositories of a
+// RepositorySet share the slices they inherit from its defaults, so expanding
+// in place would expand the variables' values again for the next repository.
+func expandSecrets(repos []*Repository, lookup func(name string) (string, error)) ([]RepositorySpec, error) {
 	var errs []error
-	resolve := func(repo *Repository, where string, secrets []Secret) {
-		for i := range secrets {
-			secret := &secrets[i]
-			resolved, disallowed, missing := expandEnvVars(secret.Value)
-			secret.Value = resolved
-			for _, key := range disallowed {
-				errs = append(errs, fmt.Errorf(
-					"repo %s: %ssecret %q references ${%s}: only ${ENV_*} variables are allowed",
-					repo.Metadata.Name, where, secret.Name, key,
-				))
-			}
-			for _, key := range missing {
-				errs = append(errs, fmt.Errorf(
-					"repo %s: %ssecret %q references ${%s}, which is unset or empty",
-					repo.Metadata.Name, where, secret.Name, key,
-				))
+	expand := func(repo *Repository, where string, secrets []Secret) []Secret {
+		out := slices.Clone(secrets)
+		for i, secret := range secrets {
+			value, refErrs := expandSecretRefs(secret.Value, lookup)
+			out[i].Value = value
+			for _, err := range refErrs {
+				errs = append(errs, fmt.Errorf("repo %s: %ssecret %q %w", repo.Metadata.Name, where, secret.Name, err))
 			}
 		}
+		return out
 	}
-	for _, repo := range repos {
-		resolve(repo, "", repo.Spec.Secrets)
-		for _, env := range repo.Spec.Environments {
-			resolve(repo, fmt.Sprintf("environment %q: ", env.Name), env.Secrets)
+	specs := make([]RepositorySpec, len(repos))
+	for i, repo := range repos {
+		spec := repo.Spec
+		spec.Secrets = expand(repo, "", spec.Secrets)
+		spec.Environments = slices.Clone(spec.Environments)
+		for j, env := range spec.Environments {
+			spec.Environments[j].Secrets = expand(repo, fmt.Sprintf("environment %q: ", env.Name), env.Secrets)
 		}
+		specs[i] = spec
 	}
-	return errors.Join(errs...)
+	return specs, errors.Join(errs...)
 }

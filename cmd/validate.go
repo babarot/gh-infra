@@ -65,6 +65,9 @@ func runValidate(ctx context.Context, args []string, failOnUnknown bool) error {
 	if err := parsed.Validate(); err != nil {
 		return err
 	}
+	if err := manifest.CheckSecretRefs(parsed.Repositories); err != nil {
+		return err
+	}
 	for _, fs := range parsed.FileSets {
 		for _, target := range fs.Spec.Repositories {
 			if err := fileset.CheckMessages(fs, target, nil); err != nil {

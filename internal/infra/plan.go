@@ -160,10 +160,14 @@ func Plan(ctx context.Context, opts PlanOptions) (*PlanResult, error) {
 		return nil, ErrNoResources
 	}
 
-	if !opts.DryRun {
-		if err := manifest.ResolveSecrets(parsed.Repositories); err != nil {
-			return nil, err
-		}
+	// A plan checks the references in secret values but not the variables,
+	// which only apply needs.
+	expandSecrets := manifest.ResolveSecrets
+	if opts.DryRun {
+		expandSecrets = manifest.CheckSecretRefs
+	}
+	if err := expandSecrets(parsed.Repositories); err != nil {
+		return nil, err
 	}
 
 	// Bound to no owner: each repository resolves names against its own.

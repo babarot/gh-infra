@@ -97,3 +97,32 @@ func TestRunValidate_RejectsOverrideMatchingNothing(t *testing.T) {
 		t.Fatalf("expected an override error, got %v", err)
 	}
 }
+
+// The form of a secret's reference is checked, not whether its variable is
+// set.
+func TestRunValidate_ChecksSecretReferences(t *testing.T) {
+	for _, tt := range []struct{ name, value, wantErr string }{
+		{"unset variable", "${ENV_UNSET_VAR_XYZ}", ""},
+		{"unclosed", "${ENV_TOKEN", "without its closing }"},
+		{"not ENV_", "${GH_TOKEN}", "only ${ENV_*} variables are allowed"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "repo.yaml")
+			content := "apiVersion: gh-infra/v1\nkind: Repository\nmetadata:\n  owner: org\n  name: repo\nspec:\n" +
+				"  secrets:\n    - name: TOKEN\n      value: \"" + tt.value + "\"\n"
+			if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			err := runValidate(context.Background(), []string{path}, false)
+			if tt.wantErr == "" {
+				if err != nil {
+					t.Fatalf("unexpected error: %v", err)
+				}
+				return
+			}
+			if err == nil || !strings.Contains(err.Error(), tt.wantErr) {
+				t.Fatalf("error = %v, want it to contain %q", err, tt.wantErr)
+			}
+		})
+	}
+}

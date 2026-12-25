@@ -25,6 +25,8 @@ Overlapping paths (e.g., `.` and `./repos/`) are rejected to prevent duplicate p
 
 Checks that span manifests run on the combined set, e.g. two `pull_request` FileSets that would use the same branch on one repository are rejected (see [Pull request branch](../../resources/file/delivery/#pull-request-branch)).
 
+The references in secret values are checked for their form, not for whether the variables are set (see [Secrets](../../resources/repository/secrets-variables/#secrets)).
+
 YAML files that are not gh-infra manifests are silently skipped. Use `--fail-on-unknown` to treat them as errors.
 
 ## Flags

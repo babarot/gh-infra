@@ -28,6 +28,7 @@ gh infra validate [path...]
 
 - Checks YAML syntax and schema, plus checks across manifests (e.g. two `pull_request` FileSets sharing a branch on one repo)
 - Does not read the repositories on GitHub; only `github://` file sources are fetched
+- Checks the form of the `${ENV_*}` references in secret values, not whether the variables are set
 - Exits nonzero on validation failure
 - Accepts multiple paths: `gh infra validate ./repos/ ./files/`
 
