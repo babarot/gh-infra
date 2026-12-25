@@ -1,5 +1,17 @@
 # Changelog
 
+## [v0.26.0](https://github.com/babarot/gh-infra/compare/v0.25.0...v0.26.0) - 2026-12-25
+
+### New Features
+- Add a skill command that prints the bundled agent skills by @babarot in https://github.com/babarot/gh-infra/pull/405
+- Add allow_update_branch to merge_strategy by @kiki-ki in https://github.com/babarot/gh-infra/pull/411
+### Bug fixes
+- Do not read merge settings as off for a token that cannot push by @babarot in https://github.com/babarot/gh-infra/pull/413
+- Do not read branch protection as absent for a token without admin access by @babarot in https://github.com/babarot/gh-infra/pull/414
+- Do not read ruleset bypass actors as none for a read-only token by @babarot in https://github.com/babarot/gh-infra/pull/415
+### Improvements
+- Bring back "Explain the workflow in the command help" by @babarot in https://github.com/babarot/gh-infra/pull/407
+
 ## [v0.25.0](https://github.com/babarot/gh-infra/compare/v0.24.0...v0.25.0) - 2026-12-20
 
 ### New Features
