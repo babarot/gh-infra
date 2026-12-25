@@ -10,7 +10,7 @@
 
 ### Keeping them
 
-- The property tests run plan, apply and plan again against a fake GitHub that holds state in the API's JSON shape and fails on commands it does not know: `internal/repository/apply_property_test.go`, `apply_property_rules_test.go`, `apply_property_policies_test.go`, `apply_property_new_test.go`, with the fake in `fakegithub_test.go`, `fakegithub_rules_test.go` and `fakegithub_policies_test.go`. A new field, setting or resource gets a case there, and the fake learns any GitHub behavior it depends on (what GitHub rejects or fills in).
+- The property tests run plan, apply and plan again against a fake GitHub that holds state in the API's JSON shape and fails on commands it does not know: `internal/repository/apply_property*_test.go`, with the fake in `fakegithub*_test.go`. A new field, setting or resource gets a case there, and the fake learns any GitHub behavior it depends on (what GitHub rejects or fills in).
 - Check that a new test catches what it covers: break the code on purpose, see the test fail, then restore it.
 - `go test` has no terminal, so the spinner runs in its plain fallback; test the spinner model (`internal/ui/refresh.go`) directly for anything about its progress or ending.
 - Rules for specific areas are in `.claude/rules/*.md` (command output, skills and docs sync, mocks, GitHub Actions, ADRs, renames, the YAML library fork). They apply to every agent, not only Claude.
