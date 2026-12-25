@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"html"
 	"io"
+	"reflect"
 	"strings"
 	"unicode/utf8"
 )
@@ -187,21 +188,25 @@ func modeOrNone(mode string) string {
 	return mode
 }
 
-// valueCell renders a display value: strings as is, others as JSON.
+// valueCell renders a display value: strings as is, others as JSON, with an
+// empty list as [] even when it is nil, which JSON would write as null.
 func valueCell(v any) string {
 	if v == nil {
 		return ""
 	}
-	s, ok := v.(string)
-	if !ok {
-		raw, err := json.Marshal(v)
-		if err != nil {
-			s = fmt.Sprint(v)
-		} else {
-			s = string(raw)
-		}
+	if s, ok := v.(string); ok {
+		return code(s)
 	}
-	return code(s)
+	if rv := reflect.ValueOf(v); rv.Kind() == reflect.Slice && rv.Len() == 0 {
+		return code("[]")
+	}
+	var b strings.Builder
+	enc := json.NewEncoder(&b)
+	enc.SetEscapeHTML(false) // cell escapes HTML; \u0026 would show as is
+	if err := enc.Encode(v); err != nil {
+		return code(fmt.Sprint(v))
+	}
+	return code(strings.TrimSuffix(b.String(), "\n"))
 }
 
 func codeOrEmpty(s string) string {
@@ -212,21 +217,40 @@ func codeOrEmpty(s string) string {
 }
 
 // code wraps an escaped value in <code>, which unlike backticks needs no
-// handling of backticks inside the value.
+// handling of backticks inside the value. Markdown is still interpreted
+// inside <code>, so the value relies on cell to escape it.
 func code(s string) string {
 	return "<code>" + cell(s) + "</code>"
 }
 
-// cell escapes s for a Markdown table cell or list item: HTML special
-// characters, pipes, and newlines, and cuts it at maxCellRunes.
+// markdownEscaper replaces what GitHub's Markdown would interpret in text
+// that is already HTML-escaped. It writes character references rather than
+// backslashes because a <summary> is an HTML block, where a backslash would
+// be shown. "://" and "www." are broken up because GitHub turns a URL into a
+// link and shows the character references inside it undecoded.
+var markdownEscaper = strings.NewReplacer(
+	`\`, "&#92;",
+	"*", "&#42;",
+	"_", "&#95;",
+	"`", "&#96;",
+	"~", "&#126;",
+	"[", "&#91;",
+	"]", "&#93;",
+	"|", "&#124;",
+	"://", "&#58;//",
+	"www.", "www&#46;",
+	"\r\n", "<br>",
+	"\n", "<br>",
+	"\r", "<br>",
+)
+
+// cell escapes s for a Markdown table cell, list item or <summary>, so that
+// it is shown as it is, and cuts it at maxCellRunes.
 func cell(s string) string {
 	if utf8.RuneCountInString(s) > maxCellRunes {
 		s = string([]rune(s)[:maxCellRunes-1]) + "…"
 	}
-	s = html.EscapeString(s)
-	s = strings.ReplaceAll(s, "|", "&#124;")
-	s = strings.ReplaceAll(s, "\r\n", "\n")
-	return strings.ReplaceAll(s, "\n", "<br>")
+	return markdownEscaper.Replace(html.EscapeString(s))
 }
 
 // codeFence returns a backtick fence longer than any backtick run in s, so
