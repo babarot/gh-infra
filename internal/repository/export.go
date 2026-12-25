@@ -34,6 +34,7 @@ func ToManifest(ctx context.Context, r *CurrentState, resolver *manifest.Resolve
 				AllowSquashMerge:       manifest.Ptr(r.MergeStrategy.AllowSquashMerge),
 				AllowRebaseMerge:       manifest.Ptr(r.MergeStrategy.AllowRebaseMerge),
 				AllowAutoMerge:         readPtr(r, "merge_strategy.allow_auto_merge", r.MergeStrategy.AllowAutoMerge),
+				AllowUpdateBranch:      readPtr(r, "merge_strategy.allow_update_branch", r.MergeStrategy.AllowUpdateBranch),
 				AutoDeleteHeadBranches: manifest.Ptr(r.MergeStrategy.AutoDeleteHeadBranches),
 				// Empty when GET /repos could not be read: not a value a
 				// manifest accepts, and plan does not compare an omitted one.

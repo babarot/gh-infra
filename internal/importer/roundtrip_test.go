@@ -224,7 +224,7 @@ func TestRoundTrip_ImportIntoRepositorySet(t *testing.T) {
 		{name: "defaults match GitHub", defaults: &manifest.RepositorySpec{
 			Description: base.Spec.Description, Features: base.Spec.Features, MergeStrategy: base.Spec.MergeStrategy, Labels: base.Spec.Labels}},
 		{name: "defaults differ in features and merge strategy", defaults: &manifest.RepositorySpec{
-			Features: &manifest.Features{Wiki: manifest.Ptr(false), Discussions: manifest.Ptr(true)}, MergeStrategy: &manifest.MergeStrategy{AllowRebaseMerge: manifest.Ptr(true)}}},
+			Features: &manifest.Features{Wiki: manifest.Ptr(false), Discussions: manifest.Ptr(true)}, MergeStrategy: &manifest.MergeStrategy{AllowRebaseMerge: manifest.Ptr(true), AllowUpdateBranch: manifest.Ptr(true)}}},
 		{name: "defaults have a label GitHub does not", defaults: &manifest.RepositorySpec{
 			Labels: append([]manifest.Label{{Name: "extra", Color: "ffffff"}}, base.Spec.Labels...)},
 			wantPlan: []string{"extra"}, wantWarn: "labels"},

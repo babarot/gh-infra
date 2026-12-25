@@ -128,6 +128,7 @@ type CurrentMergeStrategy struct {
 	AllowSquashMerge         bool
 	AllowRebaseMerge         bool
 	AllowAutoMerge           bool
+	AllowUpdateBranch        bool
 	AutoDeleteHeadBranches   bool
 	MergeCommitTitle         string
 	MergeCommitMessage       string

@@ -60,7 +60,7 @@ func TestPlanUnreadableManagedSettings(t *testing.T) {
 		selectedCmd   = "api repos/o/r/actions/permissions/selected-actions"
 		forkPRCmd     = "api repos/o/r/actions/permissions/fork-pr-contributor-approval"
 		forkWFCmd     = "api repos/o/r/actions/permissions/fork-pr-workflows-private-repos"
-		repoCmd       = "api repos/o/r --jq {squash_merge_commit_title,squash_merge_commit_message,merge_commit_title,merge_commit_message,allow_auto_merge,has_pull_requests,pull_request_creation_policy}"
+		repoCmd       = "api repos/o/r --jq {squash_merge_commit_title,squash_merge_commit_message,merge_commit_title,merge_commit_message,allow_auto_merge,allow_update_branch,has_pull_requests,pull_request_creation_policy}"
 		immutableCmd  = "api repos/o/r/immutable-releases"
 		alertsCmd     = "api repos/o/r/vulnerability-alerts"
 		analysisCmd   = "api repos/o/r --jq {admin: .permissions.admin, security_and_analysis}"

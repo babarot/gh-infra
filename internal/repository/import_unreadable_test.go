@@ -32,7 +32,7 @@ func TestImportUnreadableSettings(t *testing.T) {
 		selectedCmd   = "api repos/o/r/actions/permissions/selected-actions"
 		forkPRCmd     = "api repos/o/r/actions/permissions/fork-pr-contributor-approval"
 		forkWFCmd     = "api repos/o/r/actions/permissions/fork-pr-workflows-private-repos"
-		repoCmd       = "api repos/o/r --jq {squash_merge_commit_title,squash_merge_commit_message,merge_commit_title,merge_commit_message,allow_auto_merge,has_pull_requests,pull_request_creation_policy}"
+		repoCmd       = "api repos/o/r --jq {squash_merge_commit_title,squash_merge_commit_message,merge_commit_title,merge_commit_message,allow_auto_merge,allow_update_branch,has_pull_requests,pull_request_creation_policy}"
 		immutableCmd  = "api repos/o/r/immutable-releases"
 		alertsCmd     = "api repos/o/r/vulnerability-alerts"
 		fixesCmd      = "api repos/o/r/automated-security-fixes"
@@ -114,12 +114,12 @@ func TestImportUnreadableSettings(t *testing.T) {
 		// The settings read one by one are left out rather than written at
 		// their defaults.
 		{name: "commit message settings 403", cmd: repoCmd, err: forbidden, unread: []string{
-			"features.pull_requests", "merge_strategy.allow_auto_merge",
+			"features.pull_requests", "merge_strategy.allow_auto_merge", "merge_strategy.allow_update_branch",
 			"merge_strategy.merge_commit_message", "merge_strategy.merge_commit_title",
 			"merge_strategy.squash_merge_commit_message", "merge_strategy.squash_merge_commit_title",
 		}, absent: func(s manifest.RepositorySpec) bool {
 			m := s.MergeStrategy
-			return s.Features.PullRequests == nil && m.AllowAutoMerge == nil && m.MergeCommitTitle == nil &&
+			return s.Features.PullRequests == nil && m.AllowAutoMerge == nil && m.AllowUpdateBranch == nil && m.MergeCommitTitle == nil &&
 				m.MergeCommitMessage == nil && m.SquashMergeCommitTitle == nil && m.SquashMergeCommitMessage == nil
 		}},
 		{name: "release immutability 403", cmd: immutableCmd, err: forbidden, unread: []string{"release_immutability"},

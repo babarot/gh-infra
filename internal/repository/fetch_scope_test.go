@@ -18,7 +18,7 @@ func scopeResponses(visibility string) map[string][]byte {
 	return map[string][]byte{
 		"api repos/myorg/myrepo/environments --paginate --slurp": []byte(`[{"total_count":0,"environments":[]}]`),
 		repoViewKey: []byte(`{"visibility":"` + visibility + `"}`),
-		"api repos/myorg/myrepo --jq {squash_merge_commit_title,squash_merge_commit_message,merge_commit_title,merge_commit_message,allow_auto_merge,has_pull_requests,pull_request_creation_policy}": []byte(`{}`),
+		"api repos/myorg/myrepo --jq {squash_merge_commit_title,squash_merge_commit_message,merge_commit_title,merge_commit_message,allow_auto_merge,allow_update_branch,has_pull_requests,pull_request_creation_policy}": []byte(`{}`),
 		"api repos/myorg/myrepo/immutable-releases":                                      []byte(`{"enabled": false}`),
 		"api repos/myorg/myrepo/automated-security-fixes":                                []byte(`{"enabled": false}`),
 		"api repos/myorg/myrepo/private-vulnerability-reporting":                         []byte(`{"enabled": false}`),
@@ -125,6 +125,7 @@ func TestFetchRepository_FetchesOnlyManagedSettings(t *testing.T) {
 		{"fork PR workflows", manifest.RepositorySpec{Visibility: manifest.Ptr("private"), Actions: &manifest.Actions{Enabled: yes, ForkPRWorkflows: &manifest.ForkPRWorkflows{SendSecretsAndVariables: yes}}}, []string{"actions", "fork_pr_workflows"}},
 		{"merge commits", manifest.RepositorySpec{MergeStrategy: &manifest.MergeStrategy{AllowMergeCommit: yes}}, nil},
 		{"auto merge", manifest.RepositorySpec{MergeStrategy: &manifest.MergeStrategy{AllowAutoMerge: yes}}, []string{"commit_message_settings"}},
+		{"update branch", manifest.RepositorySpec{MergeStrategy: &manifest.MergeStrategy{AllowUpdateBranch: yes}}, []string{"commit_message_settings"}},
 		{"pull requests", manifest.RepositorySpec{Features: &manifest.Features{PullRequests: &manifest.PullRequests{Enabled: yes}}}, []string{"commit_message_settings"}},
 		{"wiki", manifest.RepositorySpec{Features: &manifest.Features{Wiki: yes}}, nil},
 		{"automated security fixes need alerts", manifest.RepositorySpec{Security: &manifest.Security{AutomatedSecurityFixes: yes}},

@@ -28,7 +28,7 @@ func propState() fakeState {
 			Topics:    []string{"go", "cli"},
 			HasIssues: true, HasProjects: false, HasWiki: true, HasDiscussions: true,
 			HasPullRequests: true, PullRequestCreationPolicy: manifest.PullRequestCreationAll,
-			AllowMergeCommit: false, AllowSquashMerge: true, AllowRebaseMerge: true, AllowAutoMerge: true,
+			AllowMergeCommit: false, AllowSquashMerge: true, AllowRebaseMerge: true, AllowAutoMerge: true, AllowUpdateBranch: true,
 			DeleteBranchOnMerge: true,
 			MergeCommitTitle:    "PR_TITLE", MergeCommitMessage: "PR_BODY",
 			SquashMergeCommitTitle: "PR_TITLE", SquashMergeCommitMessage: "COMMIT_MESSAGES",
@@ -105,7 +105,7 @@ func TestApplyProperties(t *testing.T) {
 			PullRequests: &manifest.PullRequests{Enabled: bptr(false)},
 		}}},
 		{name: "merge strategy", spec: manifest.RepositorySpec{MergeStrategy: &manifest.MergeStrategy{
-			AllowMergeCommit: bptr(true), AllowRebaseMerge: bptr(false), AllowAutoMerge: bptr(false), AutoDeleteHeadBranches: bptr(false),
+			AllowMergeCommit: bptr(true), AllowRebaseMerge: bptr(false), AllowAutoMerge: bptr(false), AllowUpdateBranch: bptr(false), AutoDeleteHeadBranches: bptr(false),
 			MergeCommitTitle: ptr("MERGE_MESSAGE"), MergeCommitMessage: ptr("PR_TITLE"),
 		}}},
 		{name: "one half of a commit message pair", spec: manifest.RepositorySpec{MergeStrategy: &manifest.MergeStrategy{
@@ -487,6 +487,7 @@ var repositoryFieldPaths = map[string][]string{
 	"Repository:allow_squash_merge":              {"repo.allow_squash_merge"},
 	"Repository:allow_rebase_merge":              {"repo.allow_rebase_merge"},
 	"Repository:allow_auto_merge":                {"repo.allow_auto_merge"},
+	"Repository:allow_update_branch":             {"repo.allow_update_branch"},
 	"Repository:auto_delete_head_branches":       {"repo.delete_branch_on_merge"},
 	"Repository:merge_commit_title":              {"repo.merge_commit_title"},
 	"Repository:merge_commit_message":            {"repo.merge_commit_message"},

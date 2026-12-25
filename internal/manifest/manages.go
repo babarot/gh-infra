@@ -50,10 +50,11 @@ func (s RepositorySpec) ManagesActionsPolicies() bool {
 
 // ManagesCommitMessageSettings reports whether any setting read from
 // GET /repos/{owner}/{repo} (rather than gh repo view) is managed: auto-merge,
-// the merge and squash commit title and message, and pull requests.
+// branch update suggestions, the merge and squash commit title and message, and pull requests.
 func (s RepositorySpec) ManagesCommitMessageSettings() bool {
 	if m := s.MergeStrategy; m != nil {
-		if m.AllowAutoMerge != nil || m.MergeCommitTitle != nil || m.MergeCommitMessage != nil ||
+		if m.AllowAutoMerge != nil || m.AllowUpdateBranch != nil ||
+			m.MergeCommitTitle != nil || m.MergeCommitMessage != nil ||
 			m.SquashMergeCommitTitle != nil || m.SquashMergeCommitMessage != nil {
 			return true
 		}

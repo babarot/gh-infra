@@ -30,6 +30,7 @@ func fullState() *repository.CurrentState {
 		SecretScanning: manifest.Ptr(true), SecretScanningPushProtection: manifest.Ptr(true),
 	}
 	s.MergeStrategy.AllowAutoMerge = true
+	s.MergeStrategy.AllowUpdateBranch = true
 	s.Features.PullRequests = false
 	return s
 }
@@ -57,6 +58,7 @@ var unreadCases = []struct {
 	{"security.secret_scanning", func(s *repository.CurrentState) { s.Security.SecretScanning = nil }},
 	{"security.secret_scanning_push_protection", func(s *repository.CurrentState) { s.Security.SecretScanningPushProtection = nil }},
 	{"merge_strategy.allow_auto_merge", func(s *repository.CurrentState) { s.MergeStrategy.AllowAutoMerge = false }},
+	{"merge_strategy.allow_update_branch", func(s *repository.CurrentState) { s.MergeStrategy.AllowUpdateBranch = false }},
 	{"merge_strategy.squash_merge_commit_title", func(s *repository.CurrentState) { s.MergeStrategy.SquashMergeCommitTitle = "" }},
 	{"features.pull_requests", func(s *repository.CurrentState) {
 		s.Features.PullRequests, s.Features.PullRequestCreation = true, manifest.PullRequestCreationAll
