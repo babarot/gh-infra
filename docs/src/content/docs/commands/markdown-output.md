@@ -30,6 +30,8 @@ The comment starts with the summary, then has one collapsed block per repository
 
 With [`--changed-since`](../../patterns/ci-cd/#only-what-changed), the summary is followed by `Planned N of M resources changed since <ref>.`, and when nothing changed the heading is `### Plan: no manifests changed since <ref>` instead of `### Plan: no changes`, so the comment shows whether anything was planned.
 
+The values in the tables read on GitHub as they are in the manifest: characters that Markdown would interpret, such as `*`, `_` and `\`, are written as character references (`&#42;`). For the same reason, URLs are shown as text, not as links. To search or parse a plan, use [JSON output](../json-output/) instead of the Markdown source.
+
 Values are cut at 200 characters, and diffs at 500 lines per file. The comment is not otherwise limited in size, so a very large plan can go over GitHub's limit of 65,536 characters per comment.
 
 ## Posting it from GitHub Actions
