@@ -105,11 +105,23 @@ func (p *Processor) FetchRepository(ctx context.Context, owner, name string, des
 
 	g, ctx := errgroup.WithContext(ctx)
 
+	// administers is asked at most once per repository, and only when an
+	// answer needs it.
+	var (
+		adminOnce sync.Once
+		admin     bool
+		adminErr  error
+	)
+	administers := func() (bool, error) {
+		adminOnce.Do(func() { admin, adminErr = p.canAdminister(ctx, owner, name) })
+		return admin, adminErr
+	}
+
 	if spec == nil || wantCollection(manifest.RepositorySpec.ManagesBranchProtection, len(spec.BranchProtection), manifest.BranchProtectionReconcileMode(reconcile)) {
 		g.Go(func() error {
 			status("fetching branch protection...")
 			var err error
-			bp, err = p.fetchBranchProtection(ctx, owner, name, strict)
+			bp, err = p.fetchBranchProtection(ctx, owner, name, strict, administers)
 			return record("branch_protection", err)
 		})
 	}
@@ -292,18 +304,6 @@ func (p *Processor) FetchRepository(ctx context.Context, owner, name string, des
 			releaseImmutability = v
 			return err
 		}))
-	}
-
-	// administers is asked at most once per repository, and only when an
-	// answer needs it.
-	var (
-		adminOnce sync.Once
-		admin     bool
-		adminErr  error
-	)
-	administers := func() (bool, error) {
-		adminOnce.Do(func() { admin, adminErr = p.canAdminister(ctx, owner, name) })
-		return admin, adminErr
 	}
 
 	// For the security settings, 404 is handled inside the fetchers (it is
@@ -675,12 +675,14 @@ func (p *Processor) fetchPages(ctx context.Context, owner, name string, spec *ma
 }
 
 // errNotAdministered marks a 404 that GitHub gives both for a disabled
-// setting and to a token that does not administer the repository, answered
-// to a token that does not: the setting cannot be read.
+// setting (or a branch without a rule) and to a token that does not
+// administer the repository, answered to a token that does not: the setting
+// cannot be read.
 var errNotAdministered = errors.New("GitHub answers 404 both when it is disabled and to a token that does not administer the repository, and this token does not administer it")
 
-// disabledOn404 reads a 404 of an admin-only security setting: disabled for a
-// token that administers the repository, unread for any other (#348).
+// disabledOn404 reads a 404 of an admin-only setting (a security setting, the
+// rule of a protected branch): disabled or absent for a token that
+// administers the repository, unread for any other (#348).
 func disabledOn404(err error, administers func() (bool, error)) error {
 	admin, aerr := administers()
 	if aerr != nil {
@@ -847,7 +849,9 @@ func (p *Processor) canAdminister(ctx context.Context, owner, name string) (bool
 	return false, err
 }
 
-func (p *Processor) fetchBranchProtection(ctx context.Context, owner, name string, strict bool) (map[string]*CurrentBranchProtection, error) {
+// fetchBranchProtection returns the rule of each branch GitHub lists as
+// protected. administers is canAdminister, asked when a rule answers 404.
+func (p *Processor) fetchBranchProtection(ctx context.Context, owner, name string, strict bool, administers func() (bool, error)) (map[string]*CurrentBranchProtection, error) {
 	// First get the default branch to check protection
 	// Paginate: a protected branch missed here would look unprotected and be
 	// planned as a create.
@@ -869,10 +873,16 @@ func (p *Processor) fetchBranchProtection(ctx context.Context, owner, name strin
 		}
 	}
 
-	// Fetch per-branch protection rules in parallel. Only a rule that is
-	// gone (404) is skipped: skipping one that could not be read would plan
+	// Fetch per-branch protection rules in parallel. Only a branch without a
+	// rule is skipped: skipping one whose rule could not be read would plan
 	// a create over it, or have import --into remove it from the manifest,
 	// so for import the whole branch protection is left unread instead.
+	//
+	// A listed branch has no rule when only a ruleset protects it (GitHub
+	// lists it as protected too) or when the rule was deleted since the
+	// list was read, and GitHub answers 404 for it. It answers 404 as well
+	// to a token that does not administer the repository, for a branch that
+	// has a rule, so a 404 is no rule only for a token that does.
 	type fetchedRule struct {
 		bp  *CurrentBranchProtection
 		err error
@@ -880,14 +890,15 @@ func (p *Processor) fetchBranchProtection(ctx context.Context, owner, name strin
 	fetched := parallel.Map(ctx, protectedBranches, parallel.DefaultConcurrency, func(ctx context.Context, _ int, branch string) fetchedRule {
 		bp, err := p.fetchBranchProtectionRule(ctx, owner, name, branch)
 		if err != nil {
-			switch {
-			case errors.Is(err, gh.ErrNotFound):
-				return fetchedRule{}
-			case strict:
-				return fetchedRule{err: fetchError(strict, "branch protection", owner, name, err)}
-			default:
-				return fetchedRule{err: unreadSetting(err)}
+			if errors.Is(err, gh.ErrNotFound) {
+				if err = disabledOn404(err, administers); err == nil {
+					return fetchedRule{}
+				}
 			}
+			if strict {
+				return fetchedRule{err: fetchError(strict, "branch protection", owner, name, err)}
+			}
+			return fetchedRule{err: unreadSetting(err)}
 		}
 		return fetchedRule{bp: bp}
 	})

@@ -89,6 +89,10 @@ A few things to know:
 - A change made on GitHub to a setting the manifest leaves out stays and does not show up in `plan`. Set what you want enforced explicitly.
 - If the current protection cannot be read, the update fails instead of being applied from the manifest alone.
 
+## Reading the rules
+
+GitHub lists the protected branches to any token that can read the repository, and a branch that only a ruleset protects is listed too. Asked for the rule of a listed branch, it answers 404 both when the branch has none and to a token that does not administer the repository. gh-infra reads a 404 as no rule only for a token that administers it: a user's token with admin access, or a GitHub App installation token with the Administration permission (told apart by whether the token can read the repository's Actions permissions). For any other token, `plan` reports that the branch protection cannot be read and leaves the repository out, instead of planning to create a rule that exists. `import` leaves `branch_protection` out, and `import --into` keeps the manifest's rules and warns that they could not be read.
+
 ## Classic vs Rulesets
 
 See [Rulesets vs Classic Branch Protection](../rulesets/#rulesets-vs-classic-branch-protection) for a detailed comparison and migration guidance.
