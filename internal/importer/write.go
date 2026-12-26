@@ -36,20 +36,13 @@ type WriteResult struct {
 func (w WriteResult) Wrote() bool { return w.Manifests+w.Sources > 0 }
 
 // Write writes the planned changes to disk.
-// It applies manifest edits (repo spec patches) and file changes.
+// It applies manifest edits (repo spec patches) and file changes. Every edit
+// is made before the first file is written, so an edit that fails leaves the
+// files as they were.
 func Write(plan *Result) (WriteResult, error) {
-	manifests := map[string]bool{}
-	var sources, fileChanges int
+	sources := map[string]string{}
+	var written WriteResult
 
-	// Apply manifest edits (repo/reposet YAML patches).
-	for path, data := range plan.ManifestEdits {
-		if err := os.WriteFile(path, data, 0644); err != nil {
-			return WriteResult{}, fmt.Errorf("write manifest %s: %w", path, err)
-		}
-		manifests[path] = true
-	}
-
-	// Apply file changes.
 	for _, c := range plan.FileChanges {
 		mode := c.EffectiveWriteMode()
 		if err := c.ValidateWriteMode(); err != nil {
@@ -58,66 +51,108 @@ func Write(plan *Result) (WriteResult, error) {
 		if c.Type != fileset.ChangeUpdate || mode == WriteSkip {
 			continue
 		}
-		fileChanges++
-
-		switch mode {
-		case WriteSource:
-			if err := os.WriteFile(c.LocalTarget, []byte(c.Desired), 0644); err != nil {
-				return WriteResult{}, fmt.Errorf("write source %s: %w", c.LocalTarget, err)
-			}
-			sources++
-
-		case WriteInline:
-			// Read current manifest (may already be patched by repo edits).
-			data, ok := plan.ManifestEdits[c.ManifestPath]
-			if !ok {
-				var err error
-				data, err = os.ReadFile(c.ManifestPath)
-				if err != nil {
-					return WriteResult{}, fmt.Errorf("read manifest for inline edit %s: %w", c.ManifestPath, err)
-				}
-			}
-			updated, err := applyEditOps(data, []editOp{{
-				kind:     editSetLiteral,
-				docIndex: c.DocIndex,
-				path:     c.YAMLPath,
-				value:    c.Desired,
-			}})
-			if err != nil {
-				return WriteResult{}, fmt.Errorf("inline edit %s in %s: %w", c.YAMLPath, c.ManifestPath, err)
-			}
-			plan.ManifestEdits[c.ManifestPath] = updated
-			if err := os.WriteFile(c.ManifestPath, updated, 0644); err != nil {
-				return WriteResult{}, fmt.Errorf("write manifest %s: %w", c.ManifestPath, err)
-			}
-			manifests[c.ManifestPath] = true
-
-		case WritePatch:
-			if c.PatchEntry == nil {
-				return WriteResult{}, fmt.Errorf("WritePatch for %s but PatchEntry is nil", c.Path)
-			}
-			// Read current manifest (may already be patched by repo edits).
-			data, ok := plan.ManifestEdits[c.ManifestPath]
-			if !ok {
-				var err error
-				data, err = os.ReadFile(c.ManifestPath)
-				if err != nil {
-					return WriteResult{}, fmt.Errorf("read manifest for patch edit %s: %w", c.ManifestPath, err)
-				}
-			}
-			updated, err := applyPatchChange(data, c)
-			if err != nil {
-				return WriteResult{}, fmt.Errorf("patch edit %s in %s: %w", c.PatchYAMLPath, c.ManifestPath, err)
-			}
-			plan.ManifestEdits[c.ManifestPath] = updated
-			if err := os.WriteFile(c.ManifestPath, updated, 0644); err != nil {
-				return WriteResult{}, fmt.Errorf("write manifest %s: %w", c.ManifestPath, err)
-			}
-			manifests[c.ManifestPath] = true
+		written.FileChanges++
+		if mode == WriteSource {
+			sources[c.LocalTarget] = c.Desired
+			written.Sources++
+			continue
 		}
+
+		// The manifest may already be patched by repo edits.
+		data, ok := plan.ManifestEdits[c.ManifestPath]
+		if !ok {
+			var err error
+			data, err = os.ReadFile(c.ManifestPath)
+			if err != nil {
+				return WriteResult{}, fmt.Errorf("read manifest for %s edit %s: %w", mode, c.ManifestPath, err)
+			}
+		}
+		updated, err := editManifest(data, c, mode)
+		if err != nil {
+			return WriteResult{}, fmt.Errorf("%s edit of %s in %s: %w", mode, c.Path, c.ManifestPath, err)
+		}
+		plan.ManifestEdits[c.ManifestPath] = updated
 	}
 
-	return WriteResult{Manifests: len(manifests), Sources: sources, FileChanges: fileChanges}, nil
+	for path, data := range plan.ManifestEdits {
+		if err := os.WriteFile(path, data, 0644); err != nil {
+			return WriteResult{}, fmt.Errorf("write manifest %s: %w", path, err)
+		}
+		written.Manifests++
+	}
+	for path, content := range sources {
+		if err := os.WriteFile(path, []byte(content), 0644); err != nil {
+			return WriteResult{}, fmt.Errorf("write source %s: %w", path, err)
+		}
+	}
+	return written, nil
+}
+
+// editManifest returns the manifest data with c written into it: its content
+// (WriteInline) or its patches (WritePatch).
+func editManifest(data []byte, c Change, mode WriteMode) ([]byte, error) {
+	if mode == WritePatch {
+		if c.PatchEntry == nil {
+			return nil, fmt.Errorf("WritePatch for %s but PatchEntry is nil", c.Path)
+		}
+		return applyPatchChange(data, c)
+	}
+	return applyEditOps(data, []editOp{{
+		kind:     editSetLiteral,
+		docIndex: c.DocIndex,
+		path:     c.YAMLPath,
+		value:    c.Desired,
+	}})
+}
+
+// dropUnwritableModes takes away the write modes whose edit of the manifest
+// cannot be made, so that the plan says it before anything is confirmed.
+// A change that loses its suggested mode is skipped unless the user picks
+// another one.
+func dropUnwritableModes(changes []Change, manifests map[string][]byte) {
+	for i := range changes {
+		c := &changes[i]
+		if c.Type != fileset.ChangeUpdate {
+			continue
+		}
+		var left []WriteMode
+		reasons := map[WriteMode]string{}
+		for _, mode := range c.AvailableModes {
+			if mode == WriteInline || mode == WritePatch {
+				if _, err := editManifest(manifests[c.ManifestPath], *c, mode); err != nil {
+					reasons[mode] = unwritableReason(mode, err)
+					continue
+				}
+			}
+			left = append(left, mode)
+		}
+		suggested := c.SuggestedWriteMode
+		reason, dropped := reasons[suggested]
+		if !dropped {
+			c.AvailableModes = left
+			continue
+		}
+		if len(left) > 0 {
+			setWriteMetadata(c, left[0], left...)
+			c.UpdateTypeForMode(left[0])
+			c.DefaultSkipReason = reason
+			if c.Type == fileset.ChangeUpdate {
+				continue
+			}
+		}
+		setWriteMetadata(c, WriteSkip)
+		c.Type = fileset.ChangeNoOp
+		c.Reason = reason
+		c.Unwritable = true
+	}
+}
+
+func unwritableReason(mode WriteMode, err error) string {
+	what := "the content"
+	if mode == WritePatch {
+		what = "the patch"
+	}
+	return what + " could not be written to the manifest: " + editReason(err)
 }
 
 func applyPatchChange(data []byte, c Change) ([]byte, error) {
@@ -154,7 +189,7 @@ func patchEditOps(data []byte, c Change) ([]editOp, error) {
 			kind:     editSet,
 			docIndex: c.DocIndex,
 			path:     patchesPath,
-			value:    []string{c.PatchContent},
+			value:    []string{""}, // written below
 		})
 	} else {
 		ops = append(ops, editOp{
@@ -162,7 +197,7 @@ func patchEditOps(data []byte, c Change) ([]editOp, error) {
 			docIndex: c.DocIndex,
 			path:     basePath,
 			value: map[string]any{
-				"patches": []string{c.PatchContent},
+				"patches": []string{""}, // written below
 			},
 		})
 	}

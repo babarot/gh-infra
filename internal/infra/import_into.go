@@ -3,6 +3,7 @@ package infra
 import (
 	"context"
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/babarot/gh-infra/internal/fileset"
@@ -39,10 +40,13 @@ func (d *ImportDiff) HasChanges() bool {
 	return d.Plan.HasChanges()
 }
 
-// HasWarnings reports whether import found repository state it cannot write.
+// HasWarnings reports whether import found repository or file state it
+// cannot write.
 func (d *ImportDiff) HasWarnings() bool {
-	return d.Plan != nil && len(d.Plan.RepoWarnings) > 0
+	return d.Plan != nil && (len(d.Plan.RepoWarnings) > 0 || slices.ContainsFunc(d.Plan.FileChanges, isUnwritable))
 }
+
+func isUnwritable(c importer.Change) bool { return c.Unwritable }
 
 // DiffEntries returns file-level diff entries for the interactive diff viewer.
 // Skip-only entries are excluded (shown in the console plan only).
@@ -339,7 +343,7 @@ func printImportPlan(p ui.Printer, plan *importer.Result) {
 			source = fmt.Sprintf("(%s)", rWarnings[0].SourcePath)
 		}
 		action, icon := "will be updated", ui.IconChange
-		if len(rDiffs) == 0 && len(fChanges) == 0 {
+		if len(rDiffs) == 0 && !slices.ContainsFunc(fChanges, func(c importer.Change) bool { return !c.Unwritable }) {
 			action, icon = "cannot be fully imported", ui.IconWarning
 		}
 		p.RepoHeader(icon, target, source, action)

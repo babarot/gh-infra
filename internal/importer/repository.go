@@ -1,6 +1,7 @@
 package importer
 
 import (
+	"errors"
 	"fmt"
 	"reflect"
 	"slices"
@@ -54,26 +55,18 @@ func DiffRepository(input DiffInput) (RepoResult, error) {
 			diffs[i].Target = fullName
 			diffs[i].SourcePath = doc.SourcePath
 		}
-		plan.Diffs = append(plan.Diffs, diffs...)
-
 		data, ok := input.ManifestBytes[doc.SourcePath]
 		if !ok {
 			return plan, fmt.Errorf("no manifest bytes for %s", doc.SourcePath)
 		}
 
-		updated, err := patchRepositorySpec(repositoryPatchInput{
+		plan.addEdit(input.ManifestBytes, patchReadable(repositoryPatchInput{
 			Data:     data,
 			DocIndex: doc.DocIndex,
 			BasePath: "$.spec",
 			Diffs:    diffs,
 			Desired:  imported,
-		})
-		if err != nil {
-			return plan, fmt.Errorf("yamledit patch for %s doc %d: %w", doc.SourcePath, doc.DocIndex, err)
-		}
-
-		input.ManifestBytes[doc.SourcePath] = updated
-		plan.ManifestEdits[doc.SourcePath] = updated
+		}))
 	}
 
 	return plan, nil
@@ -241,48 +234,126 @@ func DiffRepositorySet(input DiffInput) (RepoResult, error) {
 			diffs[i].Target = fullName
 			diffs[i].SourcePath = doc.SourcePath
 		}
-		plan.Diffs = append(plan.Diffs, diffs...)
-
 		yamlPath := fmt.Sprintf("$.repositories[%d].spec", doc.SetEntryIndex)
 
 		data, ok := input.ManifestBytes[doc.SourcePath]
 		if !ok {
 			return plan, fmt.Errorf("no manifest bytes for %s", doc.SourcePath)
 		}
-		specExists, err := repositorySetEntrySpecExists(data, doc.DocIndex, doc.SetEntryIndex)
-		if err != nil {
-			return plan, fmt.Errorf("check repositoryset spec for %s doc %d path %s: %w",
-				doc.SourcePath, doc.DocIndex, yamlPath, err)
-		}
-		if !specExists {
-			entryPath := fmt.Sprintf("$.repositories[%d]", doc.SetEntryIndex)
-			updated, err := mergeNewSpec(data, doc.DocIndex, entryPath, newOverride)
-			if err != nil {
-				return plan, fmt.Errorf("yamledit patch for %s doc %d path %s: %w",
-					doc.SourcePath, doc.DocIndex, yamlPath, err)
-			}
-			input.ManifestBytes[doc.SourcePath] = updated
-			plan.ManifestEdits[doc.SourcePath] = updated
-			continue
-		}
-
-		updated, err := patchRepositorySpec(repositoryPatchInput{
+		patch := repositoryPatchInput{
 			Data:     data,
 			DocIndex: doc.DocIndex,
 			BasePath: yamlPath,
 			Diffs:    diffs,
 			Desired:  newOverride,
-		})
-		if err != nil {
-			return plan, fmt.Errorf("yamledit patch for %s doc %d path %s: %w",
-				doc.SourcePath, doc.DocIndex, yamlPath, err)
 		}
-
-		input.ManifestBytes[doc.SourcePath] = updated
-		plan.ManifestEdits[doc.SourcePath] = updated
+		if exists, err := repositorySetEntrySpecExists(data, doc.DocIndex, doc.SetEntryIndex); err == nil && !exists {
+			entryPath := fmt.Sprintf("$.repositories[%d]", doc.SetEntryIndex)
+			if updated, err := mergeNewSpec(data, doc.DocIndex, entryPath, newOverride); err == nil {
+				plan.addEdit(input.ManifestBytes, patchedSpec{data: updated, written: diffs})
+				continue
+			}
+			// The settings are written one at a time into an empty spec.
+			if updated, err := yamledit.Merge(data, doc.DocIndex, entryPath, map[string]any{"spec": map[string]any{}}); err == nil {
+				patch.Data = updated
+			}
+		}
+		plan.addEdit(input.ManifestBytes, patchReadable(patch))
 	}
 
 	return plan, nil
+}
+
+// patchedSpec is a manifest with the diffs that could be written into it,
+// and those that could not.
+type patchedSpec struct {
+	data      []byte
+	written   []FieldDiff
+	unwritten []RepoWarning
+}
+
+func (p *RepoResult) addEdit(manifests map[string][]byte, e patchedSpec) {
+	p.Warnings = append(p.Warnings, e.unwritten...)
+	if len(e.written) == 0 {
+		return
+	}
+	p.Diffs = append(p.Diffs, e.written...)
+	path := e.written[0].SourcePath
+	manifests[path] = e.data
+	p.ManifestEdits[path] = e.data
+}
+
+// patchReadable writes the diffs. When they cannot all be written so that
+// the manifest reads back as meant, it writes each setting on its own and
+// leaves out the ones that cannot.
+func patchReadable(input repositoryPatchInput) patchedSpec {
+	if data, err := patchRepositorySpec(input); err == nil {
+		return patchedSpec{data: data, written: input.Diffs}
+	}
+	result := patchedSpec{data: input.Data}
+	left := groupBySetting(input.Diffs)
+	for {
+		var refused [][]FieldDiff
+		var reasons []error
+		for _, diffs := range left {
+			one := input
+			one.Data, one.Diffs = result.data, diffs
+			data, err := patchRepositorySpec(one)
+			if err != nil {
+				refused, reasons = append(refused, diffs), append(reasons, err)
+				continue
+			}
+			result.data = data
+			result.written = append(result.written, diffs...)
+		}
+		// What was written can make room for the rest, as when it removed
+		// the alias of a value.
+		if len(refused) > 0 && len(refused) < len(left) {
+			left = refused
+			continue
+		}
+		for i, diffs := range refused {
+			result.unwritten = append(result.unwritten, RepoWarning{
+				Target:     diffs[0].Target,
+				SourcePath: diffs[0].SourcePath,
+				Field:      settingOf(diffs[0]),
+				Message:    fmt.Sprintf("could not be written (%s); left as in the manifest", editReason(reasons[i])),
+			})
+		}
+		return result
+	}
+}
+
+// settingOf is the key of spec a diff belongs to.
+func settingOf(d FieldDiff) string {
+	setting, _, _ := strings.Cut(d.Field, ".")
+	return setting
+}
+
+// groupBySetting groups diffs by setting, in the order they come.
+func groupBySetting(diffs []FieldDiff) [][]FieldDiff {
+	var groups [][]FieldDiff
+	at := map[string]int{}
+	for _, d := range diffs {
+		setting := settingOf(d)
+		i, ok := at[setting]
+		if !ok {
+			i = len(groups)
+			at[setting] = i
+			groups = append(groups, nil)
+		}
+		groups[i] = append(groups[i], d)
+	}
+	return groups
+}
+
+// editReason is why an edit was not made, in one line.
+func editReason(err error) string {
+	if e, ok := errors.AsType[*yamledit.EditError](err); ok {
+		return e.Reason
+	}
+	line, _, _ := strings.Cut(err.Error(), "\n")
+	return strings.TrimPrefix(line, "yamledit: ")
 }
 
 // mergeNewSpec writes spec as the entry's new spec. Marshaling the struct

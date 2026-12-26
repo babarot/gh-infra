@@ -26,6 +26,14 @@ gh infra import my-org/my-project my-org/my-cli --into=repos/
 - a list or the Actions settings that cannot be read (403, 404, 422, or a response that does not parse; `labels`, `autolinks`, `variables`, `milestones`, `rulesets`, `branch_protection`, `environments`, `actions`, `actions_policies`, an environment's `variables` / `deployment_branch_policy`, a ruleset's `bypass_actors` (returned only to a token with write access to the ruleset; reported as `rulesets.<name>.bypass_actors`), and the settings read on their own: `pages`, `release_immutability`, each `security.*`, `features.pull_requests`, and `merge_strategy.allow_auto_merge`, `merge_strategy.allow_update_branch` with the commit message titles and messages): never read as none or at the default (e.g. a token without Administration no longer writes `security` as `false`). `import --into` keeps the manifest's value and shows `⚠ <key>  could not be read (HTTP 403); left as in the manifest`; plain `import` leaves it out of the YAML and prints `⚠ owner/repo  <keys> could not be read and are left out` on stderr. A list read empty still removes the manifest's. In a RepositorySet entry, the entry's override is kept as it is
 - `fork_pr_approval` of a private repository and `fork_pr_workflows` of a public one (GitHub answers 422) are not available there, so they are left out without a warning
 
+## Changes That Cannot Be Written
+
+- each manifest edit is read back before it is written: the new values must be GitHub's, and all other values and documents unchanged
+- a setting that fails this is left as in the manifest; the others are written: `⚠ <key>  could not be written (<reason>); left as in the manifest`. The exit code is 0, so read the plan output
+- inline content or a patch that fails is skipped: `skip: the content could not be written to the manifest: <reason>` (or `the patch`)
+- inline content that another entry reads (`content: &name` and `content: *name`) is skipped on both entries: `spec.files[0].content is also read through an alias (*name)`. Edit the shared content by hand, or give the entries their own; an anchor nothing aliases is written as usual
+- usual causes: a GitHub value with a line break or a tab, two `---` lines in a row, a single-quoted string with a blank line in it, an anchor, an alias or a merge key (`<<`). Fix the layout, or write the value by hand (a double-quoted string holds any value: `"line 1\nline 2"`)
+
 ## Interactive Viewer
 
 When file changes exist, the import flow uses a diff viewer.

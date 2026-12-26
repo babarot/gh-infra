@@ -242,6 +242,7 @@ The same goes for a branch that does not require pull requests while the default
 |--------|--------|
 | Files whose remote content cannot be safely written back to the template | The remote content cannot be mapped back to the original template source without risking an incorrect rewrite |
 | Files from GitHub source (`source: github://...`) | No local file to write back to |
+| Settings, inline content and patches that the manifest would not hold correctly | See [Changes That Cannot Be Written](#changes-that-cannot-be-written) |
 | Secrets, of the repository and of its environments | GitHub API does not return secret values; local values are preserved |
 
 Skipped files are shown in the plan output with a warning icon and the skip reason displayed dimmed.
@@ -265,6 +266,25 @@ A list, the Actions settings or a setting read on its own that cannot be read (a
 ```
 
 This applies to `labels`, `autolinks`, `variables`, `milestones`, `rulesets`, `branch_protection`, `environments`, `actions` and `actions_policies`, to the `variables` and `deployment_branch_policy` of an environment, to the `bypass_actors` of a ruleset (GitHub returns them only to a token with write access to the ruleset), and to the settings read on their own: `pages`, `release_immutability`, each of `security`, `features.pull_requests`, and `merge_strategy.allow_auto_merge`, `merge_strategy.allow_update_branch` and the commit message settings (read together). A token without the Administration permission, for example, cannot read `release_immutability` or `security`, and they are no longer written as `false`. A list that is read and empty is still imported as none. On a private repository, GitHub does not have `fork_pr_approval`, nor a public one `fork_pr_workflows`, so each is left out there without a warning.
+
+### Changes That Cannot Be Written
+
+Before `import --into` writes a manifest, it reads the edited file back and checks that the new values are the ones GitHub has, and that every other value and every other document are as they were. A setting that does not pass is left as in the manifest, and the plan says why. The other settings are still written:
+
+```console
+  ~ owner/repo (repos/owner/repo.yaml)  will be updated
+      ~ description  old → new
+      ⚠ variables    could not be written (document 1 would not be valid YAML); left as in the manifest
+```
+
+Write such a setting by hand. Until then, the next import shows the warning again, and `plan` shows the difference. The usual causes are:
+
+- a value on GitHub with a line break or a tab in it
+- a `---` line directly after another, with nothing between them
+- a single-quoted string with a blank line in it, anywhere in the file
+- settings under an anchor (`spec: &name`), a value or inline content that an alias (`*name`) reads, or a setting that a merge key (`<<: *name`) gives
+
+A change to inline content or to `patches:` that cannot be written is skipped, with its reason in the plan. When the change can also be written to a local source file, it is skipped by default and `Tab` selects `write`. The command still ends with exit code 0.
 
 ### Shared Source Files
 
