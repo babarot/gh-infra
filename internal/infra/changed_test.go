@@ -214,6 +214,15 @@ spec:
 		git(t, dir, "rm", "-q", "repos/pr1.yaml")
 		git(t, dir, "commit", "-q", "-m", "drop pr1")
 	})
+
+	t.Run("a repository declared twice, once in an unchanged manifest", func(t *testing.T) {
+		defer reset()
+		writeFile(t, filepath.Join(dir, "repos/a2.yaml"), repo("A"))
+		_, _, err := parseChanged(context.Background(), paths, "HEAD", "", noRemote)
+		if err == nil || !strings.Contains(err.Error(), "is declared twice") {
+			t.Errorf("expected a duplicate repository error, got %v", err)
+		}
+	})
 }
 
 var errFetched = errors.New("remote source fetched")

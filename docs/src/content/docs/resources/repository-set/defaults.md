@@ -25,6 +25,8 @@ repositories:
 
 ## Validation
 
+A repository can be listed once, here and in every other manifest that is read together (see [One manifest per repository](../../repository/#one-manifest-per-repository)).
+
 `defaults` is checked on its own as well as merged into each repository, so a wrong value is reported even when every repository overrides it or `repositories` is empty. Errors name the field as `defaults.spec...`.
 
 Each repository's own list is checked before the merge as well, so two items with the same key in one list are reported, not folded into one.
@@ -257,6 +259,8 @@ repositories:
         pull_requests:
           creation: all      # overrides creation; PRs stay enabled
 ```
+
+A repository with `pull_requests: false` does not inherit `creation`, which only applies while pull requests are enabled.
 
 #### Reconcile
 

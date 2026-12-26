@@ -28,7 +28,7 @@ What `--into` cannot write into a manifest correctly is left as it was and named
 gh infra validate [path...]
 ```
 
-- Checks YAML syntax and schema, plus checks across manifests (e.g. two `pull_request` FileSets sharing a branch on one repo)
+- Checks YAML syntax and schema, values GitHub refuses (label colors, dates, topics, names of secrets and variables, file paths), and checks across manifests (a repository declared twice, two `pull_request` FileSets sharing a branch on one repo)
 - Does not read the repositories on GitHub; only `github://` file sources are fetched
 - Checks the form of the `${ENV_*}` references in secret values, not whether the variables are set
 - Exits nonzero on validation failure

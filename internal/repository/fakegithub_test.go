@@ -5,13 +5,14 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"maps"
 	"net/url"
+	"regexp"
 	"slices"
 	"sort"
 	"strconv"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/joho/godotenv"
 
@@ -565,7 +566,13 @@ func (f *fakeGitHub) repoEdit(args []string) ([]byte, bool, error) {
 		r.Visibility = args[1]
 		return nil, true, nil
 	case "--add-topic":
+		if !fakeTopic.MatchString(args[1]) {
+			return nil, false, fakeStatus(gh.ErrValidation, "topic "+args[1])
+		}
 		if !slices.Contains(r.Topics, args[1]) {
+			if len(r.Topics) == 20 {
+				return nil, false, fakeStatus(gh.ErrValidation, "a repository cannot have more than 20 topics")
+			}
 			r.Topics = append(r.Topics, args[1])
 		}
 		return nil, true, nil
@@ -1119,6 +1126,9 @@ func (f *fakeGitHub) apiLabel(escaped, method string, body []byte) ([]byte, bool
 		l.Name = v
 	}
 	if v, ok := p["color"]; ok {
+		if !fakeColor.MatchString(v) {
+			return nil, false, fakeStatus(gh.ErrValidation, "color "+v)
+		}
 		l.Color = v
 	}
 	if v, ok := p["description"]; ok {
@@ -1149,6 +1159,10 @@ func (f *fakeGitHub) labelCmd(args []string) ([]byte, bool, error) {
 			return nil, false, fakeStatus(gh.ErrValidation, "label "+name+" already exists")
 		}
 		color, _ := fakeFlag(args, "--color")
+		color = strings.TrimPrefix(color, "#") // gh drops it
+		if !fakeColor.MatchString(color) {
+			return nil, false, fakeStatus(gh.ErrValidation, "color "+color)
+		}
 		desc, _ := fakeFlag(args, "--description")
 		f.s.Labels = append(f.s.Labels, fakeLabel{Name: name, Color: color, Description: desc})
 		return nil, true, nil
@@ -1161,6 +1175,23 @@ func (f *fakeGitHub) labelCmd(args []string) ([]byte, bool, error) {
 		return nil, true, nil
 	}
 	return nil, false, errUnknown
+}
+
+// What GitHub accepts as a label's color and as a topic.
+var (
+	fakeColor = regexp.MustCompile(`^[0-9A-Fa-f]{6}$`)
+	fakeTopic = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,49}$`)
+	fakeName  = regexp.MustCompile(`^[A-Z_][A-Z0-9_]*$`)
+)
+
+// fakeStoredName is the name GitHub stores a secret or variable under: in
+// uppercase, whatever case it is set with.
+func fakeStoredName(name string) (string, error) {
+	name = strings.ToUpper(name)
+	if !fakeName.MatchString(name) || strings.HasPrefix(name, "GITHUB_") {
+		return "", fakeStatus(gh.ErrValidation, "name "+name)
+	}
+	return name, nil
 }
 
 // ghStdinValue is the value gh secret set reads from stdin: without --body it
@@ -1205,10 +1236,19 @@ func (f *fakeGitHub) secretCmd(body []byte, args []string) ([]byte, bool, error)
 			if err != nil {
 				return nil, false, err
 			}
-			maps.Copy(secrets, values)
+			for name, v := range values {
+				if name, err = fakeStoredName(name); err != nil {
+					return nil, false, err
+				}
+				secrets[name] = v
+			}
 			return nil, true, nil
 		}
-		secrets[args[1]] = ghStdinValue(body)
+		name, err := fakeStoredName(args[1])
+		if err != nil {
+			return nil, false, err
+		}
+		secrets[name] = ghStdinValue(body)
 		return nil, true, nil
 	}
 	return nil, false, errUnknown
@@ -1237,7 +1277,14 @@ func (f *fakeGitHub) variableCmd(args []string) ([]byte, bool, error) {
 		if !ok {
 			return nil, false, errUnknown
 		}
-		vars[args[1]] = v
+		name, err := fakeStoredName(args[1])
+		if err != nil {
+			return nil, false, err
+		}
+		if v == "" {
+			return nil, false, fakeStatus(gh.ErrValidation, "Variable value cannot be empty")
+		}
+		vars[name] = v
 		return nil, true, nil
 	}
 	return nil, false, errUnknown
@@ -1272,6 +1319,9 @@ func (f *fakeGitHub) apiMilestone(sub, method string, body []byte) ([]byte, bool
 				s, ok := v.(string)
 				if !ok {
 					return fakeStatus(gh.ErrValidation, "due_on is not a string")
+				}
+				if _, err := time.Parse(time.RFC3339, s); err != nil {
+					return fakeStatus(gh.ErrValidation, "due_on is not a timestamp")
 				}
 				m.DueOn = &s
 			default:

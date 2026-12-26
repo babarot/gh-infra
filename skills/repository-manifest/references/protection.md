@@ -116,7 +116,7 @@ spec:
 Each `pattern` must be unique.
 
 - updating a protected branch changes only what the manifest sets; omitted fields and settings gh-infra does not model (`require_last_push_approval`, dismissal restrictions, bypass and push allowances, `lock_branch`, ...) keep their current values, and plan compares only what is set
-- `required_reviews` with any value, `0` included, requires a pull request before merging (direct pushes are rejected, an admin's only with `enforce_admins: true`); so do `dismiss_stale_reviews: true` and `require_code_owner_reviews: true`. `false` for the last two does not. When it turns the requirement on, plan shows `+ pull_request  enabled` (not a manifest field)
+- `required_reviews` (0 to 6) with any value, `0` included, requires a pull request before merging (direct pushes are rejected, an admin's only with `enforce_admins: true`); so do `dismiss_stale_reviews: true` and `require_code_owner_reviews: true`. `false` for the last two does not. When it turns the requirement on, plan shows `+ pull_request  enabled` (not a manifest field)
 - to not require pull requests, leave all three out; never write `required_reviews: 0` for that. gh-infra cannot turn an existing requirement off, and a RepositorySet entry cannot take back the defaults' `required_reviews`
 - older versions of `import` wrote `required_reviews: 0` and the two `false` for branches that do not require pull requests: if plan shows an unwanted `+ pull_request  enabled`, remove the three lines (or `import --into`)
 - `require_status_checks.contexts` left out keeps the current checks; written, it replaces them (and drops their app binding); `strict` is `false` when not written

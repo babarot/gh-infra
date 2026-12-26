@@ -28,6 +28,10 @@ spec:
 - It names the FileSet in plan output and the default PR branch (`gh-infra/sync-<owner>-<name>`)
 - Unnamed: named `<owner>/<repo-a>+<repo-b>` (sorted). Two unnamed FileSets listing the same repos share it, which is rejected when both use `via: pull_request`; set `name` or `branch`
 
+## Repositories
+
+- Each repo is listed once; names that differ only in case (`demo`, `Demo`) are the same repo and fail `validate`/`plan`
+
 ## Overrides
 
 - Match by `path`

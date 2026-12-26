@@ -117,6 +117,52 @@ func copyVars(m map[string]string) map[string]string {
 	return cp
 }
 
+// CheckPaths checks the paths of the files the FileSet writes to target, and
+// the old paths of moved ones, with their templates rendered.
+func CheckPaths(fs *manifest.FileSet, target manifest.FileSetRepository) error {
+	repo := fs.RepoFullName(target.Name)
+	files, err := fs.FilesFor(target)
+	if err != nil {
+		return fmt.Errorf("%s: %w", repo, err)
+	}
+	for _, file := range files {
+		file, err := renderPaths(file, repo)
+		if err != nil {
+			return err
+		}
+		if err := manifest.CheckFilePath(file.Path); err != nil {
+			return fmt.Errorf("%s: path %w", repo, err)
+		}
+		if file.MovedFrom == "" {
+			continue
+		}
+		if err := manifest.CheckFilePath(file.MovedFrom); err != nil {
+			return fmt.Errorf("%s: moved_from %w", repo, err)
+		}
+	}
+	return nil
+}
+
+// renderPaths returns file with the templates of its path and moved_from
+// rendered for repo.
+func renderPaths(file manifest.FileEntry, repo string) (manifest.FileEntry, error) {
+	if HasTemplate(file.Path, nil) {
+		rendered, err := RenderTemplate(file.Path, repo, file.Vars)
+		if err != nil {
+			return file, fmt.Errorf("template path %s for %s: %w", file.Path, repo, err)
+		}
+		file.Path = rendered
+	}
+	if HasTemplate(file.MovedFrom, nil) {
+		rendered, err := RenderTemplate(file.MovedFrom, repo, file.Vars)
+		if err != nil {
+			return file, fmt.Errorf("template moved_from %s for %s: %w", file.MovedFrom, repo, err)
+		}
+		file.MovedFrom = rendered
+	}
+	return file, nil
+}
+
 // CheckMessages renders the FileSet's commit_message, pr_title and pr_body,
 // and the descriptions of its files, for target, so a template error is
 // reported by plan and validate rather than partway through apply (e.g.

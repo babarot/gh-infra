@@ -126,3 +126,50 @@ func TestRunValidate_ChecksSecretReferences(t *testing.T) {
 		})
 	}
 }
+
+// A path is checked for each repository once its template is rendered.
+func TestRunValidate_ChecksRenderedPaths(t *testing.T) {
+	for _, tt := range []struct{ name, path, want string }{
+		{"ok", "path: \"<% .Repo.Name %>/a.txt\"", ""},
+		{"path", "path: \"<% .Repo.Name %>/../a.txt\"", `org/repo: path "repo/../a.txt" must not have a ".." component`},
+		{"vars", "path: \"<% .Vars.dir %>/a.txt\"\n      vars:\n        dir: \"\"", `path "/a.txt" must not start with "/"`},
+		{"moved_from", "path: a.txt\n      moved_from: \"./<% .Repo.Name %>\"", `moved_from "./repo" must not have a "." component`},
+		{"template error", "path: \"<% .Repo.Nme %>\"", "template path"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "fs.yaml")
+			if err := os.WriteFile(path, []byte(strings.Replace(prFileSetYAML, "path: a.txt", tt.path, 1)), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			err := runValidate(context.Background(), []string{path}, false)
+			if tt.want == "" {
+				if err != nil {
+					t.Fatalf("unexpected error: %v", err)
+				}
+				return
+			}
+			if err == nil || !strings.Contains(err.Error(), tt.want) {
+				t.Fatalf("err = %v, want %q", err, tt.want)
+			}
+		})
+	}
+}
+
+// Two paths may each declare the repository once.
+func TestRunValidate_RejectsRepositoryDeclaredTwiceAcrossPaths(t *testing.T) {
+	dir := t.TempDir()
+	var paths []string
+	for _, name := range []string{"a.yaml", "b.yaml"} {
+		path := filepath.Join(dir, name)
+		if err := os.WriteFile(path, []byte("apiVersion: gh-infra/v1\nkind: Repository\nmetadata:\n  owner: org\n  name: r\nspec: {}\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		paths = append(paths, path)
+	}
+
+	err := runValidate(context.Background(), paths, false)
+
+	if err == nil || !strings.Contains(err.Error(), "org/r is declared twice") {
+		t.Fatalf("expected a duplicate repository error, got %v", err)
+	}
+}

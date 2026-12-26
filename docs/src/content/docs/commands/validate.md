@@ -23,7 +23,12 @@ One or more paths can be given. When multiple paths are provided, manifests from
 
 Overlapping paths (e.g., `.` and `./repos/`) are rejected to prevent duplicate processing.
 
-Checks that span manifests run on the combined set, e.g. two `pull_request` FileSets that would use the same branch on one repository are rejected (see [Pull request branch](../../resources/file/delivery/#pull-request-branch)).
+Checks that span manifests run on the combined set:
+
+- A repository declared twice is rejected (see [One manifest per repository](../../resources/repository/#one-manifest-per-repository)).
+- Two `pull_request` FileSets that would use the same branch on one repository are rejected (see [Pull request branch](../../resources/file/delivery/#pull-request-branch)).
+
+Values GitHub does not accept, such as a label color that is not 6 hexadecimal digits or a file path that starts with `/`, are errors too. The page of each resource has its rules.
 
 The references in secret values are checked for their form, not for whether the variables are set (see [Secrets](../../resources/repository/secrets-variables/#secrets)).
 

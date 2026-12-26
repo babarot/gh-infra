@@ -283,6 +283,7 @@ Write such a setting by hand. Until then, the next import shows the warning agai
 - a `---` line directly after another, with nothing between them
 - a single-quoted string with a blank line in it, anywhere in the file
 - settings under an anchor (`spec: &name`), a value or inline content that an alias (`*name`) reads, or a setting that a merge key (`<<: *name`) gives
+- a variable that the `defaults` of a `RepositorySet` leave empty and GitHub does not have: the entry has to keep its value for the manifest to be valid
 
 A change to inline content or to `patches:` that cannot be written is skipped, with its reason in the plan. When the change can also be written to a local source file, it is skipped by default and `Tab` selects `write`. The command still ends with exit code 0.
 

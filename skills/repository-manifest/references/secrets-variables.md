@@ -31,3 +31,12 @@ spec:
 ```
 
 Variables are plain text and fully diffable in `plan`.
+
+- an empty `value` fails validation (GitHub has no empty variables); in a RepositorySet it is checked after the merge, so `defaults` may leave it empty if every entry sets it
+
+## Names
+
+For secrets and variables, of the repository and of environments:
+
+- letters, digits and `_` only; not starting with a digit or `GITHUB_` (any case); anything else fails validation
+- case-insensitive, stored in uppercase by GitHub: `foo` is read and shown as `FOO`; `foo` and `FOO` in one list fail validation

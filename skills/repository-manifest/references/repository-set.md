@@ -45,7 +45,7 @@ Examples:
 - an entry cannot drop a single default item (e.g. one of the defaults' labels); change the defaults or manage the repo as a standalone `Repository` (#215). `import --into` warns when a repo has only some of the defaults' items
 - an entry cannot take back the defaults' branch protection `required_reviews`: `0` still requires a pull request (protection.md)
 - `features`, `merge_strategy`, `actions`: map merge by key (individual fields like `enabled`, `allowed_actions` are independently overridable)
-- `features.pull_requests`: map merge by key (`enabled` and `creation` are independently overridable)
+- `features.pull_requests`: map merge by key (`enabled` and `creation` are independently overridable; `false` in an entry drops the defaults' `creation`)
 - `actions.selected_actions`: map merge by key
 - `actions.selected_actions.patterns_allowed`: list replace
 - `pages`: map merge by key; `pages.source` is replaced as a whole, and an entry with `build_type: workflow` drops the defaults' `source` (only legacy has one). An entry cannot drop the defaults' `pages` (gh-infra never disables a site); `import --into` warns when GitHub has no site
@@ -54,6 +54,7 @@ If a repo entry omits a field, the default value remains active.
 
 ## Validation
 
+- a repository is declared once across all manifests read together (`Repository` documents and entries of every `RepositorySet`, ignoring case); twice fails `validate`/`plan`/`apply` with both places. Join them into one document or entry; put shared settings in `defaults`
 - `defaults` is validated on its own (field values, required fields, each collection item; errors say `defaults.spec...`) even when every entry overrides the value or `repositories: []`
 - each entry gets the same checks before the merge, so a duplicate key in an entry's list (e.g. two secrets named `B`) is an error, not folded by the merge
 - Rules between fields (`actions.enabled` with other actions fields, `selected_actions` with `allowed_actions: selected`, `fork_pr_approval` / `fork_pr_workflows` with `visibility`, push protection with `secret_scanning`, `pages.source` with `build_type: legacy`, `prevent_self_review` with reviewers) are checked only after the merge, so they may be split between `defaults` and an entry

@@ -359,6 +359,9 @@ func parseProtectionPut(body []byte) (*fakeProtection, error) {
 		}
 		r := &fakeReviews{}
 		if n, ok := m["required_approving_review_count"].(float64); ok {
+			if n < 0 || n > 6 {
+				return nil, fakeStatus(gh.ErrValidation, "required_approving_review_count is not between 0 and 6")
+			}
 			r.Count = int(n)
 		}
 		r.DismissStale, _ = m["dismiss_stale_reviews"].(bool)
