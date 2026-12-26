@@ -1,5 +1,17 @@
 # Changelog
 
+## [v0.26.1](https://github.com/babarot/gh-infra/compare/v0.26.0...v0.26.1) - 2026-12-26
+
+### Bug fixes
+- Expand references in inherited secrets only once by @babarot in https://github.com/babarot/gh-infra/pull/417
+- Show values in plan -o markdown as they are in the manifest by @babarot in https://github.com/babarot/gh-infra/pull/418
+- Pass secret values to gh on stdin by @babarot in https://github.com/babarot/gh-infra/pull/420
+- Do not turn on required pull requests without showing it in the plan by @babarot in https://github.com/babarot/gh-infra/pull/421
+- Fail when --repo matches no repository in the manifests by @babarot in https://github.com/babarot/gh-infra/pull/422
+- Read back manifests edited by import --into before writing them by @babarot in https://github.com/babarot/gh-infra/pull/423
+- Show how each FileSet is delivered in plan and apply results by @babarot in https://github.com/babarot/gh-infra/pull/424
+- Do not send a write again when GitHub may have made it by @babarot in https://github.com/babarot/gh-infra/pull/425
+
 ## [v0.26.0](https://github.com/babarot/gh-infra/compare/v0.25.0...v0.26.0) - 2026-12-25
 
 ### New Features
