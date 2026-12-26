@@ -29,7 +29,7 @@ YAML files that are not gh-infra manifests are silently skipped. Use `--fail-on-
 
 | Flag | Description |
 |------|-------------|
-| `-r, --repo <owner/repo>` | Target a specific repository |
+| `-r, --repo <owner/repo>` | Target one repository, as in [`plan`](../plan/#one-repository). Only the variables its own secrets reference have to be set |
 | `--auto-approve` | Skip confirmation prompt |
 | `--force-secrets` | Re-set all secrets (even existing ones) |
 | `--changed-since <ref>` | Only the manifests changed since a git ref, and those that read a changed local file. See [Only what changed](../../patterns/ci-cd/#only-what-changed) |
@@ -39,7 +39,7 @@ YAML files that are not gh-infra manifests are silently skipped. Use `--fail-on-
 
 ## Exit status
 
-`apply` exits with `1` if any change fails, or if the current state of a repository could not be fetched. Repositories that could not be fetched are left out of the plan and are not applied; the other repositories are still applied.
+`apply` exits with `1` if any change fails, or if the current state of a repository could not be fetched. Repositories that could not be fetched are left out of the plan and are not applied; the other repositories are still applied. It also exits with `1`, before anything is applied, if `--repo` is empty or in no manifest.
 
 Ctrl+C, SIGINT or SIGTERM stops the run. While changes are being applied, `apply` stops starting new ones, so some changes may be applied already. Interrupted before that (while planning or at the prompt), nothing is applied. Either way it prints `Interrupted.` and exits with `130` for SIGINT and Ctrl+C, or `143` for SIGTERM, as a shell reports a process the signal ended (128 plus the signal number). A second Ctrl+C ends the process at once.
 

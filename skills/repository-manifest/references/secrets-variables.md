@@ -13,7 +13,7 @@ Rules:
 
 - never put literal secret values in YAML
 - use `${ENV_*}` references only
-- `validate`, `plan` and `apply` fail for a reference without the `ENV_` prefix or a malformed one (`${ENV_X` unclosed, `${}`); only `apply` fails for a variable that is unset or empty, so `plan` passing does not mean the variables are set
+- `validate`, `plan` and `apply` fail for a reference without the `ENV_` prefix or a malformed one (`${ENV_X` unclosed, `${}`); only `apply` fails for a variable that is unset or empty, so `plan` passing does not mean the variables are set. With `--repo`, `plan` and `apply` look only at that repository's references
 - the variable's value is used as it is; `$` or `${...}` in it is not expanded
 - `plan` cannot diff existing secret values
 - use `gh infra apply --force-secrets` after secret rotation

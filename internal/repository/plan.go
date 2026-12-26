@@ -24,13 +24,27 @@ type repoResult struct {
 	fatal   bool
 }
 
+// FilterRepos returns the repositories that filterRepo (owner/name) selects,
+// or all of them when it is empty.
+func FilterRepos(repos []*manifest.Repository, filterRepo string) []*manifest.Repository {
+	if filterRepo == "" {
+		return repos
+	}
+	var out []*manifest.Repository
+	for _, repo := range repos {
+		if !manifest.SameRepo(repo.Metadata.FullName(), filterRepo) {
+			logger.Debug("skip repo (filter)", "repo", repo.Metadata.FullName())
+			continue
+		}
+		out = append(out, repo)
+	}
+	return out
+}
+
 // PlanTargetRepoNames returns the list of repo full names that would be fetched (after filtering).
 func PlanTargetRepoNames(repos []*manifest.Repository, filterRepo string) []string {
 	var names []string
-	for _, repo := range repos {
-		if filterRepo != "" && repo.Metadata.FullName() != filterRepo {
-			continue
-		}
+	for _, repo := range FilterRepos(repos, filterRepo) {
 		names = append(names, repo.Metadata.FullName())
 	}
 	return names
@@ -41,14 +55,7 @@ func (p *Processor) Plan(ctx context.Context, repos []*manifest.Repository, opts
 	if tracker == nil {
 		tracker = noopRefreshTracker{}
 	}
-	var targets []*manifest.Repository
-	for _, repo := range repos {
-		if opts.FilterRepo != "" && repo.Metadata.FullName() != opts.FilterRepo {
-			logger.Debug("skip repo (filter)", "repo", repo.Metadata.FullName())
-			continue
-		}
-		targets = append(targets, repo)
-	}
+	targets := FilterRepos(repos, opts.FilterRepo)
 
 	logger.Info("fetching", "repos", len(targets), "parallel", parallel.DefaultConcurrency)
 

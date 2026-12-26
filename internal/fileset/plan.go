@@ -48,7 +48,7 @@ func PlanTargetRepoNames(fileSets []*manifest.FileSet, filterRepo string) []stri
 	for _, fs := range fileSets {
 		for _, target := range fs.Spec.Repositories {
 			fullName := fs.Metadata.Owner + "/" + target.Name
-			if filterRepo != "" && fullName != filterRepo {
+			if filterRepo != "" && !manifest.SameRepo(fullName, filterRepo) {
 				continue
 			}
 			names = append(names, fullName)
@@ -68,7 +68,7 @@ func (p *Processor) Plan(ctx context.Context, fileSets []*manifest.FileSet, filt
 	for _, fs := range fileSets {
 		for _, target := range fs.Spec.Repositories {
 			fullName := fs.Metadata.Owner + "/" + target.Name
-			if filterRepo != "" && fullName != filterRepo {
+			if filterRepo != "" && !manifest.SameRepo(fullName, filterRepo) {
 				continue
 			}
 			files, err := fs.FilesFor(target)
