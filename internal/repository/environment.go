@@ -615,7 +615,7 @@ func (p *Processor) applyEnvironment(ctx context.Context, c Change, repo *manife
 
 	case c.Field == envFieldBranchRule && c.Type == ChangeCreate:
 		r, _ := c.NewValue.(manifest.DeploymentBranchRule)
-		_, err := p.runner.Run(ctx, "api", path+"/deployment-branch-policies", "--method", "POST",
+		_, err := p.runner.RunOnce(ctx, nil, "api", path+"/deployment-branch-policies", "--method", "POST",
 			"-f", "name="+r.Name, "-f", "type="+r.RuleType())
 		return wrapError(err, fullName, target+":"+formatBranchRule(r.Name, r.RuleType()))
 
@@ -636,7 +636,7 @@ func (p *Processor) applyEnvironment(ctx context.Context, c Change, repo *manife
 
 	case c.Field == envFieldBranchRule && c.Type == ChangeDelete:
 		r, _ := c.OldValue.(CurrentBranchRule)
-		_, err := p.runner.Run(ctx, "api", fmt.Sprintf("%s/deployment-branch-policies/%d", path, r.ID), "--method", "DELETE")
+		_, err := p.runner.RunOnce(ctx, nil, "api", fmt.Sprintf("%s/deployment-branch-policies/%d", path, r.ID), "--method", "DELETE")
 		return wrapError(err, fullName, target+":"+formatBranchRule(r.Name, r.Type))
 	}
 	return fmt.Errorf("unknown environment change: %s %s", c.Type, c.Field)

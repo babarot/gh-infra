@@ -41,6 +41,18 @@ YAML files that are not gh-infra manifests are silently skipped. Use `--fail-on-
 
 `apply` exits with `1` if any change fails, or if the current state of a repository could not be fetched. Repositories that could not be fetched are left out of the plan and are not applied; the other repositories are still applied. It also exits with `1`, before anything is applied, if `--repo` is empty or in no manifest.
 
+### Outcome unknown
+
+When the connection is lost after a change was sent, or GitHub answers with a 5xx error, GitHub may have made the change even though `apply` did not get its answer. `apply` does not send such a create or delete again, since a second try would fail with `already exists` or `Not Found`. It reports the change as failed:
+
+```
+✗ flaky  update babarot/my-cli label:flaky: outcome unknown: GitHub may have made this change; run plan to check (Post "https://api.github.com/repos/babarot/my-cli/labels": EOF)
+```
+
+Run `plan`: a change that it no longer shows was made. Then run `apply` again for the rest. For a pull request, whose changes `plan` shows until it is merged, run `apply` again: it finds the open pull request or opens it. See [Retrying network errors](../../internals/concurrency/#retrying-network-errors).
+
+### Interrupting
+
 Ctrl+C, SIGINT or SIGTERM stops the run. While changes are being applied, `apply` stops starting new ones, so some changes may be applied already. Interrupted before that (while planning or at the prompt), nothing is applied. Either way it prints `Interrupted.` and exits with `130` for SIGINT and Ctrl+C, or `143` for SIGTERM, as a shell reports a process the signal ended (128 plus the signal number). A second Ctrl+C ends the process at once.
 
 ## Interactive Diff Viewer

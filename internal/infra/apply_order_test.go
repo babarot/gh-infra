@@ -50,6 +50,10 @@ func (r *slowCreateRunner) RunWithStdin(ctx context.Context, _ []byte, args ...s
 	return r.Run(ctx, args...)
 }
 
+func (r *slowCreateRunner) RunOnce(ctx context.Context, body []byte, args ...string) ([]byte, error) {
+	return r.RunWithStdin(ctx, body, args...)
+}
+
 func TestApply_FileSetWaitsForRepositoryCreate(t *testing.T) {
 	for _, stream := range []bool{false, true} {
 		runner := &slowCreateRunner{other: make(chan struct{})}

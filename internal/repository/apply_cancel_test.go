@@ -33,6 +33,10 @@ func (r *cancelOnFirstRunner) RunWithStdin(ctx context.Context, _ []byte, args .
 	return r.Run(ctx, args...)
 }
 
+func (r *cancelOnFirstRunner) RunOnce(ctx context.Context, body []byte, args ...string) ([]byte, error) {
+	return r.RunWithStdin(ctx, body, args...)
+}
+
 func TestApply_StopsWhenCanceled(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()

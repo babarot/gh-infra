@@ -115,7 +115,7 @@ func TestNewRepositoryRunnerLogsNoValue(t *testing.T) {
 		logger.Default.SetOutput(os.Stderr)
 		logger.Default.SetLevel(level)
 	})
-	r := newRepositoryRunner{Runner: &notFoundRunner{failures: 1}, sleep: func(context.Context, time.Duration) error { return nil }}
+	r := newRepositoryRunner{runner: &notFoundRunner{failures: 1}, sleep: func(context.Context, time.Duration) error { return nil }}
 	if _, err := r.Run(context.Background(), "variable", "set", "REGION", "--repo", "o/r", "--body", "s3cret"); err != nil {
 		t.Fatal(err)
 	}

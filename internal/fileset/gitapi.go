@@ -419,7 +419,7 @@ func (p *Processor) commitViaGraphQL(ctx context.Context, repo, branch, headSHA,
 	}
 	tmpFile.Close()
 
-	out, err := p.runner.Run(ctx, "api", "graphql", "--input", tmpFile.Name())
+	out, err := p.runner.RunOnce(ctx, nil, "api", "graphql", "--input", tmpFile.Name())
 	if err != nil {
 		return fmt.Errorf("graphql mutation: %w", err)
 	}
@@ -490,7 +490,8 @@ func (p *Processor) putFileViaContentsAPI(ctx context.Context, repo, path, conte
 		args = append(args, "-f", fmt.Sprintf("branch=%s", branch))
 	}
 
-	_, err := p.runner.Run(ctx, args...)
+	// Without the sha of the file it replaces, GitHub refuses it a second time.
+	_, err := p.runner.RunOnce(ctx, nil, args...)
 	if err != nil {
 		return fmt.Errorf("put %s: %w", path, err)
 	}
@@ -534,7 +535,7 @@ func (p *Processor) getRefSHA(ctx context.Context, repo, branch string) (string,
 
 // createBranchAt creates or force-updates a branch pointing to the given SHA.
 func (p *Processor) createBranchAt(ctx context.Context, repo, branch, sha string) error {
-	_, err := p.runner.Run(ctx, "api", fmt.Sprintf("repos/%s/git/refs", repo),
+	_, err := p.runner.RunOnce(ctx, nil, "api", fmt.Sprintf("repos/%s/git/refs", repo),
 		"--method", "POST",
 		"-f", fmt.Sprintf("ref=refs/heads/%s", branch),
 		"-f", fmt.Sprintf("sha=%s", sha),
@@ -593,13 +594,18 @@ func (p *Processor) openPR(ctx context.Context, repo, base, head string, opts Ap
 	if err != nil {
 		return "", err
 	}
-	out, err := p.runner.Run(ctx, "pr", "create",
+	out, err := p.runner.RunOnce(ctx, nil, "pr", "create",
 		"--repo", repo,
 		"--base", base,
 		"--head", head,
 		"--title", prTitle,
 		"--body", prBody,
 	)
+	if unknown, ok := errors.AsType[*gh.OutcomeUnknownError](err); ok {
+		// plan shows the file changes until the pull request is merged, so it
+		// does not tell whether it was opened.
+		return "", &gh.OutcomeUnknownError{Err: unknown.Err, Advice: "the pull request may be open; run apply again to find or open it"}
+	}
 	if err != nil && strings.Contains(err.Error(), "already exists") {
 		existing, lookupErr := p.runner.Run(ctx, "pr", "view",
 			"--repo", repo,

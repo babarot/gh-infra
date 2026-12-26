@@ -286,6 +286,10 @@ func (m *WildcardMockRunner) Run(_ context.Context, args ...string) ([]byte, err
 	return m.DefaultResponse, nil
 }
 
+func (m *WildcardMockRunner) RunOnce(ctx context.Context, _ []byte, args ...string) ([]byte, error) {
+	return m.Run(ctx, args...)
+}
+
 // setupGraphQLMock creates a WildcardMockRunner for the GraphQL-based commit path.
 func setupGraphQLMock(repo string) *WildcardMockRunner {
 	mock := &WildcardMockRunner{
@@ -696,6 +700,10 @@ func (m *SequenceMockRunner) Run(_ context.Context, args ...string) ([]byte, err
 		return resp, nil
 	}
 	return m.DefaultResponse, nil
+}
+
+func (m *SequenceMockRunner) RunOnce(ctx context.Context, _ []byte, args ...string) ([]byte, error) {
+	return m.Run(ctx, args...)
 }
 
 // newHeadConflictMock returns a runner whose first createCommitOnBranch call fails with

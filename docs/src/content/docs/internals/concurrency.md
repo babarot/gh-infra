@@ -242,7 +242,14 @@ When a call hits a rate limit, gh-infra waits and tries again instead of failing
 
 Rate limits are recognized by the message, since GraphQL calls (`gh repo view`) report them with HTTP 200 and some `gh` commands do not show the status.
 
-Transient network errors (timeouts, connection resets, DNS failures) are retried up to 5 times, after 1, 2, 4 and 8 seconds. Other API errors are not retried.
+### Retrying network errors
+
+Transient network errors (timeouts, connection resets) are retried: a command is tried up to 5 times, after 1, 2, 4 and 8 seconds. Other API errors are not retried, and neither is a DNS failure.
+
+A timeout or a closed connection does not tell whether GitHub received the request, so it may have made the change already. Which commands are sent again depends on that:
+
+- Reads, and writes that GitHub accepts a second time, such as setting the same value again, are sent again.
+- A write whose second answer would be a failure is sent once: creating and deleting, turning a security setting or immutable releases off, changing the visibility, renaming a label, and a FileSet's branch, pull request and commit (except a commit made through the Git Data API, which can be sent again). When its answer is lost, the change fails with `outcome unknown`. So does one GitHub answers with a 5xx, since it can still finish the request. If the connection was never made, the write is retried like the others. See [ADR-019](https://github.com/babarot/gh-infra/blob/main/docs/adr/019-a-write-is-sent-again-only-if-github-accepts-it-twice.md).
 
 :::note
 Each authentication token has its own independent quota. A personal access token (PAT) created separately from `gh auth login` counts as a different token with its own 5,000/hr budget. GitHub App installation tokens are also independent.

@@ -19,6 +19,10 @@ func (notFoundRunner) RunWithStdin(context.Context, []byte, ...string) ([]byte, 
 	return nil, gh.ErrNotFound
 }
 
+func (r notFoundRunner) RunOnce(ctx context.Context, body []byte, args ...string) ([]byte, error) {
+	return r.RunWithStdin(ctx, body, args...)
+}
+
 // helper to call planImportEntry with default repo values for tests that don't need them.
 // A nil runner finds no file on GitHub.
 func callPlan(t *testing.T, ctx context.Context, runner gh.Runner, fullName string, file manifest.FileEntry, doc *manifest.FileDocument, repoCount int) Change {

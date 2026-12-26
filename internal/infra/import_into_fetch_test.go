@@ -74,6 +74,10 @@ func (r *importRunner) RunWithStdin(ctx context.Context, _ []byte, args ...strin
 	return r.Run(ctx, args...)
 }
 
+func (r *importRunner) RunOnce(ctx context.Context, body []byte, args ...string) ([]byte, error) {
+	return r.RunWithStdin(ctx, body, args...)
+}
+
 func writeImportManifests(t *testing.T) string {
 	t.Helper()
 	dir := t.TempDir()

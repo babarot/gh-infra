@@ -37,6 +37,10 @@ func (r *failRunner) RunWithStdin(ctx context.Context, _ []byte, args ...string)
 	return r.Run(ctx, args...)
 }
 
+func (r *failRunner) RunOnce(ctx context.Context, body []byte, args ...string) ([]byte, error) {
+	return r.RunWithStdin(ctx, body, args...)
+}
+
 func (r *failRunner) ran(prefix string) bool {
 	return slices.ContainsFunc(r.calls, func(c string) bool { return strings.HasPrefix(c, prefix) })
 }

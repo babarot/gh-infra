@@ -6,7 +6,7 @@
 - `--log-level <trace|debug|info|warn|error>`: explicit log level
 - `--concurrency <n>` (or env `GH_INFRA_CONCURRENCY`): max `gh` processes at once across the whole command, default 8; lower it (even 1) on secondary rate limits or network timeouts
 - plan/apply/import end with a stderr line `GitHub API: N calls; remaining core X/5,000, graphql Y/5,000` (JSON: `api: {calls, waited_seconds, remaining: {core, graphql}}`); use it to see what a full plan costs
-- rate limits are waited for, not failed on: secondary 1, 2, 4, 8 min; primary until the reset from `gh api rate_limit`; shared across all calls; at most 15 min per call, else `GitHub API rate limit exceeded; resets at ...`. Network errors retry 5 times (1-8s backoff)
+- rate limits are waited for, not failed on: secondary 1, 2, 4, 8 min; primary until the reset from `gh api rate_limit`; shared across all calls; at most 15 min per call, else `GitHub API rate limit exceeded; resets at ...`. Network errors are tried up to 5 times (1-8s backoff), except a create, delete, security setting or immutable releases turned off, visibility change, label rename or FileSet commit/branch/pull request that GitHub may have received (see `apply`)
 
 ## import
 
@@ -100,6 +100,8 @@ Flags:
 - `-o`, `--output json`: print only a JSON document with a `status` per change; requires `--auto-approve`
 
 Exit status: 1 if any change fails or any repository could not be fetched (those repos are skipped; the rest are still applied).
+
+A change that fails with `outcome unknown` may have been made: the answer was lost, or GitHub answered 5xx, and `apply` did not send it again. Run `plan`: what it no longer shows was made. For `the pull request may be open`, run `apply` again instead; it finds the pull request or opens it.
 
 Interrupt (Ctrl+C, SIGINT, SIGTERM; also without a terminal, e.g. a canceled CI job): while applying, no new changes start (some changes may be applied); before applying (planning, prompt), nothing is applied. Every command (plan, apply, import, validate) then prints `Interrupted.` and exits 128 + signal: 130 for SIGINT and Ctrl+C, 143 for SIGTERM. A second Ctrl+C kills at once.
 

@@ -88,7 +88,7 @@ func (p *Processor) deleteDefaultLabels(ctx context.Context, c Change, repo *man
 				continue
 			}
 			deleted[n] = true
-			_, err := p.runner.Run(ctx, "label", "delete", n, "--repo", fullName, "--yes")
+			_, err := p.runner.RunOnce(ctx, nil, "label", "delete", n, "--repo", fullName, "--yes")
 			result.LabelDeletions = append(result.LabelDeletions, LabelDeletion{Name: n, Err: wrapError(err, fullName, "label:"+n)})
 		}
 	}

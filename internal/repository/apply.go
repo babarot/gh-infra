@@ -48,6 +48,7 @@ func (p *Processor) Apply(ctx context.Context, changes []Change, repos []*manife
 		// create runs against the repository GitHub just made.
 		// notCreated: the create failed, so nothing else can be applied.
 		var created, notCreated bool
+		var notApplied error // why, for the changes after a failed create
 		for _, c := range g.changes {
 			// Once canceled, leave the rest unapplied rather than failing
 			// each of them.
@@ -56,7 +57,7 @@ func (p *Processor) Apply(ctx context.Context, changes []Change, repos []*manife
 				break
 			}
 			if notCreated {
-				results = append(results, ApplyResult{Change: c, Err: errNotApplied})
+				results = append(results, ApplyResult{Change: c, Err: notApplied})
 				reporter.Step(g.name, StepFailed)
 				continue
 			}
@@ -81,6 +82,10 @@ func (p *Processor) Apply(ctx context.Context, changes []Change, repos []*manife
 				// even when a setting applied after it did.
 				notCreated = errors.Is(result.Err, errRepoNotCreated)
 				created = !notCreated
+				notApplied = errNotApplied
+				if errors.Is(result.Err, gh.ErrOutcomeUnknown) {
+					notApplied = errNotAppliedUnknown
+				}
 			}
 		}
 		elapsed := time.Since(start)
@@ -242,12 +247,16 @@ func (p *Processor) applyChange(ctx context.Context, c Change, repo *manifest.Re
 	return ApplyResult{Change: c, Err: err}
 }
 
-// errRepoNotCreated marks a failure of gh repo create itself, as opposed to
+// errRepoNotCreated marks a failure of gh repo create itself, one with an
+// unknown outcome included, as opposed to
 // a setting applied after it.
 var errRepoNotCreated = errors.New("repository not created")
 
 // errNotApplied is the result of a change to a repository whose create failed.
 var errNotApplied = errors.New("not applied: the repository was not created")
+
+// errNotAppliedUnknown is errNotApplied when the create may have been made.
+var errNotAppliedUnknown = errors.New("not applied: it is not known whether the repository was created")
 
 // notCreatedError is err marked with errRepoNotCreated.
 type notCreatedError struct{ err error }
@@ -301,7 +310,7 @@ func (p *Processor) createRepo(ctx context.Context, repo *manifest.Repository) e
 		}
 	}
 
-	_, err := p.runner.Run(ctx, args...)
+	_, err := p.runner.RunOnce(ctx, nil, args...)
 	if err != nil {
 		return notCreatedError{wrapError(err, fullName, "create")}
 	}
@@ -598,7 +607,7 @@ func (p *Processor) applyRepoSetting(ctx context.Context, c Change, repo *manife
 		return wrapError(err, fullName, c.Field)
 
 	case "visibility":
-		_, err := p.runner.Run(ctx, "repo", "edit", fullName, "--visibility", fmt.Sprintf("%v", c.NewValue), "--accept-visibility-change-consequences")
+		_, err := p.runner.RunOnce(ctx, nil, "repo", "edit", fullName, "--visibility", fmt.Sprintf("%v", c.NewValue), "--accept-visibility-change-consequences")
 		return wrapError(err, fullName, c.Field)
 
 	case "archived":
@@ -780,7 +789,7 @@ func (p *Processor) applyReleaseImmutability(ctx context.Context, owner, name st
 		_, err := p.runner.Run(ctx, "api", endpoint, "--method", "PUT")
 		return wrapError(err, fullName, "release_immutability")
 	}
-	_, err := p.runner.Run(ctx, "api", endpoint, "--method", "DELETE")
+	_, err := p.runner.RunOnce(ctx, nil, "api", endpoint, "--method", "DELETE")
 	return wrapError(err, fullName, "release_immutability")
 }
 
@@ -791,7 +800,7 @@ func (p *Processor) applyVulnerabilityAlerts(ctx context.Context, owner, name st
 		_, err := p.runner.Run(ctx, "api", endpoint, "--method", "PUT")
 		return wrapError(err, fullName, "vulnerability_alerts")
 	}
-	_, err := p.runner.Run(ctx, "api", endpoint, "--method", "DELETE")
+	_, err := p.runner.RunOnce(ctx, nil, "api", endpoint, "--method", "DELETE")
 	return wrapError(err, fullName, "vulnerability_alerts")
 }
 
@@ -802,7 +811,7 @@ func (p *Processor) applyAutomatedSecurityFixes(ctx context.Context, owner, name
 		_, err := p.runner.Run(ctx, "api", endpoint, "--method", "PUT")
 		return wrapError(err, fullName, "automated_security_fixes")
 	}
-	_, err := p.runner.Run(ctx, "api", endpoint, "--method", "DELETE")
+	_, err := p.runner.RunOnce(ctx, nil, "api", endpoint, "--method", "DELETE")
 	return wrapError(err, fullName, "automated_security_fixes")
 }
 
@@ -813,7 +822,7 @@ func (p *Processor) applyPrivateVulnerabilityReporting(ctx context.Context, owne
 		_, err := p.runner.Run(ctx, "api", endpoint, "--method", "PUT")
 		return wrapError(err, fullName, "private_vulnerability_reporting")
 	}
-	_, err := p.runner.Run(ctx, "api", endpoint, "--method", "DELETE")
+	_, err := p.runner.RunOnce(ctx, nil, "api", endpoint, "--method", "DELETE")
 	return wrapError(err, fullName, "private_vulnerability_reporting")
 }
 
@@ -876,7 +885,7 @@ func (p *Processor) applyBranchProtection(ctx context.Context, c Change, repo *m
 
 	if c.Type == ChangeDelete {
 		endpoint := fmt.Sprintf("repos/%s/%s/branches/%s/protection", owner, name, pattern)
-		_, err := p.runner.Run(ctx, "api", endpoint, "--method", "DELETE")
+		_, err := p.runner.RunOnce(ctx, nil, "api", endpoint, "--method", "DELETE")
 		return wrapError(err, owner+"/"+name, "branch_protection:"+pattern)
 	}
 
@@ -942,7 +951,7 @@ func (p *Processor) applyRuleset(ctx context.Context, c Change, repo *manifest.R
 		if !ok || rulesetID == 0 {
 			return fmt.Errorf("ruleset %q delete change is missing ruleset ID", rulesetName)
 		}
-		_, err := p.runner.Run(ctx, "api", fmt.Sprintf("repos/%s/%s/rulesets/%d", owner, name, rulesetID), "--method", "DELETE")
+		_, err := p.runner.RunOnce(ctx, nil, "api", fmt.Sprintf("repos/%s/%s/rulesets/%d", owner, name, rulesetID), "--method", "DELETE")
 		return wrapError(err, owner+"/"+name, "ruleset:"+rulesetName)
 	}
 
@@ -967,7 +976,7 @@ func (p *Processor) applyRuleset(ctx context.Context, c Change, repo *manifest.R
 		if err != nil {
 			return fmt.Errorf("marshal ruleset payload: %w", err)
 		}
-		_, err = p.runner.RunWithStdin(ctx, payloadJSON,
+		_, err = p.runner.RunOnce(ctx, payloadJSON,
 			"api",
 			fmt.Sprintf("repos/%s/%s/rulesets", owner, name),
 			"--method", "POST",
@@ -1114,7 +1123,7 @@ func (p *Processor) applyLabel(ctx context.Context, c Change, repo *manifest.Rep
 	fullName := owner + "/" + name
 
 	if c.Type == ChangeDelete {
-		_, err := p.runner.Run(ctx, "label", "delete", c.Field, "--repo", fullName, "--yes")
+		_, err := p.runner.RunOnce(ctx, nil, "label", "delete", c.Field, "--repo", fullName, "--yes")
 		return wrapError(err, fullName, "label:"+c.Field)
 	}
 
@@ -1136,7 +1145,7 @@ func (p *Processor) applyLabel(ctx context.Context, c Change, repo *manifest.Rep
 		if d := derefStr(label.Description); d != "" {
 			args = append(args, "--description", d)
 		}
-		_, err := p.runner.Run(ctx, args...)
+		_, err := p.runner.RunOnce(ctx, nil, args...)
 		// GitHub creates default labels in a new repository, and their
 		// contents are not known at plan time: one with this name is
 		// updated instead, as an existing label would be.
@@ -1179,7 +1188,12 @@ func (p *Processor) updateLabel(ctx context.Context, fullName string, label *man
 	if err != nil {
 		return err
 	}
-	_, err = p.runner.RunWithStdin(ctx, body,
+	send := p.runner.RunWithStdin
+	if newName != "" {
+		// Sent again, it might not find the label by its old name.
+		send = p.runner.RunOnce
+	}
+	_, err = send(ctx, body,
 		"api",
 		fmt.Sprintf("repos/%s/labels/%s", fullName, url.PathEscape(currentName)),
 		"--method", "PATCH",
@@ -1231,7 +1245,7 @@ func (p *Processor) applyMilestone(ctx context.Context, c Change, repo *manifest
 
 	switch c.Type {
 	case ChangeCreate:
-		_, err = p.runner.RunWithStdin(ctx, body,
+		_, err = p.runner.RunOnce(ctx, body,
 			"api",
 			fmt.Sprintf("repos/%s/%s/milestones", owner, name),
 			"--method", "POST",

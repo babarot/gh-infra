@@ -49,6 +49,10 @@ func (r *labelsRunner) RunWithStdin(context.Context, []byte, ...string) ([]byte,
 	return nil, errUnknown
 }
 
+func (r *labelsRunner) RunOnce(ctx context.Context, _ []byte, args ...string) ([]byte, error) {
+	return r.Run(ctx, args...)
+}
+
 func TestDeleteDefaultLabels(t *testing.T) {
 	defaults := []string{"bug", "documentation", "question"}
 	declaredBug := []manifest.Label{{Name: "Bug", Color: "ff0000"}}

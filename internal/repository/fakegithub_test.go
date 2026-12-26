@@ -58,6 +58,10 @@ type fakeGitHub struct {
 	// unknownLabelReads is how many reads of the labels after gh repo create
 	// are answered with 404.
 	unknownLabelReads int
+	// loseAnswers: a RunOnce write is made, but its answer does not come back.
+	loseAnswers bool
+	// lost records the writes whose answer was lost.
+	lost []string
 }
 
 // labelTick counts a label command toward defaultLabelsAfter, and makes the
@@ -252,11 +256,79 @@ func newMissingFakeGitHub(owner, name string, defaultLabels []fakeLabel) *fakeGi
 }
 
 func (f *fakeGitHub) Run(_ context.Context, args ...string) ([]byte, error) {
-	return f.handle(nil, args)
+	return f.handleResent(nil, args)
 }
 
 func (f *fakeGitHub) RunWithStdin(_ context.Context, body []byte, args ...string) ([]byte, error) {
-	return f.handle(body, args)
+	return f.handleResent(body, args)
+}
+
+func (f *fakeGitHub) RunOnce(_ context.Context, body []byte, args ...string) ([]byte, error) {
+	writes := len(f.writes)
+	out, err := f.handle(body, args)
+	if f.loseAnswers && len(f.writes) > writes {
+		f.lost = append(f.lost, f.writes[writes])
+		return nil, &gh.OutcomeUnknownError{Err: errors.New("EOF")}
+	}
+	return out, err
+}
+
+// handleResent handles a command given to Run or RunWithStdin. GHRunner sends
+// such a command again when GitHub's answer is lost, so every write is made
+// twice here and answered with the second answer: a write that must go through
+// RunOnce fails the test, by its second answer or by what it changed.
+func (f *fakeGitHub) handleResent(body []byte, args []string) ([]byte, error) {
+	writes := len(f.writes)
+	out, err := f.handle(body, args)
+	if err != nil || len(f.writes) == writes {
+		return out, err
+	}
+	cmd := gh.CommandString(args)
+	if secondAnswerNotKnown(body, args) {
+		return nil, fmt.Errorf("fake GitHub: %s: how GitHub answers this a second time is not known: use RunOnce", cmd)
+	}
+	once := f.comparable()
+	out, err = f.handle(body, args)
+	f.writes = f.writes[:writes+1]
+	if err != nil {
+		return nil, fmt.Errorf("sent again after a lost answer: %w", err)
+	}
+	if twice := f.comparable(); twice != once {
+		return nil, fmt.Errorf("fake GitHub: %s: sent again, it changed the state again: use RunOnce\nonce:  %s\ntwice: %s", cmd, once, twice)
+	}
+	return out, nil
+}
+
+// secondAnswerNotKnown names the writes whose second answer was neither seen
+// nor found in gh's source or GitHub's documentation: disabling a security
+// setting or immutable releases, adding a deployment branch rule, and
+// renaming a label by its old name.
+func secondAnswerNotKnown(body []byte, args []string) bool {
+	if len(args) < 2 || args[0] != "api" {
+		return false
+	}
+	switch method, _ := fakeFlag(args, "--method"); method {
+	case "DELETE":
+		return slices.ContainsFunc([]string{"/immutable-releases", "/vulnerability-alerts", "/automated-security-fixes", "/private-vulnerability-reporting"},
+			func(s string) bool { return strings.HasSuffix(args[1], s) })
+	case "POST":
+		return strings.HasSuffix(args[1], "/deployment-branch-policies")
+	case "PATCH":
+		return strings.Contains(args[1], "/labels/") && strings.Contains(string(body), `"new_name"`)
+	}
+	return false
+}
+
+// comparable returns the state without the times of the last update.
+func (f *fakeGitHub) comparable() string {
+	s := f.state()
+	for _, rs := range s.Rulesets {
+		rs.UpdatedAt = 0
+	}
+	for _, p := range s.ActionsPolicies {
+		p.UpdatedAt = 0
+	}
+	return string(mustJSON(s))
 }
 
 // state returns a copy of the current state.
@@ -456,7 +528,12 @@ func (f *fakeGitHub) repoCmd(args []string) ([]byte, bool, error) {
 		if !slices.Contains(args, "--yes") {
 			return nil, false, errUnknown
 		}
-		r.Archived = args[0] == "archive"
+		// gh reads the repository first: with nothing to do, it prints a
+		// warning and exits with 0.
+		if r.Archived == (args[0] == "archive") {
+			return nil, false, nil
+		}
+		r.Archived = !r.Archived
 		return nil, true, nil
 	case "edit":
 		return f.repoEdit(args[2:])
@@ -480,6 +557,10 @@ func (f *fakeGitHub) repoEdit(args []string) ([]byte, bool, error) {
 		// gh refuses a visibility change without this flag.
 		if !slices.Contains(args, "--accept-visibility-change-consequences") {
 			return nil, false, errUnknown
+		}
+		// Reported, not seen (the Terraform provider handles this answer).
+		if r.Visibility == args[1] {
+			return nil, false, fakeStatus(gh.ErrValidation, "Visibility is already "+args[1]+".")
 		}
 		r.Visibility = args[1]
 		return nil, true, nil
@@ -1204,6 +1285,9 @@ func (f *fakeGitHub) apiMilestone(sub, method string, body []byte) ([]byte, bool
 		m := fakeMilestone{Number: len(f.s.Milestones) + 1, State: "open"}
 		if err := apply(&m); err != nil {
 			return nil, false, err
+		}
+		if slices.ContainsFunc(f.s.Milestones, func(x fakeMilestone) bool { return x.Title == m.Title }) {
+			return nil, false, fakeStatus(gh.ErrValidation, "Milestone.title: already_exists")
 		}
 		f.s.Milestones = append(f.s.Milestones, m)
 		return mustJSON(m), true, nil

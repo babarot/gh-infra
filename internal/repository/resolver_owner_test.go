@@ -28,6 +28,10 @@ func (r *recordingRunner) RunWithStdin(ctx context.Context, _ []byte, args ...st
 	return r.Run(ctx, args...)
 }
 
+func (r *recordingRunner) RunOnce(ctx context.Context, body []byte, args ...string) ([]byte, error) {
+	return r.RunWithStdin(ctx, body, args...)
+}
+
 func (r *recordingRunner) teamLookups() []string {
 	r.mu.Lock()
 	defer r.mu.Unlock()

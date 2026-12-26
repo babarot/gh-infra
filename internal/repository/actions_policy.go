@@ -396,7 +396,7 @@ func (p *Processor) applyActionsPolicy(ctx context.Context, c Change, repo *mani
 		if !ok || id == 0 {
 			return fmt.Errorf("actions policy %q delete change is missing the policy ID", policyName)
 		}
-		_, err := p.runner.Run(ctx, "api", fmt.Sprintf("%s/%d", base, id), "--method", "DELETE")
+		_, err := p.runner.RunOnce(ctx, nil, "api", fmt.Sprintf("%s/%d", base, id), "--method", "DELETE")
 		return wrapError(err, owner+"/"+name, target)
 	}
 
@@ -466,7 +466,11 @@ func (p *Processor) sendActionsPolicy(ctx context.Context, owner, name, target, 
 	if err != nil {
 		return fmt.Errorf("marshal actions policy payload: %w", err)
 	}
-	_, err = p.runner.RunWithStdin(ctx, body,
+	send := p.runner.RunWithStdin
+	if method == "POST" {
+		send = p.runner.RunOnce
+	}
+	_, err = send(ctx, body,
 		"api", path,
 		"--method", method,
 		"--header", "Accept: application/vnd.github+json",

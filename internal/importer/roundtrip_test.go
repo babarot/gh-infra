@@ -39,6 +39,10 @@ func (r rtRunner) RunWithStdin(ctx context.Context, _ []byte, args ...string) ([
 	return r.Run(ctx, args...)
 }
 
+func (r rtRunner) RunOnce(ctx context.Context, body []byte, args ...string) ([]byte, error) {
+	return r.RunWithStdin(ctx, body, args...)
+}
+
 func rtState() *repository.CurrentState {
 	return &repository.CurrentState{
 		Owner: "o", Name: "r", Description: "a repository", Visibility: "public", Topics: []string{"go"},
