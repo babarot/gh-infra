@@ -6,7 +6,7 @@
 - `--log-level <trace|debug|info|warn|error>`: explicit log level
 - `--concurrency <n>` (or env `GH_INFRA_CONCURRENCY`): max `gh` processes at once across the whole command, default 8; lower it (even 1) on secondary rate limits or network timeouts
 - plan/apply/import end with a stderr line `GitHub API: N calls; remaining core X/5,000, graphql Y/5,000` (JSON: `api: {calls, waited_seconds, remaining: {core, graphql}}`); use it to see what a full plan costs
-- rate limits are waited for, not failed on: secondary 1, 2, 4, 8 min; primary until the reset from `gh api rate_limit`; shared across all calls; at most 15 min per call, else `GitHub API rate limit exceeded; resets at ...`. Network errors are tried up to 5 times (1-8s backoff), except a create, delete, security setting or immutable releases turned off, visibility change, label rename or FileSet commit/branch/pull request that GitHub may have received (see `apply`)
+- rate limits are waited for, not failed on: secondary 1, 2, 4, 8 min; primary until the reset from `gh api rate_limit`; shared across all calls; at most 15 min per call, else `GitHub API rate limit exceeded; resets at ...`. Network errors and HTTP 5xx are tried up to 5 times (1-8s backoff), except a create, delete, security setting or immutable releases turned off, visibility change, label rename or FileSet commit/branch/pull request that GitHub may have received (see `apply`)
 
 ## import
 

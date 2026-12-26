@@ -234,19 +234,19 @@ GitHub API: 412 calls; remaining core 4,588/5,000, graphql 4,990/5,000
 
 When a call hits a rate limit, gh-infra waits and tries again instead of failing the run:
 
-- **Secondary rate limit**: it waits 1 minute, then 2, 4 and 8 minutes while the limit keeps being hit, as GitHub asks to wait at least a minute.
+- **Secondary rate limit**: it waits 1 minute, then 2, 4 and 8 minutes while the limit keeps being hit, as GitHub asks to wait at least a minute. Calls that hit the limit at the same time count as one.
 - **Primary rate limit**: it reads when the exhausted limit (REST or GraphQL) resets from `gh api rate_limit`, which does not count against the limit, and waits until then.
-- The wait is shared: once one call hits a limit, every other call of the command waits too before starting another `gh` process, so concurrent calls do not keep hitting it.
+- The wait is shared: once one call hits a limit, every other call of the command waits too before starting another `gh` process, also one that was waiting for its turn (`--concurrency`), so concurrent calls do not keep hitting it.
 - A call waits at most 15 minutes in total. If the limit resets later than that, the call fails at once with `GitHub API rate limit exceeded; resets at 10:42 (in 38m)`.
-- While waiting, the spinner shows `Waiting for the GitHub API rate limit until 10:42:00 ...`. Without the spinner (in CI, or with `GH_INFRA_OUTPUT=stream`), the same message is printed as a line when the wait starts. Ctrl+C stops the wait.
+- While waiting, the spinner shows `Waiting for the GitHub API rate limit until 10:42:00 ...`. Without the spinner (in CI, or with `GH_INFRA_OUTPUT=stream`), the same message is printed as one line when the wait starts, however many calls wait. Ctrl+C stops the wait.
 
-Rate limits are recognized by the message, since GraphQL calls (`gh repo view`) report them with HTTP 200 and some `gh` commands do not show the status.
+Rate limits are recognized by what GitHub answered: a 429, or a 403 or a GraphQL error (which comes with HTTP 200) whose message starts with GitHub's words for a rate limit. A repository, branch or label with such words in its name does not matter. See [ADR-022](https://github.com/babarot/gh-infra/blob/main/docs/adr/022-gh-errors-are-judged-by-githubs-answer.md).
 
 ### Retrying network errors
 
-Transient network errors (timeouts, connection resets) are retried: a command is tried up to 5 times, after 1, 2, 4 and 8 seconds. Other API errors are not retried, and neither is a DNS failure.
+Transient network errors (timeouts, connection resets) and server errors (HTTP 5xx) are retried: a command is tried up to 5 times, after 1, 2, 4 and 8 seconds. Waits for a rate limit do not count as tries. Other API errors are not retried, and neither is a DNS failure.
 
-A timeout or a closed connection does not tell whether GitHub received the request, so it may have made the change already. Which commands are sent again depends on that:
+A timeout, a closed connection or a 5xx does not tell whether GitHub finished the request, so it may have made the change already. Which commands are sent again depends on that:
 
 - Reads, and writes that GitHub accepts a second time, such as setting the same value again, are sent again.
 - A write whose second answer would be a failure is sent once: creating and deleting, turning a security setting or immutable releases off, changing the visibility, renaming a label, and a FileSet's branch, pull request and commit (except a commit made through the Git Data API, which can be sent again). When its answer is lost, the change fails with `outcome unknown`. So does one GitHub answers with a 5xx, since it can still finish the request. If the connection was never made, the write is retried like the others. See [ADR-019](https://github.com/babarot/gh-infra/blob/main/docs/adr/019-a-write-is-sent-again-only-if-github-accepts-it-twice.md).

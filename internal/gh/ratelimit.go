@@ -7,9 +7,10 @@ import (
 	"errors"
 	"fmt"
 	"os/exec"
-	"strings"
 	"sync"
 	"time"
+
+	"github.com/babarot/gh-infra/internal/logger"
 )
 
 const (
@@ -27,42 +28,28 @@ const (
 // maxRateLimitWait allows.
 var ErrRateLimited = errors.New("GitHub API rate limit exceeded")
 
-type rateLimitKind int
-
-const (
-	notRateLimited rateLimitKind = iota
-	primaryRateLimit
-	secondaryRateLimit
-)
-
-// rateLimitKindOf classifies a gh error message. The text is the only signal
-// that works for every command: GraphQL reports rate limits with HTTP 200,
-// `gh label` and friends print "HTTP 403: API rate limit exceeded ... (url)",
-// and a --paginate failure leaves only "HTTP 403" in the parsed message.
-func rateLimitKindOf(text string) rateLimitKind {
-	text = strings.ToLower(text)
-	switch {
-	case strings.Contains(text, "secondary rate limit"),
-		strings.Contains(text, "abuse detection"):
-		return secondaryRateLimit
-	case strings.Contains(text, "rate limit exceeded"),
-		strings.Contains(text, "api rate limit"),
-		strings.Contains(text, "rate_limited"):
-		return primaryRateLimit
-	}
-	return notRateLimited
-}
-
 func classifyRateLimit(err error) rateLimitKind {
 	exitErr, ok := errors.AsType[*ExitError](err)
 	if !ok {
 		return notRateLimited
 	}
-	text := exitErr.Stderr + "\n" + exitErr.Stdout
-	if exitErr.APIError != nil {
-		text += "\n" + exitErr.APIError.Message
+	return rateLimitOf(exitErr.Stdout, exitErr.Stderr)
+}
+
+// closeGate closes the gate when err is a rate limit, and reports whether it
+// is one.
+func (r *GHRunner) closeGate(ctx context.Context, err error, cmdStr string) bool {
+	switch classifyRateLimit(err) {
+	case secondaryRateLimit:
+		until := r.gate.secondary(r.clock())
+		logger.Warn("secondary rate limit, waiting", "cmd", cmdStr, "until", until.Format(time.TimeOnly))
+	case primaryRateLimit:
+		until := r.primaryReset(ctx)
+		logger.Warn("rate limit, waiting", "cmd", cmdStr, "until", until.Format(time.TimeOnly))
+	default:
+		return false
 	}
-	return rateLimitKindOf(text)
+	return true
 }
 
 // rateGate makes every call of a runner wait while a rate limit is in
@@ -90,13 +77,17 @@ func (g *rateGate) extend(t time.Time) time.Time {
 }
 
 // secondary records a secondary rate limit and closes the gate for 1, 2,
-// 4, ... minutes.
+// 4, ... minutes. While the gate is closed, no gh process starts, so a call
+// that fails then was sent before it closed: it met the same limit, and
+// waits with the others instead of doubling the wait.
 func (g *rateGate) secondary(now time.Time) time.Time {
 	g.mu.Lock()
-	g.streak++
-	wait := secondaryRateLimitWait << (g.streak - 1)
-	g.mu.Unlock()
-	return g.extend(now.Add(wait))
+	defer g.mu.Unlock()
+	if !g.until.After(now) {
+		g.until = now.Add(secondaryRateLimitWait << g.streak)
+		g.streak++
+	}
+	return g.until
 }
 
 // succeeded resets the doubling once a call gets through after the gate.
@@ -111,18 +102,37 @@ func (g *rateGate) succeeded(now time.Time) {
 // SetOnWait sets a function called with the time the runner waits until for
 // a rate limit, and with the zero time when the wait is over. The caller
 // uses it to show the wait, since the runner must not write to the terminal.
+// Calls that wait at the same time are one wait. fn is called with a lock
+// held and must not call SetOnWait.
 func (r *GHRunner) SetOnWait(fn func(until time.Time)) {
 	r.waitMu.Lock()
 	defer r.waitMu.Unlock()
 	r.onWait = fn
 }
 
-func (r *GHRunner) notifyWait(until time.Time) {
+// waitStarted and waitEnded report the waits of all calls as one: the calls
+// that wait for the same limit are shown once.
+func (r *GHRunner) waitStarted(until time.Time) {
 	r.waitMu.Lock()
-	fn := r.onWait
-	r.waitMu.Unlock()
-	if fn != nil {
-		fn(until)
+	defer r.waitMu.Unlock()
+	r.waiters++
+	if until.After(r.shownWait) {
+		r.shownWait = until
+		if r.onWait != nil {
+			r.onWait(until)
+		}
+	}
+}
+
+func (r *GHRunner) waitEnded() {
+	r.waitMu.Lock()
+	defer r.waitMu.Unlock()
+	r.waiters--
+	if r.waiters == 0 {
+		r.shownWait = time.Time{}
+		if r.onWait != nil {
+			r.onWait(time.Time{})
+		}
 	}
 }
 
@@ -138,10 +148,10 @@ func (r *GHRunner) waitGate(ctx context.Context, waited *time.Duration) error {
 	if *waited+d > maxRateLimitWait {
 		return rateLimitedError(until, now)
 	}
-	r.notifyWait(until)
+	r.waitStarted(until)
 	r.usage.wait(now, until)
 	err := r.sleep(ctx, d)
-	r.notifyWait(time.Time{})
+	r.waitEnded()
 	*waited += d
 	return err
 }
@@ -152,9 +162,8 @@ func rateLimitedError(until, now time.Time) error {
 }
 
 // primaryReset returns when the exhausted rate limit resets. It reads
-// `gh api rate_limit` outside the slots and the gate (so a call holding no
-// slot cannot deadlock on it), and only when the gate is open: calls that
-// hit the limit together share one lookup. Without an exhausted resource,
+// `gh api rate_limit` outside the slots and the gate (so it cannot deadlock
+// on them), and only when the gate is open. Without an exhausted resource,
 // it waits like a secondary rate limit.
 func (r *GHRunner) primaryReset(ctx context.Context) time.Time {
 	now := r.clock()

@@ -47,8 +47,8 @@ func TestRunner_LogsNoBody(t *testing.T) {
 	}{
 		{name: "success", logged: "ok"},
 		{name: "retry", fails: 1, stderr: "connection reset", logged: "retrying"},
-		{name: "secondary rate limit", fails: 1, stderr: "You have exceeded a secondary rate limit (HTTP 403)", logged: "secondary rate limit"},
-		{name: "primary rate limit", fails: 1, stderr: "API rate limit exceeded (HTTP 403)", logged: "rate limit, waiting"},
+		{name: "secondary rate limit", fails: 1, stderr: "gh: You have exceeded a secondary rate limit (HTTP 403)", logged: "secondary rate limit, waiting"},
+		{name: "primary rate limit", fails: 1, stderr: "gh: API rate limit exceeded (HTTP 403)", logged: "rate limit, waiting"},
 		{name: "failure", fails: 1, stderr: "gh: HTTP 422: Validation Failed", logged: "command failed"},
 		{name: "dry run", dryRun: true, logged: "dry-run"},
 	} {

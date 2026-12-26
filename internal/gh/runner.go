@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"os/exec"
-	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -55,8 +54,10 @@ type GHRunner struct {
 	gate    rateGate      // shared wait while a rate limit is in effect
 	usage   usageCounter
 
-	waitMu sync.Mutex
-	onWait func(until time.Time)
+	waitMu    sync.Mutex
+	onWait    func(until time.Time)
+	waiters   int       // calls waiting for a rate limit
+	shownWait time.Time // the wait onWait was last called with
 
 	// Replaceable in tests.
 	clock      func() time.Time
@@ -115,6 +116,24 @@ func (r *GHRunner) acquire(ctx context.Context) error {
 	}
 }
 
+// acquireOpen waits for a free slot while no rate limit is in effect. No
+// slot is held while waiting for a limit, and a limit hit while this call
+// waited for its slot is waited for too.
+func (r *GHRunner) acquireOpen(ctx context.Context, waited *time.Duration) error {
+	for {
+		if err := r.waitGate(ctx, waited); err != nil {
+			return err
+		}
+		if err := r.acquire(ctx); err != nil {
+			return err
+		}
+		if !r.gate.deadline().After(r.clock()) {
+			return nil
+		}
+		r.release()
+	}
+}
+
 func (r *GHRunner) release() {
 	if r.slots != nil {
 		<-r.slots
@@ -144,25 +163,26 @@ func (r *GHRunner) runInternal(ctx context.Context, body []byte, args []string, 
 	}
 
 	var waited time.Duration // rate limit waits of this call
-	for attempt := 1; ; attempt++ {
-		// Wait while another call (or this one) hit a rate limit. No slot is
-		// held while waiting.
-		if err := r.waitGate(ctx, &waited); err != nil {
-			return nil, err
-		}
-		if err := r.acquire(ctx); err != nil {
+	attempt := 1             // tries that did not end in a rate limit
+	for {
+		if err := r.acquireOpen(ctx, &waited); err != nil {
 			return nil, err
 		}
 		r.usage.call()
 		out, err := r.exec(ctx, body, args, cmdStr)
+		unknown := once && outcomeUnknown(err)
+		limited := false
+		if err != nil && !unknown && ctx.Err() == nil {
+			// Before the slot is free, so that the next call finds the gate
+			// closed.
+			limited = r.closeGate(ctx, err, cmdStr)
+		}
 		r.release()
 		if err == nil {
 			r.gate.succeeded(r.clock())
 			return out, nil
 		}
-		// Before the rate limits: they are recognized by the text of the
-		// error, which can hold a repository's name.
-		if once && outcomeUnknown(err) {
+		if unknown {
 			logger.Warn("outcome unknown, not sending again", "cmd", cmdStr, "err", err)
 			return nil, &OutcomeUnknownError{Err: withoutAnswer(err)}
 		}
@@ -170,14 +190,7 @@ func (r *GHRunner) runInternal(ctx context.Context, body []byte, args []string, 
 			return nil, unwrapUnrecoverable(err)
 		}
 
-		switch classifyRateLimit(err) {
-		case secondaryRateLimit:
-			until := r.gate.secondary(r.clock())
-			logger.Warn("secondary rate limit, waiting", "cmd", cmdStr, "until", until.Format(time.TimeOnly))
-			continue
-		case primaryRateLimit:
-			until := r.primaryReset(ctx)
-			logger.Warn("rate limit, waiting", "cmd", cmdStr, "until", until.Format(time.TimeOnly))
+		if limited {
 			continue
 		}
 
@@ -189,6 +202,7 @@ func (r *GHRunner) runInternal(ctx context.Context, body []byte, args []string, 
 		if err := r.sleep(ctx, delay); err != nil {
 			return nil, err
 		}
+		attempt++
 	}
 }
 
@@ -261,11 +275,9 @@ func buildCommandError(cmdStr string, exitCode int, stdout, stderr string) error
 	}
 
 	apiErr := parseAPIErrorFromStreams(stdout, stderr)
-	if apiErr != nil && apiErr.Status == 0 {
-		// The body of a 5xx may have no status; gh prints it on stderr.
-		if m := statusInOutput.FindStringSubmatch(stderr); m != nil && m[1][0] == '5' {
-			apiErr.Status, _ = strconv.Atoi(m[1])
-		}
+	if a, _ := parseAnswer(stderr); apiErr != nil && a.status > 0 {
+		// The body may have no status, or one inferred from its words.
+		apiErr.Status = a.status
 	}
 
 	exitErr := &ExitError{
@@ -288,10 +300,8 @@ func buildCommandError(cmdStr string, exitCode int, stdout, stderr string) error
 	case 401:
 		return retry.Unrecoverable(fmt.Errorf("%w: %w", ErrUnauthorized, exitErr))
 	case 403:
-		// Rate limits are waited for and retried; other 403s are not. Judge
-		// by the whole output: a --paginate failure leaves only "HTTP 403"
-		// in the parsed message.
-		if rateLimitKindOf(stderr+"\n"+stdout+"\n"+apiErr.Message) != notRateLimited {
+		// Rate limits are waited for and retried; other 403s are not.
+		if rateLimitOf(stdout, stderr) != notRateLimited {
 			return exitErr
 		}
 		return retry.Unrecoverable(fmt.Errorf("%w: %w", ErrForbidden, exitErr))
@@ -310,27 +320,28 @@ func parseAPIErrorFromStreams(stdout, stderr string) *APIError {
 	// structured fields (message, status, errors) that can be parsed
 	// without heuristics, then fall back to stderr for plain `gh` commands
 	// that only report errors there.
-	if apiErr := tryParseAPIError(stdout); apiErr != nil {
+	if apiErr := tryParseAPIErrorJSON(stdout); apiErr != nil {
 		return apiErr
 	}
 	return tryParseAPIError(stderr)
 }
 
-// isRetryable determines whether an error should trigger a retry.
+// isRetryable reports whether the same command may succeed a moment later:
+// GitHub answered with a 5xx, or the request got no answer.
 func isRetryable(err error) bool {
-	// Unrecoverable errors are never retried (handled by retry-go internally)
-	// All other errors (network, timeout, etc.) are retried
-	if exitErr, ok := errors.AsType[*ExitError](err); ok {
-		stderr := strings.ToLower(exitErr.Stderr)
-		return strings.Contains(stderr, "timeout") ||
-			strings.Contains(stderr, "connection reset") ||
-			strings.Contains(stderr, "connection refused") ||
-			strings.Contains(stderr, "tls handshake") ||
-			strings.Contains(stderr, "no such host") ||
-			strings.Contains(stderr, "eof") ||
-			strings.Contains(stderr, "broken pipe")
+	e, ok := errors.AsType[*ExitError](err)
+	if !ok {
+		return false
 	}
-	return false
+	if status := answeredStatus(e); status > 0 {
+		return status >= 500
+	}
+	if graphQLTimeout.MatchString(e.Stderr) {
+		return true
+	}
+	text := names.ReplaceAllString(e.Stderr, "")
+	_, answered := parseAnswer(e.Stderr)
+	return !answered && (notConnected.MatchString(text) || lostAnswer.MatchString(text))
 }
 
 func truncate(s string, max int) string {

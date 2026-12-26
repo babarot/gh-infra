@@ -83,11 +83,19 @@ func IsRepoNotFound(err error) bool {
 // (e.g., `{"message":"..."}gh: ... (Validation Failed)`), so we extract
 // the JSON prefix before parsing.
 func tryParseAPIError(stderr string) *APIError {
-	jsonStr := extractJSON(stderr)
-	if jsonStr == "" {
+	if extractJSON(stderr) == "" {
 		// No JSON found — try to parse the gh cli human-readable format:
 		// "gh: <message> (<Status Label>)"
 		return tryParseGHMessage(stderr)
+	}
+	return tryParseAPIErrorJSON(stderr)
+}
+
+// tryParseAPIErrorJSON parses the first JSON object in s as an API error.
+func tryParseAPIErrorJSON(s string) *APIError {
+	jsonStr := extractJSON(s)
+	if jsonStr == "" {
+		return nil
 	}
 
 	// Parse with errors as an array of objects (common case).
@@ -261,6 +269,13 @@ func parseStatusString(s string) int {
 // "gh: <detail> (<Status Label>)"
 // e.g., "gh: Fork PR approval is not allowed for private repositories. (Validation Failed)"
 func tryParseGHMessage(stderr string) *APIError {
+	a, answered := parseAnswer(stderr)
+	if !answered {
+		return nil // a message of gh itself, which can name anything
+	}
+	if a.status > 0 && !strings.HasPrefix(stderr, "gh: ") {
+		return parseHTTPStatusMessage(stderr)
+	}
 	// Extract the parenthesized status label at the end.
 	lastOpen := strings.LastIndex(stderr, "(")
 	lastClose := strings.LastIndex(stderr, ")")
