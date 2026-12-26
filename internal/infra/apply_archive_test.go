@@ -40,6 +40,10 @@ func (r *orderRunner) RunWithStdin(ctx context.Context, _ []byte, args ...string
 	return r.Run(ctx, args...)
 }
 
+func (r *orderRunner) RunOnce(ctx context.Context, body []byte, args ...string) ([]byte, error) {
+	return r.RunWithStdin(ctx, body, args...)
+}
+
 // archiveResult plans a description change and the archive of o/r, and a
 // FileSet file for o/r, in Diff's order (archive last).
 func archiveResult(runner *orderRunner) *PlanResult {

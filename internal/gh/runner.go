@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"os/exec"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -33,6 +34,13 @@ type Runner interface {
 	// RunWithStdin executes a gh command with body as stdin: for --input -,
 	// and for a secret's value, which must not be an argument.
 	RunWithStdin(ctx context.Context, body []byte, args ...string) ([]byte, error)
+	// RunOnce executes a gh command that must not be sent again once GitHub
+	// may have received it: a write whose second answer would not be a
+	// success (a create, a delete). body is its stdin, nil for none. When
+	// GitHub's answer is lost or is a 5xx, or a signal ends gh, the error is
+	// ErrOutcomeUnknown. Run and RunWithStdin send a command again after its
+	// answer is lost (ADR-019).
+	RunOnce(ctx context.Context, body []byte, args ...string) ([]byte, error)
 }
 
 // GHRunner executes gh commands as subprocesses with automatic retry.
@@ -114,14 +122,20 @@ func (r *GHRunner) release() {
 }
 
 func (r *GHRunner) Run(ctx context.Context, args ...string) ([]byte, error) {
-	return r.runInternal(ctx, nil, args)
+	return r.runInternal(ctx, nil, args, false)
 }
 
 func (r *GHRunner) RunWithStdin(ctx context.Context, body []byte, args ...string) ([]byte, error) {
-	return r.runInternal(ctx, body, args)
+	return r.runInternal(ctx, body, args, false)
 }
 
-func (r *GHRunner) runInternal(ctx context.Context, body []byte, args []string) ([]byte, error) {
+func (r *GHRunner) RunOnce(ctx context.Context, body []byte, args ...string) ([]byte, error) {
+	return r.runInternal(ctx, body, args, true)
+}
+
+// runInternal runs a gh command, again after a transient error; with once,
+// only when GitHub cannot have made the change.
+func (r *GHRunner) runInternal(ctx context.Context, body []byte, args []string, once bool) ([]byte, error) {
 	cmdStr := CommandString(args)
 
 	if r.DryRun {
@@ -146,6 +160,12 @@ func (r *GHRunner) runInternal(ctx context.Context, body []byte, args []string) 
 			r.gate.succeeded(r.clock())
 			return out, nil
 		}
+		// Before the rate limits: they are recognized by the text of the
+		// error, which can hold a repository's name.
+		if once && outcomeUnknown(err) {
+			logger.Warn("outcome unknown, not sending again", "cmd", cmdStr, "err", err)
+			return nil, &OutcomeUnknownError{Err: withoutAnswer(err)}
+		}
 		if ctx.Err() != nil {
 			return nil, unwrapUnrecoverable(err)
 		}
@@ -161,7 +181,7 @@ func (r *GHRunner) runInternal(ctx context.Context, body []byte, args []string) 
 			continue
 		}
 
-		if !retry.IsRecoverable(err) || !isRetryable(err) || attempt >= int(r.MaxRetries) {
+		if once && !notSent(err) || !retry.IsRecoverable(err) || !isRetryable(err) || attempt >= int(r.MaxRetries) {
 			return nil, unwrapUnrecoverable(err)
 		}
 		delay := defaultRetryDelay << (attempt - 1)
@@ -218,6 +238,10 @@ func (r *GHRunner) exec(ctx context.Context, body []byte, args []string, cmdStr 
 	if errors.Is(runErr, exec.ErrNotFound) {
 		return nil, retry.Unrecoverable(ErrNotInstalled)
 	}
+	// Not started, for example because ctx had ended.
+	if cmd.Process == nil {
+		return nil, fmt.Errorf("start gh: %w", runErr)
+	}
 
 	stdout := strings.TrimSpace(outBuf.String())
 	stderr := strings.TrimSpace(errBuf.String())
@@ -237,6 +261,12 @@ func buildCommandError(cmdStr string, exitCode int, stdout, stderr string) error
 	}
 
 	apiErr := parseAPIErrorFromStreams(stdout, stderr)
+	if apiErr != nil && apiErr.Status == 0 {
+		// The body of a 5xx may have no status; gh prints it on stderr.
+		if m := statusInOutput.FindStringSubmatch(stderr); m != nil && m[1][0] == '5' {
+			apiErr.Status, _ = strconv.Atoi(m[1])
+		}
+	}
 
 	exitErr := &ExitError{
 		Cmd:      cmdStr,

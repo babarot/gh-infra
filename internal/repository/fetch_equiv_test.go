@@ -28,6 +28,10 @@ func (r substringRunner) RunWithStdin(ctx context.Context, _ []byte, args ...str
 	return r.Run(ctx, args...)
 }
 
+func (r substringRunner) RunOnce(ctx context.Context, body []byte, args ...string) ([]byte, error) {
+	return r.RunWithStdin(ctx, body, args...)
+}
+
 // A repository whose every setting differs from the zero value and from the
 // defaults, so a diff that read a group plan did not fetch would differ.
 var richRepository = substringRunner{rules: [][2]string{

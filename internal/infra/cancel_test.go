@@ -100,6 +100,10 @@ func (r *cancelingRunner) RunWithStdin(ctx context.Context, _ []byte, args ...st
 	return r.Run(ctx, args...)
 }
 
+func (r *cancelingRunner) RunOnce(ctx context.Context, body []byte, args ...string) ([]byte, error) {
+	return r.RunWithStdin(ctx, body, args...)
+}
+
 func newCancelingRunner(t *testing.T) (context.Context, *cancelingRunner) {
 	t.Helper()
 	ctx, cancel := context.WithCancel(context.Background())
@@ -148,6 +152,10 @@ func (ctxRunner) Run(ctx context.Context, args ...string) ([]byte, error) {
 
 func (r ctxRunner) RunWithStdin(ctx context.Context, _ []byte, args ...string) ([]byte, error) {
 	return r.Run(ctx, args...)
+}
+
+func (r ctxRunner) RunOnce(ctx context.Context, body []byte, args ...string) ([]byte, error) {
+	return r.RunWithStdin(ctx, body, args...)
 }
 
 // Fetching a github:// source while parsing stops with ctx.

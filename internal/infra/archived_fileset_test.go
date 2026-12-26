@@ -43,6 +43,10 @@ func (r archivedRunner) RunWithStdin(ctx context.Context, _ []byte, args ...stri
 	return r.Run(ctx, args...)
 }
 
+func (r archivedRunner) RunOnce(ctx context.Context, body []byte, args ...string) ([]byte, error) {
+	return r.RunWithStdin(ctx, body, args...)
+}
+
 const archivedRepoFileSet = `apiVersion: gh-infra/v1
 kind: FileSet
 metadata:

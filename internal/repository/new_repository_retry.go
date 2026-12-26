@@ -22,27 +22,34 @@ var newRepositoryRetryDelays = []time.Duration{time.Second, 2 * time.Second, 4 *
 // owner that is a user).
 func (p *Processor) forNewRepository() *Processor {
 	q := *p
-	q.runner = newRepositoryRunner{Runner: p.runner, sleep: p.sleep}
+	q.runner = newRepositoryRunner{runner: p.runner, sleep: p.sleep}
 	return &q
 }
 
+// newRepositoryRunner names the runner instead of embedding it, so that a
+// method added to gh.Runner cannot skip the retry unnoticed.
 type newRepositoryRunner struct {
-	gh.Runner
-	sleep func(ctx context.Context, d time.Duration) error
+	runner gh.Runner
+	sleep  func(ctx context.Context, d time.Duration) error
 }
 
 func (r newRepositoryRunner) Run(ctx context.Context, args ...string) ([]byte, error) {
 	if !isWriteCommand(args, false) {
-		return r.Runner.Run(ctx, args...)
+		return r.runner.Run(ctx, args...)
 	}
-	return r.retry(ctx, args, func() ([]byte, error) { return r.Runner.Run(ctx, args...) })
+	return r.retry(ctx, args, func() ([]byte, error) { return r.runner.Run(ctx, args...) })
 }
 
 func (r newRepositoryRunner) RunWithStdin(ctx context.Context, body []byte, args ...string) ([]byte, error) {
 	if !isWriteCommand(args, true) {
-		return r.Runner.RunWithStdin(ctx, body, args...)
+		return r.runner.RunWithStdin(ctx, body, args...)
 	}
-	return r.retry(ctx, args, func() ([]byte, error) { return r.Runner.RunWithStdin(ctx, body, args...) })
+	return r.retry(ctx, args, func() ([]byte, error) { return r.runner.RunWithStdin(ctx, body, args...) })
+}
+
+// RunOnce retries too: a 404 is GitHub's answer, so the change was not made.
+func (r newRepositoryRunner) RunOnce(ctx context.Context, body []byte, args ...string) ([]byte, error) {
+	return r.retry(ctx, args, func() ([]byte, error) { return r.runner.RunOnce(ctx, body, args...) })
 }
 
 func (r newRepositoryRunner) retry(ctx context.Context, args []string, run func() ([]byte, error)) ([]byte, error) {

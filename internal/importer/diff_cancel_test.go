@@ -35,6 +35,10 @@ func (r cancelOnFileRunner) RunWithStdin(ctx context.Context, _ []byte, args ...
 	return r.Run(ctx, args...)
 }
 
+func (r cancelOnFileRunner) RunOnce(ctx context.Context, body []byte, args ...string) ([]byte, error) {
+	return r.RunWithStdin(ctx, body, args...)
+}
+
 // An interrupt while fetching a file is told by ctx, not by the error of
 // the killed gh process, so the target is not just skipped.
 func TestDiff_CanceledWhileFetchingFiles(t *testing.T) {

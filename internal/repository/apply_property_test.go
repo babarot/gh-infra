@@ -114,6 +114,9 @@ func TestApplyProperties(t *testing.T) {
 		{name: "security", spec: manifest.RepositorySpec{Security: &manifest.Security{
 			AutomatedSecurityFixes: bptr(false), PrivateVulnerabilityReporting: bptr(true),
 		}}},
+		{name: "private vulnerability reporting off", state: func(s *fakeState) {
+			s.PrivateVulnerabilityReporting = true
+		}, spec: manifest.RepositorySpec{Security: &manifest.Security{PrivateVulnerabilityReporting: bptr(false)}}},
 		{name: "vulnerability alerts off", spec: manifest.RepositorySpec{Security: &manifest.Security{
 			VulnerabilityAlerts: bptr(false), AutomatedSecurityFixes: bptr(false),
 		}}},

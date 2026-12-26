@@ -210,7 +210,7 @@ func (p *Processor) applyAutolink(ctx context.Context, c Change, repo *manifest.
 		if i < 0 {
 			return fmt.Errorf("autolink %q is no longer on GitHub", c.Field)
 		}
-		_, err = p.runner.Run(ctx, "api", fmt.Sprintf("repos/%s/autolinks/%d", fullName, autolinks[i].ID), "--method", "DELETE")
+		_, err = p.runner.RunOnce(ctx, nil, "api", fmt.Sprintf("repos/%s/autolinks/%d", fullName, autolinks[i].ID), "--method", "DELETE")
 		if err != nil || c.Type == ChangeDelete {
 			return wrapError(err, fullName, errField)
 		}
@@ -229,7 +229,7 @@ func (p *Processor) applyAutolink(ctx context.Context, c Change, repo *manifest.
 	if err != nil {
 		return fmt.Errorf("marshal autolink payload: %w", err)
 	}
-	_, err = p.runner.RunWithStdin(ctx, body,
+	_, err = p.runner.RunOnce(ctx, body,
 		"api", "repos/"+fullName+"/autolinks",
 		"--method", "POST",
 		"--header", "Accept: application/vnd.github+json",

@@ -41,6 +41,10 @@ func (r *refusingRefsRunner) Run(ctx context.Context, args ...string) ([]byte, e
 	return r.MockRunner.Run(ctx, args...)
 }
 
+func (r *refusingRefsRunner) RunOnce(ctx context.Context, _ []byte, args ...string) ([]byte, error) {
+	return r.Run(ctx, args...)
+}
+
 func shortVisibilitySettle(t *testing.T, timeout time.Duration) {
 	t.Helper()
 	oldTimeout, oldInterval := visibilitySettleTimeout, visibilitySettleInterval

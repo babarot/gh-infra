@@ -24,6 +24,10 @@ func (r *countingRunner) RunWithStdin(ctx context.Context, _ []byte, args ...str
 	return r.Run(ctx, args...)
 }
 
+func (r *countingRunner) RunOnce(ctx context.Context, _ []byte, args ...string) ([]byte, error) {
+	return r.Run(ctx, args...)
+}
+
 func describedRepo(name string) string {
 	return "apiVersion: gh-infra/v1\nkind: Repository\nmetadata:\n  owner: o\n  name: " + name + "\nspec:\n  description: x\n"
 }

@@ -59,6 +59,22 @@ func (r *notFoundRunner) RunWithStdin(context.Context, []byte, ...string) ([]byt
 	return []byte("ok"), nil
 }
 
+func (r *notFoundRunner) RunOnce(ctx context.Context, body []byte, args ...string) ([]byte, error) {
+	return r.RunWithStdin(ctx, body, args...)
+}
+
+// A write that is not sent again after a lost answer is retried after a 404,
+// which is GitHub's answer.
+func TestNewRepositoryRunnerRetriesRunOnce(t *testing.T) {
+	inner := &notFoundRunner{failures: 2}
+	p := NewProcessor(inner, nil)
+	p.sleep = func(context.Context, time.Duration) error { return nil }
+	_, err := p.forNewRepository().runner.RunOnce(context.Background(), nil, "label", "create", "bug", "--repo", "o/r")
+	if err != nil || inner.calls != 3 {
+		t.Errorf("err = %v after %d calls, want success on the third", err, inner.calls)
+	}
+}
+
 func TestNewRepositoryRunnerRetries(t *testing.T) {
 	write := []string{"api", "repos/o/r/actions/permissions", "--method", "PUT", "--input", "-"}
 	read := []string{"api", "repos/o/r/branches/main/protection"}

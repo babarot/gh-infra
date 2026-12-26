@@ -59,6 +59,10 @@ func (r *flowRunner) RunWithStdin(ctx context.Context, _ []byte, args ...string)
 	return r.Run(ctx, args...)
 }
 
+func (r *flowRunner) RunOnce(ctx context.Context, body []byte, args ...string) ([]byte, error) {
+	return r.RunWithStdin(ctx, body, args...)
+}
+
 // SetOnWait makes flowRunner a rate limit waitNotifier.
 func (r *flowRunner) SetOnWait(fn func(until time.Time)) {
 	r.mu.Lock()

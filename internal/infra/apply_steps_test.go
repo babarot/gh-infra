@@ -33,6 +33,10 @@ func (r *stepsRunner) RunWithStdin(_ context.Context, _ []byte, args ...string) 
 	return r.run(args)
 }
 
+func (r *stepsRunner) RunOnce(ctx context.Context, body []byte, args ...string) ([]byte, error) {
+	return r.RunWithStdin(ctx, body, args...)
+}
+
 func (r *stepsRunner) run(args []string) ([]byte, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()

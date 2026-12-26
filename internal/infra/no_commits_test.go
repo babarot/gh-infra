@@ -36,6 +36,10 @@ func (r missingRepoRunner) RunWithStdin(ctx context.Context, _ []byte, args ...s
 	return r.Run(ctx, args...)
 }
 
+func (r missingRepoRunner) RunOnce(ctx context.Context, body []byte, args ...string) ([]byte, error) {
+	return r.RunWithStdin(ctx, body, args...)
+}
+
 const pullRequestFileSet = `apiVersion: gh-infra/v1
 kind: FileSet
 metadata:
@@ -218,6 +222,10 @@ func (r missingReposRunner) Run(ctx context.Context, args ...string) ([]byte, er
 
 func (r missingReposRunner) RunWithStdin(ctx context.Context, _ []byte, args ...string) ([]byte, error) {
 	return r.Run(ctx, args...)
+}
+
+func (r missingReposRunner) RunOnce(ctx context.Context, body []byte, args ...string) ([]byte, error) {
+	return r.RunWithStdin(ctx, body, args...)
 }
 
 // Two conflicts in one repository are each listed in the plan document, so

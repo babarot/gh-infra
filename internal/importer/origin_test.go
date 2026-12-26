@@ -33,6 +33,10 @@ func (r githubRunner) RunWithStdin(ctx context.Context, _ []byte, args ...string
 	return r.Run(ctx, args...)
 }
 
+func (r githubRunner) RunOnce(ctx context.Context, body []byte, args ...string) ([]byte, error) {
+	return r.RunWithStdin(ctx, body, args...)
+}
+
 func githubFiles(files map[string]string) gh.Runner { return githubRunner(files) }
 
 // diffManifest writes the files under a temporary directory, parses

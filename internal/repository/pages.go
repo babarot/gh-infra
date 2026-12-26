@@ -216,7 +216,11 @@ func (p *Processor) applyPages(ctx context.Context, c Change, repo *manifest.Rep
 		if err != nil {
 			return err
 		}
-		_, err = p.runner.RunWithStdin(ctx, body,
+		run := p.runner.RunWithStdin
+		if method == "POST" {
+			run = p.runner.RunOnce
+		}
+		_, err = run(ctx, body,
 			"api", path,
 			"--method", method,
 			"--header", "Content-Type: application/json",
