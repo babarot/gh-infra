@@ -15,6 +15,7 @@ Use this skill for file-distribution manifests. Keep the main body small and ope
 
 - `File` is parsed as a one-repo `FileSet` internally, but you still author the simpler shape
 - Each file entry requires `path` and exactly one of `content` or `source`
+- `path` is from the repo root: no leading or trailing `/`, no empty, `.`, `..` or `.git` component (`a.txt`, not `./a.txt`); checked by `validate` and `plan`, also after templates are rendered, and for `moved_from` too. With a directory source it is the destination directory (`.` is the root)
 - `via` defaults to `push`
 - `reconcile` defaults to `additive`
 - `patches` are applied after template expansion

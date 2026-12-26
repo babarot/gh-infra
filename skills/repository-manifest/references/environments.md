@@ -45,6 +45,7 @@ Rules and gotchas:
 - private repos on Free have no environments; Pro/Team private repos allow branch policies and `can_admins_bypass` only
 - in a new repository only the owner is added as reviewer by the creating apply; other reviewers (and `prevent_self_review` when none is left) come in a later plan
 - plan notes changes that widen deployment: policy to `{}`, reviewers to `[]`, `can_admins_bypass` to true; and a new environment with secrets but no `deployment_branch_policy` (its secrets are readable from any branch)
+- names of `variables` and `secrets` follow the repository rules (letters, digits, `_`; read in uppercase; no `GITHUB_`), and a variable cannot be empty
 - environment secrets are separate from repository secrets of the same name; `--force-secrets` also sets environment secrets again
 - `import` writes every environment (GitHub-made ones too) with variables but no secrets; `import --into` keeps the manifest's secrets of environments GitHub has, drops environments GitHub lacks (with their secrets), and leaves them all alone (with a warning) when environments cannot be read; an environment whose variables or custom branch patterns cannot be read keeps the manifest's
 - importing into a RepositorySet entry cannot drop the defaults' `prevent_self_review`; when GitHub has no reviewers there, import warns and plan adds the defaults' reviewers

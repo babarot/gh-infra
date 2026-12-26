@@ -101,6 +101,10 @@ func (p *Processor) Plan(ctx context.Context, fileSets []*manifest.FileSet, filt
 		// Checked first against every file of the FileSet, so a template
 		// error is reported even if the files cannot be fetched, and again
 		// below against the files the commit would change.
+		if err := CheckPaths(u.fileSet, u.target); err != nil {
+			tracker.Error(fullName, err)
+			return unitResult{err: err}
+		}
 		if err := CheckMessages(u.fileSet, u.target, nil); err != nil {
 			tracker.Error(fullName, err)
 			return unitResult{err: err}
@@ -266,27 +270,16 @@ func (p *Processor) Plan(ctx context.Context, fileSets []*manifest.FileSet, filt
 // renderFile returns file as it is written to repo: its path and content
 // with templates rendered, then its patches applied.
 func renderFile(file manifest.FileEntry, repo string) (manifest.FileEntry, error) {
-	if HasTemplate(file.Content, file.Vars) || HasTemplate(file.Path, nil) {
-		varsCopy := copyVars(file.Vars) // deep copy to avoid data races
-		if HasTemplate(file.Path, nil) {
-			renderedPath, err := RenderTemplate(file.Path, repo, varsCopy)
-			if err != nil {
-				return file, fmt.Errorf("template path %s for %s: %w", file.Path, repo, err)
-			}
-			file.Path = renderedPath
-		}
-		rendered, err := RenderTemplate(file.Content, repo, varsCopy)
+	file, err := renderPaths(file, repo)
+	if err != nil {
+		return file, err
+	}
+	if HasTemplate(file.Content, file.Vars) {
+		rendered, err := RenderTemplate(file.Content, repo, copyVars(file.Vars)) // deep copy to avoid data races
 		if err != nil {
 			return file, fmt.Errorf("template %s for %s: %w", file.Path, repo, err)
 		}
 		file.Content = rendered
-	}
-	if HasTemplate(file.MovedFrom, nil) {
-		rendered, err := RenderTemplate(file.MovedFrom, repo, copyVars(file.Vars))
-		if err != nil {
-			return file, fmt.Errorf("template moved_from %s for %s: %w", file.MovedFrom, repo, err)
-		}
-		file.MovedFrom = rendered
 	}
 	if len(file.Patches) > 0 {
 		patched, err := ApplyPatches(EnsureTrailingNewline(file.Content), file.Patches)

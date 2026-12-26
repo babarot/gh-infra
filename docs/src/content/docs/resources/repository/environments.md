@@ -63,7 +63,7 @@ When the policy stops being `custom_branch_policies`, GitHub deletes its pattern
 
 ## Variables and secrets
 
-`variables` and `secrets` work as those of the repository (see [Secrets & Variables](./secrets-variables/)): a secret's value comes from an `${ENV_*}` variable of the environment `apply` runs in, `plan` cannot compare the value of an existing secret, and `--force-secrets` sets every declared secret again. A job reads them only when it names the environment, and only from a branch or tag the policy allows.
+`variables` and `secrets` work as those of the repository (see [Secrets & Variables](./secrets-variables/)), with the same [rules for names](../secrets-variables/#names): a secret's value comes from an `${ENV_*}` variable of the environment `apply` runs in, `plan` cannot compare the value of an existing secret, and `--force-secrets` sets every declared secret again. A job reads them only when it names the environment, and only from a branch or tag the policy allows.
 
 An environment's secret and a repository secret can have the same name; each gets its own value. When a job names the environment, its value takes precedence.
 

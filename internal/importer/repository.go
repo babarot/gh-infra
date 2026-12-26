@@ -212,6 +212,7 @@ func DiffRepositorySet(input DiffInput) (RepoResult, error) {
 		// merged list, so what could not be read is set back to the entry's
 		// own: the entry is left as it is.
 		keepUnread(&newOverride, entrySpec, input.Unread)
+		unfilled := keepFilledVariables(&newOverride, entrySpec, defaults)
 		diffs := compareSpecs(entrySpec, newOverride)
 		diffs = append(diffs, emptyOverrideDiffs(entrySpec, newOverride)...)
 
@@ -220,6 +221,7 @@ func DiffRepositorySet(input DiffInput) (RepoResult, error) {
 		// default item (or none, with []), so it adds no missing-defaults
 		// warning.
 		warnings := append(unreadWarnings(input.Unread), missingDefaultsWarnings(defaults, imported)...)
+		warnings = append(warnings, unfilled...)
 		for _, w := range warnings {
 			w.Target = fullName
 			w.SourcePath = doc.SourcePath
@@ -262,6 +264,54 @@ func DiffRepositorySet(input DiffInput) (RepoResult, error) {
 	}
 
 	return plan, nil
+}
+
+// keepFilledVariables sets the variables or environments of override back to
+// the entry's when override leaves a variable empty that is empty in the
+// defaults: the merged value cannot be empty, so the manifest would not be
+// valid. It returns a warning for each it set back.
+func keepFilledVariables(override *manifest.RepositorySpec, entry, defaults manifest.RepositorySpec) []RepoWarning {
+	var warnings []RepoWarning
+	warn := func(field, variable string) {
+		warnings = append(warnings, RepoWarning{
+			Field:   field,
+			Message: fmt.Sprintf("could not be written (%s is empty in the defaults, so the entry has to set it); left as in the manifest", variable),
+		})
+	}
+	if name, ok := unfilledVariable(defaults.Variables, override.Variables, override.VariablesSet); ok {
+		override.Variables, override.VariablesSet = entry.Variables, entry.VariablesSet
+		warn("variables", name)
+	}
+	if override.EnvironmentsSet && len(override.Environments) == 0 {
+		return warnings // no environment of the defaults is left
+	}
+	for _, d := range defaults.Environments {
+		var e manifest.Environment
+		if i := slices.IndexFunc(override.Environments, func(e manifest.Environment) bool { return strings.EqualFold(e.Name, d.Name) }); i >= 0 {
+			e = override.Environments[i]
+		}
+		if name, ok := unfilledVariable(d.Variables, e.Variables, e.VariablesSet); ok {
+			override.Environments, override.EnvironmentsSet = entry.Environments, entry.EnvironmentsSet
+			warn("environments", d.Name+"."+name)
+			break
+		}
+	}
+	return warnings
+}
+
+// unfilledVariable returns a variable that is empty in defaults and that an
+// override leaves so. set is whether the override has the list: [] drops the
+// defaults' variables.
+func unfilledVariable(defaults, override []manifest.Variable, set bool) (string, bool) {
+	if set && len(override) == 0 {
+		return "", false
+	}
+	for _, d := range defaults {
+		if d.Value == "" && !slices.ContainsFunc(override, func(v manifest.Variable) bool { return v.Name == d.Name }) {
+			return d.Name, true
+		}
+	}
+	return "", false
 }
 
 // patchedSpec is a manifest with the diffs that could be written into it,

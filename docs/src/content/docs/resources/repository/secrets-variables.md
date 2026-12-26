@@ -56,3 +56,11 @@ spec:
 ```
 
 Unlike secrets, variable values **are visible** via the API. `plan` can show the full diff when a value changes.
+
+GitHub has no empty variables, so a variable with an empty `value` is rejected by validation. In a `RepositorySet` this is checked after the merge: `defaults` may leave a value empty when every repository sets it.
+
+## Names
+
+The names of secrets and variables, of a repository and of an [environment](../environments/), can have only letters, digits and `_`. They cannot start with a digit or with `GITHUB_`. Other names are rejected by validation.
+
+GitHub ignores case in these names and stores them in uppercase, and gh-infra reads them the same way: `deploy_token` in a manifest is `DEPLOY_TOKEN`, and `plan` shows it so. Two names in one list that differ only in case are rejected by validation.

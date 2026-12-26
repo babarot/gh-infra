@@ -24,7 +24,10 @@ metadata:
   name: repo
 spec:
   description: 1.10
-  topics: [True, TRUE, "1.0", 2024, go]
+  branch_protection:
+    - pattern: main
+      require_status_checks:
+        contexts: [True, TRUE, "1.0", 2024, go]
   labels:
     - name: 1.0
       color: "123456"
@@ -61,7 +64,7 @@ spec:
 	spec := result.Repositories[0].Spec
 
 	got := []string{*spec.Description}
-	got = append(got, spec.Topics...)
+	got = append(got, spec.BranchProtection[0].RequireStatusChecks.Contexts...)
 	for _, l := range spec.Labels {
 		got = append(got, l.Name, l.Color)
 		if l.Description != nil {
@@ -101,7 +104,7 @@ spec:
 		warned = append(warned, strings.Fields(strings.TrimPrefix(w, path+": unquoted "))[0])
 	}
 	// 1.10 twice, warned once; 2024, 3 and the quoted values read the same.
-	wantWarned := []string{"1.10", "True", "TRUE", "1.0", "010", "0x1F", "007", ".inf", "1_000", "+1"}
+	wantWarned := []string{"1.10", "1.0", "010", "0x1F", "007", "True", "TRUE", ".inf", "1_000", "+1"}
 	if !slices.Equal(warned, wantWarned) {
 		t.Errorf("warned = %q\nwant     %q", warned, wantWarned)
 	}
@@ -181,7 +184,10 @@ metadata:
   owner: org
   name: repo
 spec:
-  topics: [!!str 1.0, &a !!str 010, !!str "1.20", *a]
+  branch_protection:
+    - pattern: main
+      require_status_checks:
+        contexts: [!!str 1.0, &a !!str 010, !!str "1.20", *a]
 `
 	if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
 		t.Fatal(err)
@@ -190,8 +196,9 @@ spec:
 	if err != nil {
 		t.Fatal(err)
 	}
-	if want := []string{"1.0", "010", "1.20", "010"}; !slices.Equal(result.Repositories[0].Spec.Topics, want) {
-		t.Errorf("topics = %q, want %q", result.Repositories[0].Spec.Topics, want)
+	contexts := result.Repositories[0].Spec.BranchProtection[0].RequireStatusChecks.Contexts
+	if want := []string{"1.0", "010", "1.20", "010"}; !slices.Equal(contexts, want) {
+		t.Errorf("contexts = %q, want %q", contexts, want)
 	}
 	var warned []string
 	for _, w := range result.Warnings {

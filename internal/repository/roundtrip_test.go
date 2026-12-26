@@ -163,7 +163,7 @@ func TestRoundTrip_ExportThenPlan(t *testing.T) {
 			}
 		}},
 		{"variables", func(s *CurrentState) {
-			s.Variables = map[string]string{"ENV": "prod", "EMPTY": ""}
+			s.Variables = map[string]string{"ENV": "prod"}
 		}},
 		// Strings YAML would read as a number or a boolean if written
 		// unquoted are quoted, so that gh-infra and tools that follow the
@@ -201,7 +201,7 @@ func TestRoundTrip_ExportThenPlan(t *testing.T) {
 					Reviewers:    []CurrentEnvironmentReviewer{{Type: "User", ID: 2, Name: "alice"}, {Type: "Team", ID: 11, Name: "platform"}},
 					BranchPolicy: manifest.DeploymentBranchesCustom,
 					BranchRules:  []CurrentBranchRule{{ID: 1, Name: "main", Type: "branch"}, {ID: 2, Name: "v*", Type: "tag"}},
-					Variables:    map[string]string{"REGION": "eu", "EMPTY": ""}},
+					Variables:    map[string]string{"REGION": "eu"}},
 				"frozen":       {Name: "frozen", CanAdminsBypass: true, BranchPolicy: manifest.DeploymentBranchesCustom},
 				"qa":           {Name: "qa", CanAdminsBypass: true, BranchPolicy: manifest.DeploymentBranchesProtected},
 				"github-pages": {Name: "github-pages", CanAdminsBypass: true, BranchPolicy: manifest.DeploymentBranchesAll},

@@ -26,6 +26,6 @@ spec:
           @@ -1 +1 @@
           -line
           +patched
-    - path: .github/
+    - path: .github/x.txt
       content: x
       reconcile: authoritative

@@ -211,3 +211,18 @@ func TestSpellTargetsAsManifests(t *testing.T) {
 		}
 	}
 }
+
+// A repository declared twice stops plan before it reads anything, also when
+// --repo selects another one.
+func TestPlan_RejectsRepositoryDeclaredTwice(t *testing.T) {
+	doc := "apiVersion: gh-infra/v1\nkind: Repository\nmetadata:\n  owner: org\n  name: r\nspec:\n  description: d\n"
+	path := writeManifest(t, doc+"---\n"+strings.Replace(doc, "name: r", "name: R", 1)+"---\n"+strings.Replace(doc, "name: r", "name: other", 1))
+
+	for _, filter := range []string{"", "org/other"} {
+		_, err := Plan(context.Background(), PlanOptions{Paths: []string{path}, FilterRepo: filter, DryRun: true})
+
+		if err == nil || !strings.Contains(err.Error(), "is declared twice") {
+			t.Errorf("--repo %q: expected a duplicate repository error, got %v", filter, err)
+		}
+	}
+}

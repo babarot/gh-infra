@@ -22,7 +22,7 @@ spec:
 | `title` | string | yes | Milestone title (must be unique within the list) |
 | `description` | string | no | Description of the milestone's purpose. `""` clears it |
 | `state` | string | no | `open` or `closed`. A new milestone is created `open` when this is left out |
-| `due_on` | string | no | Due date in `YYYY-MM-DD` format (e.g., `2026-06-01`). `""` clears it |
+| `due_on` | string | no | Due date in `YYYY-MM-DD` format (e.g., `2026-06-01`); a time is not accepted. `""` clears it |
 
 On an existing milestone, a field you leave out keeps its current value, and `plan` compares only the fields you set. For example, a milestone listed with only its `title` is left as it is, open or closed.
 

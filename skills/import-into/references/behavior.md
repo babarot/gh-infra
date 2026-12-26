@@ -30,6 +30,7 @@ gh infra import my-org/my-project my-org/my-cli --into=repos/
 
 - each manifest edit is read back before it is written: the new values must be GitHub's, and all other values and documents unchanged
 - a setting that fails this is left as in the manifest; the others are written: `⚠ <key>  could not be written (<reason>); left as in the manifest`. The exit code is 0, so read the plan output
+- in a RepositorySet entry, `variables` (or `environments`) is also left when GitHub lacks a variable that `defaults` has with an empty value: without the entry's value the manifest would not be valid
 - inline content or a patch that fails is skipped: `skip: the content could not be written to the manifest: <reason>` (or `the patch`)
 - inline content that another entry reads (`content: &name` and `content: *name`) is skipped on both entries: `spec.files[0].content is also read through an alias (*name)`. Edit the shared content by hand, or give the entries their own; an anchor nothing aliases is written as usual
 - usual causes: a GitHub value with a line break or a tab, two `---` lines in a row, a single-quoted string with a blank line in it, an anchor, an alias or a merge key (`<<`). Fix the layout, or write the value by hand (a double-quoted string holds any value: `"line 1\nline 2"`)

@@ -260,3 +260,19 @@ func TestPlan_ReplacedDirectoryIsAuthoritativeOverItsFiles(t *testing.T) {
 		t.Errorf("changes = %v, want %v", got, want)
 	}
 }
+
+// A path GitHub refuses once rendered stops plan before a file is fetched.
+func TestPlan_RenderedPathIsChecked(t *testing.T) {
+	mock := &gh.MockRunner{}
+	p := NewProcessor(mock, ui.NewStandardPrinterWith(&bytes.Buffer{}, &bytes.Buffer{}))
+	fileSets := makeFileSet("owner", "repo", []manifest.FileEntry{{Path: "<% .Repo.Name %>/../x", Content: "x"}})
+
+	_, err := p.Plan(context.Background(), fileSets, "", nil)
+
+	if want := `path "repo/../x" must not have a ".." component`; err == nil || !strings.Contains(err.Error(), want) {
+		t.Errorf("err = %v, want %q", err, want)
+	}
+	if len(mock.Called) > 0 {
+		t.Errorf("plan called gh: %v", mock.Called)
+	}
+}

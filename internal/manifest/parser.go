@@ -371,6 +371,9 @@ func parseFile(ctx context.Context, data []byte, path string, resolver *SourceRe
 		return nil, nil, nil, fmt.Errorf("%s: %w", path, err)
 	}
 	fs.Spec.Files = resolved
+	if err := checkFilePaths(fs.Spec.Files); err != nil {
+		return nil, nil, nil, fmt.Errorf("%s: %w", path, err)
+	}
 
 	// Collect deprecation warnings
 	var warnings []string
@@ -402,6 +405,9 @@ func parseFileSet(ctx context.Context, data []byte, path string, resolver *Sourc
 		return nil, nil, nil, fmt.Errorf("%s: %w", path, err)
 	}
 	fs.Spec.Files = resolved
+	if err := checkFilePaths(fs.Spec.Files); err != nil {
+		return nil, nil, nil, fmt.Errorf("%s: %w", path, err)
+	}
 
 	if err := checkOverrides(fs.Spec.Repositories); err != nil {
 		return nil, nil, nil, fmt.Errorf("%s: %w", path, err)
@@ -690,6 +696,9 @@ func mergeFeatures(base, override *Features) *Features {
 	return &result
 }
 
+// mergePullRequests merges by field, except that an override that disables
+// pull requests does not take creation from base: it only applies while they
+// are enabled.
 func mergePullRequests(base, override *PullRequests) *PullRequests {
 	if base == nil {
 		return override
@@ -700,6 +709,9 @@ func mergePullRequests(base, override *PullRequests) *PullRequests {
 	result := *base
 	if override.Enabled != nil {
 		result.Enabled = override.Enabled
+		if !*override.Enabled {
+			result.Creation = nil
+		}
 	}
 	if override.Creation != nil {
 		result.Creation = override.Creation

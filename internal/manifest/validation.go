@@ -25,6 +25,9 @@ func (r *Repository) Validate() error {
 			}
 		}
 	}
+	if err := checkVariableValues(name+": spec", &r.Spec); err != nil {
+		return err
+	}
 	if err := checkEnvironmentReviewers(name, r.Spec.Environments); err != nil {
 		return err
 	}
@@ -81,7 +84,8 @@ func (r *Repository) Validate() error {
 // visibility for fork_pr_approval and fork_pr_workflows, the fork_pr_workflows
 // fields among themselves, secret_scanning for push protection,
 // pages.build_type for pages.source, reviewers of an environment for
-// prevent_self_review. reconcile.labels with label_sync is left there too.
+// prevent_self_review. So are empty values of variables, which an entry may
+// fill in. reconcile.labels with label_sync is left there too.
 func (d *RepositorySetDefaults) Validate() error {
 	if err := validateStructRecursive("", "defaults", d); err != nil {
 		return err
@@ -109,6 +113,9 @@ func (e *RepositorySetEntry) Validate() error {
 // spec is how messages name the spec: "<name>: spec" or "defaults.spec".
 // The spec's own tags are checked by the caller.
 func validateSpecValues(spec string, s *RepositorySpec) error {
+	if err := checkTopics(spec+".topics", s.Topics); err != nil {
+		return err
+	}
 	if err := checkLabelNames(spec+".labels", s.Labels); err != nil {
 		return err
 	}
@@ -119,10 +126,16 @@ func validateSpecValues(spec string, s *RepositorySpec) error {
 		if err := ValidateStruct(fmt.Sprintf("%s.labels[%d]", spec, i), &l); err != nil {
 			return err
 		}
+		if !labelColor.MatchString(l.Color) {
+			return fmt.Errorf("%s.labels[%d].color %q must be 6 hexadecimal digits (e.g. d73a4a)", spec, i, l.Color)
+		}
 	}
 	for i, bp := range s.BranchProtection {
 		if err := ValidateStruct(fmt.Sprintf("%s.branch_protection[%d]", spec, i), &bp); err != nil {
 			return err
+		}
+		if n := bp.RequiredReviews; n != nil && (*n < 0 || *n > requiredReviewsMax) {
+			return fmt.Errorf("%s.branch_protection[%d].required_reviews must be between 0 and %d", spec, i, requiredReviewsMax)
 		}
 	}
 	for i, rs := range s.Rulesets {
@@ -135,21 +148,17 @@ func validateSpecValues(spec string, s *RepositorySpec) error {
 			return err
 		}
 	}
-	for i, sec := range s.Secrets {
-		if err := ValidateStruct(fmt.Sprintf("%s.secrets[%d]", spec, i), &sec); err != nil {
-			return err
-		}
-	}
-	for i, v := range s.Variables {
-		if err := ValidateStruct(fmt.Sprintf("%s.variables[%d]", spec, i), &v); err != nil {
-			return err
-		}
+	if err := checkSecretsAndVariables(spec, s.Secrets, s.Variables); err != nil {
+		return err
 	}
 	if err := validateEnvironments(spec, s.Environments); err != nil {
 		return err
 	}
 	for i, ms := range s.Milestones {
 		if err := ValidateStruct(fmt.Sprintf("%s.milestones[%d]", spec, i), &ms); err != nil {
+			return err
+		}
+		if err := checkDueOn(fmt.Sprintf("%s.milestones[%d].due_on", spec, i), ms.DueOn); err != nil {
 			return err
 		}
 	}
@@ -285,15 +294,8 @@ func validateEnvironments(spec string, envs []Environment) error {
 			}
 			reviewers[k] = true
 		}
-		for j, v := range env.Variables {
-			if err := ValidateStruct(fmt.Sprintf("%s.variables[%d]", path, j), &v); err != nil {
-				return err
-			}
-		}
-		for j, sec := range env.Secrets {
-			if err := ValidateStruct(fmt.Sprintf("%s.secrets[%d]", path, j), &sec); err != nil {
-				return err
-			}
+		if err := checkSecretsAndVariables(path, env.Secrets, env.Variables); err != nil {
+			return err
 		}
 		if p := env.DeploymentBranchPolicy; p != nil {
 			if p.ProtectedBranches != nil && p.HasCustom() {
@@ -424,6 +426,11 @@ func (fs *FileSet) Validate() error {
 		if err := ValidateStruct(fmt.Sprintf("FileSet %q: spec.repositories[%d]", owner, i), &r); err != nil {
 			return err
 		}
+		for _, prev := range fs.Spec.Repositories[:i] {
+			if SameRepo(fs.RepoFullName(prev.Name), fs.RepoFullName(r.Name)) {
+				return fmt.Errorf("FileSet %q: spec.repositories: %q and %q are the same repository on GitHub (repository names are case-insensitive)", owner, prev.Name, r.Name)
+			}
+		}
 	}
 	return nil
 }
@@ -438,7 +445,12 @@ func (fs *FileSet) Validate() error {
 //
 // A via: pull_request FileSet whose branch is longer than MaxBranchNameBytes
 // is rejected too: GitHub refuses to create such a ref at apply.
+//
+// A repository declared twice is rejected as well (see checkDeclaredOnce).
 func (r *ParseResult) Validate() error {
+	if err := r.checkDeclaredOnce(); err != nil {
+		return err
+	}
 	type prTarget struct{ repo, branch string }
 	claimedBy := make(map[prTarget]*FileSet)
 	for _, fs := range r.FileSets {
@@ -464,6 +476,31 @@ func (r *ParseResult) Validate() error {
 		}
 	}
 	return nil
+}
+
+// checkDeclaredOnce rejects a repository that two documents, or two entries
+// of a RepositorySet, declare. Each would be planned against GitHub on its
+// own, and nothing says which one counts where they differ.
+func (r *ParseResult) checkDeclaredOnce() error {
+	for i, doc := range r.RepositoryDocs {
+		for _, first := range r.RepositoryDocs[:i] {
+			name := first.Resource.Metadata.FullName()
+			if SameRepo(name, doc.Resource.Metadata.FullName()) {
+				return fmt.Errorf("repository %s is declared twice: %s and %s; declare each repository in one place (names are case-insensitive)",
+					name, first.describe(), doc.describe())
+			}
+		}
+	}
+	return nil
+}
+
+// describe names the repository and where the manifests declare it.
+func (d *RepositoryDocument) describe() string {
+	at := fmt.Sprintf("%s, document %d", d.SourcePath, d.DocIndex+1)
+	if d.FromSet {
+		at += fmt.Sprintf(", repositories[%d]", d.SetEntryIndex)
+	}
+	return fmt.Sprintf("%s (%s)", d.Resource.Metadata.FullName(), at)
 }
 
 // describeFileSet names a FileSet by its Identity and, when known, the

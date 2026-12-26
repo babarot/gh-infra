@@ -80,6 +80,18 @@ metadata:
 
 The combination of `owner` and `name` identifies the target repository (`babarot/my-project`).
 
+### One manifest per repository
+
+A repository is declared in one place: one `Repository`, or one entry of a [`RepositorySet`](../repository-set/). When two of the manifests read together declare the same repository, `validate`, `plan` and `apply` stop and name both places. Names are compared without case, as GitHub does.
+
+To join them:
+
+- Move the settings of both into one `Repository` document, and delete the other.
+- When one of them is an entry of a `RepositorySet`, move the settings of the `Repository` into that entry's `spec`, and delete the `Repository`.
+- Settings that several repositories share go in the [`defaults`](../repository-set/defaults/) of a `RepositorySet`.
+
+[`File`](../file/) and [`FileSet`](../fileset/) manifests are separate: a repository can have files from several of them.
+
 ## Spec
 
 | Field | Description |

@@ -99,7 +99,7 @@ func TestImport_NeverDamagesAManifest(t *testing.T) {
 	}
 	values := map[string]string{
 		"plain": "x", "lines": "l1\nl2", "lines, final break": "l1\nl2\n", "tab": "a\tb", "crlf": "a\r\nb",
-		"comma": "x, y", "brackets": "a [b] {c}", "question mark": "? x", "number": "1.10", "comment": "a # b", "empty": "",
+		"comma": "x, y", "brackets": "a [b] {c}", "question mark": "? x", "number": "1.10", "comment": "a # b",
 	}
 	for layoutName, layout := range layouts {
 		for otherName, other := range others {
@@ -171,6 +171,63 @@ func TestDiffRepository_LeavesOutWhatCannotBeWritten(t *testing.T) {
 	data, _ := os.ReadFile(path)
 	if got := string(data); !strings.Contains(got, "description: a repository\n") || !strings.Contains(got, "    - name: K\n      value: v\n") {
 		t.Errorf("got\n%s", got)
+	}
+}
+
+// The defaults of a set may leave a variable empty for the entries to fill
+// in. An entry that no longer did would make the manifest invalid, so its
+// variables are left as they are when GitHub lacks that one.
+func TestDiffRepositorySet_KeepsVariablesTheDefaultsLeaveEmpty(t *testing.T) {
+	const head = "apiVersion: gh-infra/v1\nkind: RepositorySet\nmetadata: {owner: o}\ndefaults:\n  spec:\n"
+	const variables = head + "    variables:\n      - {name: A, value: \"\"}\nrepositories:\n  - name: r\n    spec:\n      variables:\n        - {name: A, value: v}\n"
+	const environments = head + "    environments:\n      - name: e\n        variables:\n          - {name: A, value: \"\"}\nrepositories:\n  - name: r\n    spec:\n      environments:\n        - name: E\n          variables:\n            - {name: A, value: v}\n"
+	env := func(name string, vars map[string]string) func(*repository.CurrentState) {
+		return func(s *repository.CurrentState) {
+			s.Environments = map[string]*repository.CurrentEnvironment{
+				name: {Name: name, CanAdminsBypass: true, BranchPolicy: manifest.DeploymentBranchesAll, Variables: vars}}
+		}
+	}
+	vars := func(vars map[string]string) func(*repository.CurrentState) {
+		return func(s *repository.CurrentState) { s.Variables = vars }
+	}
+	for _, tt := range []struct {
+		name, content, field string
+		state                func(*repository.CurrentState)
+		kept                 bool
+	}{
+		{"another variable", variables, "variables", vars(map[string]string{"B": "y"}), true},
+		{"the variable", variables, "variables", vars(map[string]string{"A": "x", "B": "y"}), false},
+		{"no variable", variables, "variables", vars(nil), false},
+		{"another variable of an environment", environments, "environments", env("e", map[string]string{"B": "y"}), true},
+		{"the variable of an environment", environments, "environments", env("e", map[string]string{"A": "x"}), false},
+		{"another environment", environments, "environments", env("f", nil), true},
+		{"no environment", environments, "environments", func(s *repository.CurrentState) { s.Environments = map[string]*repository.CurrentEnvironment{} }, false},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			path := tempManifest(t, tt.content)
+			current := rtState()
+			tt.state(current)
+
+			result := importInto(t, path, current)
+
+			if _, err := manifest.ParseAll(path); err != nil {
+				t.Fatalf("the manifest cannot be read after the import: %v", err)
+			}
+			said := slices.ContainsFunc(result.Warnings, func(w RepoWarning) bool {
+				return w.Field == tt.field && w.Target == "o/r" && w.SourcePath == path &&
+					strings.Contains(w.Message, "could not be written (") && strings.Contains(w.Message, "A is empty in the defaults")
+			})
+			if said != tt.kept {
+				t.Errorf("warnings = %+v, want one about A: %v", result.Warnings, tt.kept)
+			}
+			wrote := slices.ContainsFunc(result.Diffs, func(d FieldDiff) bool { return settingOf(d) == tt.field })
+			if wrote == tt.kept {
+				t.Errorf("diffs = %+v, want one of %s: %v", result.Diffs, tt.field, !tt.kept)
+			}
+			if !slices.ContainsFunc(result.Diffs, func(d FieldDiff) bool { return d.Field == "description" }) {
+				t.Errorf("the description was not imported: %+v", result.Diffs)
+			}
+		})
 	}
 }
 

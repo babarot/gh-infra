@@ -69,7 +69,7 @@ spec:
 | Field | Type | Description |
 |-------|------|-------------|
 | `pattern` | string | Branch name or pattern (e.g., `main`, `release/*`) |
-| `required_reviews` | int | Number of required approving reviews. Setting it requires a pull request before merging, also with `0` (see [Requiring pull requests](#requiring-pull-requests)) |
+| `required_reviews` | int | Number of required approving reviews, 0 to 6. Setting it requires a pull request before merging, also with `0` (see [Requiring pull requests](#requiring-pull-requests)) |
 | `dismiss_stale_reviews` | bool | Dismiss approvals when new commits are pushed |
 | `require_code_owner_reviews` | bool | Require review from code owners |
 | `require_status_checks.strict` | bool | Require branch to be up to date before merging. `false` when `require_status_checks` is written without it |

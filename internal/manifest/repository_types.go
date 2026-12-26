@@ -234,6 +234,7 @@ func (s *RepositorySpec) UnmarshalYAML(unmarshal func(any) error) error {
 		}
 	}
 
+	s.normalizeValues()
 	return nil
 }
 
