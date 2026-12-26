@@ -125,7 +125,7 @@ func (p *Processor) Plan(ctx context.Context, fileSets []*manifest.FileSet, filt
 		var modes *modeLookup // fetched on first use by a file with `executable` set
 		for i, file := range u.files {
 			updateStatus("fetching file " + file.Path + "...")
-			file, err := renderFile(file, fullName)
+			file, err := RenderFile(file, fullName)
 			if err != nil {
 				tracker.Error(fullName, err)
 				return unitResult{err: err}
@@ -267,9 +267,9 @@ func (p *Processor) Plan(ctx context.Context, fileSets []*manifest.FileSet, filt
 	return changes, nil
 }
 
-// renderFile returns file as it is written to repo: its path and content
+// RenderFile returns file as it is written to repo: its path and content
 // with templates rendered, then its patches applied.
-func renderFile(file manifest.FileEntry, repo string) (manifest.FileEntry, error) {
+func RenderFile(file manifest.FileEntry, repo string) (manifest.FileEntry, error) {
 	file, err := renderPaths(file, repo)
 	if err != nil {
 		return file, err

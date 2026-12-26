@@ -487,6 +487,40 @@ func Merge(data []byte, docIndex int, yamlPath string, value any, opts ...goyaml
 	return out, err
 }
 
+// Append adds value at the end of the sequence at yamlPath.
+func Append(data []byte, docIndex int, yamlPath string, value any, opts ...goyaml.EncodeOption) ([]byte, error) {
+	ctx, err := newSimplePathContext(data, docIndex, yamlPath)
+	if err != nil {
+		return nil, err
+	}
+	node, err := ctx.path.FilterNode(ctx.targetDoc.Body)
+	if err != nil {
+		return nil, fmt.Errorf("yamledit: append at %q in doc %d: %w", yamlPath, docIndex, err)
+	}
+	target, ok := node.(*ast.SequenceNode)
+	if !ok {
+		return nil, &EditError{yamlPath, docIndex, strings.TrimPrefix(yamlPath, "$.") + " is not a plain list"}
+	}
+	if target.IsFlowStyle {
+		opts = flowStyle(opts)
+	}
+	valueNode, err := marshalToNode([]any{value}, opts...)
+	if err != nil {
+		return nil, err
+	}
+	want, err := wantedValue(value)
+	if err != nil {
+		return nil, err
+	}
+	if err := ast.Merge(target, valueNode); err != nil {
+		return nil, fmt.Errorf("yamledit: append at %q in doc %d: %w", yamlPath, docIndex, err)
+	}
+	return ctx.checked(data, ctx.bytes(), func(old any, _ bool) (any, bool) {
+		items, _ := old.([]any)
+		return append(slices.Clone(items), want), true
+	})
+}
+
 // checked returns out, the file after the edit, when it holds what it
 // should: see checkEdit. change makes the new value at the path of the edit.
 func (c *simplePathContext) checked(data, out []byte, change func(old any, exists bool) (any, bool)) ([]byte, error) {

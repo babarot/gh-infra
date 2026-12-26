@@ -53,6 +53,13 @@ func TestApplyPatches(t *testing.T) {
 `,
 		},
 		{
+			// As the manifest parser reads a patch at the end of a document.
+			name:    "no line break at the end",
+			content: "one\ntwo\n",
+			patches: []string{"--- a/f\n+++ b/f\n@@ -1,2 +1,2 @@\n-one\n+ONE\n two"},
+			want:    "ONE\ntwo\n",
+		},
+		{
 			name:    "patch adding lines",
 			content: "line1\nline3\n",
 			patches: []string{

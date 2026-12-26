@@ -72,3 +72,28 @@ func TestReverseRenderedTemplate_RejectsRigidLiteralRewrite(t *testing.T) {
 		t.Fatal("expected reverseRenderedTemplate to reject rigid literal rewrite")
 	}
 }
+
+// A placeholder is put back only where it must have been: a wrong place looks
+// right for the imported repository and is wrong for others.
+func TestReverseRenderedTemplate_DoesNotGuess(t *testing.T) {
+	for name, tt := range map[string]struct{ template, remote, want string }{ // want "" for a refusal
+		"unchanged line that has the name":   {"# r notes\n- <% .Repo.Name %>\nend\n", "# r notes\n- r\nEND\n", "# r notes\n- <% .Repo.Name %>\nEND\n"},
+		"changed line that has the name":     {"# r notes\n- <% .Repo.Name %>\n", "# r NOTES\n* r\n", "# r NOTES\n* <% .Repo.Name %>\n"},
+		"line gone, another has the name":    {"# r notes\n- <% .Repo.Name %>\n", "# r NOTES\n", ""},
+		"the name twice in the line":         {"/<% .Repo.Name %>\n", "r/r\n", ""},
+		"two lines could be it":              {"/<% .Repo.Name %>\n", "r*\nr/\n", ""},
+		"the same line added":                {"x\n<% .Repo.FullName %>\n", "x\no/r\no/r\n", ""},
+		"a line that reads the same is gone": {"- r\n- <% .Repo.Name %>\nend\n", "- r\nend\n", ""},
+		"a line that reads the same is kept": {"- r\n- <% .Repo.Name %>\nend\n", "- r\n- r\nEND\n", "- r\n- <% .Repo.Name %>\nEND\n"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			trace, ok := prepareTemplateReverse(tt.template, "o/r", nil)
+			if !ok {
+				t.Fatal("the template is not supported")
+			}
+			if got, ok := reverseRenderedTemplate(trace, tt.remote); got != tt.want || ok != (tt.want != "") {
+				t.Errorf("got %q, %v, want %q", got, ok, tt.want)
+			}
+		})
+	}
+}

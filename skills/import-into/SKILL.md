@@ -50,14 +50,15 @@ When running as an agent or in CI, use `--auto-approve`: the confirmation needs 
 ## File Write Modes
 
 - `write`: update the normal local target
-- `patch`: store the drift under `patches:`
+- `patch`: store the drift under `patches:`, for the imported repository only
 - `skip`: ignore for this run
 
 Typical defaults:
 
-- inline content: `write`
+- inline content of one repository: `write`
 - single-use local source: `write`
-- shared local source: `patch`
+- content that several repositories receive (inline or local source): `patch`, for the imported repository only (see `references/write-modes.md` for where it goes)
+- file of a directory source that several repositories receive: `skip`
 - existing `patches:` entry: `patch`
 - many `create_only` entries: `skip`
 
@@ -71,7 +72,7 @@ There are two skip modes:
 Hard-skip cases include:
 
 - `github://` sources
-- template-backed files whose placeholders cannot be reverse-mapped safely
+- files of a directory source, and inline content of one repository, that cannot be written back safely (placeholders cannot be reverse-mapped, or GitHub's content has `<%` in it)
 - inline content or patches that the manifest would not hold correctly after the edit (`could not be written to the manifest`)
 
 ## Template-Backed Files
@@ -81,7 +82,7 @@ For templates such as `<% .Repo.Name %>` and `<% .Repo.FullName %>`, gh-infra co
 1. rendered local template
 2. remote GitHub file
 
-It then tries to reconstruct updated local template source while preserving placeholders.
+If they are equal there is no change. Otherwise `write` tries to reconstruct updated local template source while preserving placeholders, and is not offered when that is ambiguous. `patch` is made against the rendered content and does not need it.
 
 Use `write` only when you want to update the underlying shared source. Use `patch` when drift should stay repository-specific.
 
@@ -90,13 +91,13 @@ Use `write` only when you want to update the underlying shared source. Use `patc
 - repository settings: patched into YAML
 - inline file content: written back into the manifest
 - local `source: ./...` files: written back to the source file
-- shared local source files: often better stored as patches
+- shared content: stored as patches by default
 
 ## What Does Not Get Imported
 
 - secrets, of the repository and of its environments: GitHub does not return secret values; the manifest's are kept
 - `github://` sources: no local write target
-- template-backed files that cannot be reverse-mapped safely
+- files of a directory source, and inline content of one repository, that cannot be written back safely
 
 ## Read Next
 

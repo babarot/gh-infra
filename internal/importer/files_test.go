@@ -33,7 +33,7 @@ func callPlan(t *testing.T, ctx context.Context, runner gh.Runner, fullName stri
 // callPlanShared is like callPlan but marks the source as shared.
 func callPlanShared(t *testing.T, ctx context.Context, runner gh.Runner, fullName string, file manifest.FileEntry, doc *manifest.FileDocument, repoCount int) Change {
 	t.Helper()
-	return callPlanWith(t, ctx, runner, fullName, file, importEntryContext{Doc: doc, Repo: manifest.FileSetRepository{Name: "repo"}, RepoCount: repoCount, Shared: true})
+	return callPlanWith(t, ctx, runner, fullName, file, importEntryContext{Doc: doc, Repo: manifest.FileSetRepository{Name: "repo"}, RepoCount: repoCount, Shares: 2})
 }
 
 func callPlanWith(t *testing.T, ctx context.Context, runner gh.Runner, fullName string, file manifest.FileEntry, meta importEntryContext) Change {
@@ -137,10 +137,13 @@ func TestPlanImportEntry_UnsupportedTemplateSyntaxSkips(t *testing.T) {
 		SourcePath: "/tmp/manifest.yaml",
 	}
 
-	change := callPlan(t, context.TODO(), nil, "org/repo", file, doc, 1)
+	runner := &gh.MockRunner{Strict: true, Responses: map[string][]byte{
+		"api repos/org/repo/contents/README.md": []byte(`{"content":"disabled\n"}`),
+	}}
+	change := callPlan(t, context.TODO(), runner, "org/repo", file, doc, 1)
 
-	if change.WriteMode != WriteSkip {
-		t.Errorf("WriteMode = %q, want %q", change.WriteMode, WriteSkip)
+	if change.WriteMode != WriteSkip || !change.Unwritable {
+		t.Errorf("WriteMode = %q, Unwritable = %v, want %q and true", change.WriteMode, change.Unwritable, WriteSkip)
 	}
 	if change.Reason != "cannot safely write back to template" {
 		t.Errorf("Reason = %q, want 'cannot safely write back to template'", change.Reason)
@@ -254,8 +257,8 @@ func TestDiffFiles_ReportsPerFileStatus(t *testing.T) {
 
 	var statuses []string
 	_, err := DiffFiles(context.TODO(), notFoundRunner{}, []*manifest.FileDocument{doc}, DiffFilesOptions{
-		FilterRepo:     "org/repo",
-		SourceRefCount: map[string]int{},
+		FilterRepo: "org/repo",
+		Shares:     map[string]int{},
 		OnStatus: func(status string) {
 			statuses = append(statuses, status)
 		},
@@ -307,15 +310,15 @@ func TestPlanImportEntry_TemplateSyntaxImportsLiteralDiff(t *testing.T) {
 		t.Fatalf("Type = %q, want %q", change.Type, fileset.ChangeUpdate)
 	}
 	want := "module github.com/<% .Repo.FullName %>\n\ngo 1.27.0\n\nrequire example.com/foo v1.2.3\n"
-	if change.Desired != want {
-		t.Fatalf("Desired = %q, want %q", change.Desired, want)
+	if change.WriteDesired != want {
+		t.Fatalf("WriteDesired = %q, want %q", change.WriteDesired, want)
 	}
 	if change.Reason != "" {
 		t.Fatalf("Reason = %q, want empty", change.Reason)
 	}
 }
 
-func TestPlanImportEntry_ChangedVarsPlaceholderSkips(t *testing.T) {
+func TestPlanImportEntry_ChangedVarsPlaceholderSkipsByDefault(t *testing.T) {
 	file := manifest.FileEntry{
 		Path:           "Makefile",
 		Content:        "GO_VERSION=<% .Vars.go_version %>\nTOOL=old\n",
@@ -339,11 +342,12 @@ func TestPlanImportEntry_ChangedVarsPlaceholderSkips(t *testing.T) {
 
 	change := callPlan(t, context.TODO(), runner, "org/repo", file, doc, 1)
 
-	if change.WriteMode != WriteSkip {
-		t.Fatalf("WriteMode = %q, want %q", change.WriteMode, WriteSkip)
+	// The template is left alone; a patch is still possible, if chosen.
+	if change.SupportsMode(WriteSource) || !change.SupportsMode(WritePatch) {
+		t.Fatalf("AvailableModes = %v, want patch only", change.AvailableModes)
 	}
-	if change.Reason != "cannot safely write back to template" {
-		t.Fatalf("Reason = %q, want %q", change.Reason, "cannot safely write back to template")
+	if change.DefaultSkipReason != "cannot safely write back to template" {
+		t.Fatalf("DefaultSkipReason = %q, want %q", change.DefaultSkipReason, "cannot safely write back to template")
 	}
 }
 
@@ -377,10 +381,22 @@ func TestPlanImportEntry_TemplateLineLiteralChangeAroundPlaceholder(t *testing.T
 		t.Fatalf("Type = %q, want %q", change.Type, fileset.ChangeUpdate)
 	}
 	want := "<% .Repo.Name %>*\ndist\ncoverage.out\n"
-	if change.Desired != want {
-		t.Fatalf("Desired = %q, want %q", change.Desired, want)
+	if change.WriteDesired != want {
+		t.Fatalf("WriteDesired = %q, want %q", change.WriteDesired, want)
 	}
 	if change.Reason != "" {
 		t.Fatalf("Reason = %q, want empty", change.Reason)
+	}
+}
+
+// Removing the patches of an entry changes every repository that inherits
+// them, also one with content of its own, so write says so.
+func TestDiffFiles_WriteWarnsOfSharedPatches(t *testing.T) {
+	path := tempManifest(t, fileSetHead+"  repositories:\n    - r\n    - name: s\n      overrides:\n        - path: f\n          content: |\n            one\n            zwei\n"+
+		"  files:\n    - path: f\n      content: |\n        one\n        two\n      patches:\n        - |\n          --- a\n          +++ b\n          @@ -1 +1 @@\n          -one\n          +ONE\n")
+	changes := importFiles(t, path, "o/r", contentsRunner{"o/r/f": "1\ntwo\n"}, func(Change) WriteMode { return WriteSkip })
+	const want = "shared patches: write removes them for 2 repositories"
+	if len(changes) != 1 || len(changes[0].Warnings) != 1 || changes[0].Warnings[0] != want {
+		t.Errorf("changes = %+v, want the warning %q", changes, want)
 	}
 }

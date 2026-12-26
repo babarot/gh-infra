@@ -60,7 +60,7 @@ func diffManifest(t *testing.T, tree map[string]string, runner gh.Runner, resolv
 	if err != nil {
 		t.Fatal(err)
 	}
-	changes, err := DiffFiles(context.Background(), runner, result.FileDocs, DiffFilesOptions{SourceRefCount: buildSourceRefCount(result.FileDocs)})
+	changes, err := DiffFiles(context.Background(), runner, result.FileDocs, DiffFilesOptions{Shares: mustShares(t, result.FileDocs)})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -124,8 +124,9 @@ func TestDiffFiles_WritesBackToTheEntry(t *testing.T) {
 			t.Errorf("%s %s: patch %q, modes %v; want no patch target and write only", tc.target, tc.path, c.PatchYAMLPath, c.AvailableModes)
 		}
 	}
-	if c := findChange(t, changes, "org/one", "policy/a.rego"); !slices.Contains(c.Warnings, "shared manifest: affects 2 repositories") {
-		t.Errorf("one policy/a.rego warnings = %v, want the shared manifest warning", c.Warnings)
+	// Repository two has a directory of its own, so writing changes one only.
+	if c := findChange(t, changes, "org/one", "policy/a.rego"); len(c.Warnings) != 0 || c.DefaultSkipReason != "" {
+		t.Errorf("one policy/a.rego: warnings %v, skipped for %q; want neither", c.Warnings, c.DefaultSkipReason)
 	}
 }
 
@@ -230,4 +231,13 @@ spec:
 	if c.WriteMode != WriteSkip || c.YAMLPath != "" {
 		t.Errorf("change = %+v, want a remote skip with no inline target", c)
 	}
+}
+
+func mustShares(t *testing.T, docs []*manifest.FileDocument) map[string]int {
+	t.Helper()
+	shares, err := countShares(docs)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return shares
 }

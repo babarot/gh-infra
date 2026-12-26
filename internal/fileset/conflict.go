@@ -215,7 +215,7 @@ func DesiredChanges(fs *manifest.FileSet, selects func(target string) bool) ([]C
 			return nil, err
 		}
 		for _, f := range files {
-			f, err := renderFile(f, target)
+			f, err := RenderFile(f, target)
 			if err != nil {
 				return nil, err
 			}

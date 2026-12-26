@@ -90,9 +90,13 @@ func Diff(ctx context.Context, opts DiffOptions) (*Result, error) {
 	resolver := manifest.NewResolver(opts.Runner)
 	proc := repository.NewProcessor(opts.Runner, resolver)
 
-	// Build source reference counts across ALL file documents (not just matched ones)
-	// to detect shared templates that should not be overwritten.
-	sourceRefCount := buildSourceRefCount(opts.AllFileDocs)
+	// Counted across ALL file documents (not just matched ones), so that
+	// content other repositories have too is not overwritten.
+	shares, err := countShares(opts.AllFileDocs)
+	if err != nil {
+		completeRemaining()
+		return nil, err
+	}
 
 	// ── Phase 1: Fetch all targets in parallel ──────────────────────────
 	fetched := parallel.Map(ctx, opts.Targets, parallel.DefaultConcurrency, func(ctx context.Context, _ int, tm TargetMatches) fetchResult {
@@ -161,8 +165,8 @@ func Diff(ctx context.Context, opts DiffOptions) (*Result, error) {
 		if len(f.tm.Matches.FileSets) > 0 {
 			var err error
 			fileChanges, err = DiffFiles(ctx, opts.Runner, f.tm.Matches.FileSets, DiffFilesOptions{
-				FilterRepo:     fullName,
-				SourceRefCount: sourceRefCount,
+				FilterRepo: fullName,
+				Shares:     shares,
 				OnStatus: func(status string) {
 					tracker.UpdateStatus(fullName, status)
 				},
