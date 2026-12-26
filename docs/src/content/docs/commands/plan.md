@@ -29,7 +29,7 @@ YAML files that are not gh-infra manifests are silently skipped. Use `--fail-on-
 
 | Flag | Description |
 |------|-------------|
-| `-r, --repo <owner/repo>` | Target a specific repository |
+| `-r, --repo <owner/repo>` | Target one repository: its settings and the files `File` / `FileSet` manifests write to it. See [One repository](#one-repository) |
 | `--detailed-exitcode` | Exit with `2` if changes are detected, `1` on error, `0` otherwise (see [Exit status](#exit-status)) |
 | `--ci` | Deprecated: use `--detailed-exitcode`. Exits with `1` if changes are detected, and disables colors |
 | `--changed-since <ref>` | Only the manifests changed since a git ref, and those that read a changed local file. See [Only what changed](../../patterns/ci-cd/#only-what-changed) |
@@ -37,6 +37,15 @@ YAML files that are not gh-infra manifests are silently skipped. Use `--fail-on-
 | `--concurrency <n>` | Maximum number of `gh` processes (GitHub API calls) at once, across the whole command. Default `8`, or `GH_INFRA_CONCURRENCY`. Lower it if you hit GitHub's secondary rate limit or network timeouts |
 | `--diff` | Show a unified diff for each FileSet file change, capped at 500 lines per file. Deleted files show no diff |
 | `-o, --output <format>` | `text` (default), `json`, or `markdown`. See [JSON output](../json-output/) and [Markdown output](../markdown-output/) |
+
+## One repository
+
+`--repo owner/name` limits the plan to one repository. As on GitHub, upper and lower case are the same.
+
+- A repository that none of the manifests at the given paths declares or writes files to is an error, so a misspelled name does not look up to date. The owner is required: `--repo my-cli` is an error too, which names the repositories called that.
+- An empty value (`--repo "$REPO"` with an unset variable) is an error, not every repository. Leave the flag out to target them all.
+- With `--changed-since`, a repository whose manifests did not change is not an error: there is nothing to plan.
+- Only the [secret references](../../resources/repository/secrets-variables/) of that repository are checked. `validate` checks those of every manifest.
 
 ## Repositories with the same changes
 
@@ -60,7 +69,7 @@ The block is exactly what each repository would show on its own. Some of what `a
 | Code | Meaning |
 |------|---------|
 | `0` | Plan computed for every repository (with `--detailed-exitcode`: and no changes) |
-| `1` | An error, or the current state of one or more repositories could not be fetched. With `--detailed-exitcode`, also paths with no manifests |
+| `1` | An error, or the current state of one or more repositories could not be fetched, or `--repo` is empty or in no manifest. With `--detailed-exitcode`, also paths with no manifests |
 | `2` | Changes detected (`--detailed-exitcode` only) |
 | `130`, `143` | Interrupted by SIGINT (`130`, also Ctrl+C) or SIGTERM (`143`), with or without `--detailed-exitcode` |
 

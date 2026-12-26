@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"testing"
@@ -143,7 +144,7 @@ spec:
 
 	selected := func(t *testing.T) []string {
 		t.Helper()
-		parsed, _, n, err := parseChanged(context.Background(), paths, "HEAD", noRemote)
+		parsed, _, err := parseChanged(context.Background(), paths, "HEAD", "", noRemote)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -153,9 +154,6 @@ spec:
 		}
 		for _, fs := range parsed.FileSets {
 			names = append(names, "fileset:"+fs.Spec.Repositories[0].Name)
-		}
-		if n != len(names) {
-			t.Errorf("count = %d, want %d", n, len(names))
 		}
 		sort.Strings(names)
 		return names
@@ -180,7 +178,7 @@ spec:
 			if tt.name == "patch file" {
 				// The remote FileSet is selected; parsing it again fetches its
 				// github:// source, which noRemote rejects.
-				if _, _, _, err := parseChanged(context.Background(), paths, "HEAD", manifest.ParseOptions{
+				if _, _, err := parseChanged(context.Background(), paths, "HEAD", "", manifest.ParseOptions{
 					Resolver: manifest.NewSourceResolver(func(ctx context.Context, args ...string) ([]byte, error) {
 						return nil, errFetched
 					}),
@@ -196,7 +194,7 @@ spec:
 	}
 
 	t.Run("path outside the repository", func(t *testing.T) {
-		_, _, _, err := parseChanged(context.Background(), []string{t.TempDir()}, "HEAD", noRemote)
+		_, _, err := parseChanged(context.Background(), []string{t.TempDir()}, "HEAD", "", noRemote)
 		if err == nil || !strings.Contains(err.Error(), "is not in the git repository") {
 			t.Errorf("expected an outside-repository error, got %v", err)
 		}
@@ -209,7 +207,7 @@ spec:
 		git(t, dir, "add", "-A")
 		git(t, dir, "commit", "-q", "-m", "pr1")
 		writeFile(t, filepath.Join(dir, "repos/pr2.yaml"), pr) // untracked: changed
-		_, _, _, err := parseChanged(context.Background(), paths, "HEAD", noRemote)
+		_, _, err := parseChanged(context.Background(), paths, "HEAD", "", noRemote)
 		if err == nil || !strings.Contains(err.Error(), "both open a pull request") {
 			t.Errorf("expected the shared PR branch error, got %v", err)
 		}
@@ -284,5 +282,72 @@ spec:
 				}
 			}
 		})
+	}
+}
+
+// Git quotes paths with non-ASCII or special characters unless told not to,
+// and a file name may start or end with a space.
+func TestChangedSince_SpecialPaths(t *testing.T) {
+	names := []string{"日本語/repo.yaml", "quo\"te's.yaml", "new\nline.yaml", "tab\t.yaml", "back\\slash.yaml", " space.yaml "}
+	files := make(map[string]string)
+	for _, n := range names {
+		files[n] = "a"
+	}
+	dir := gitRepo(t, files)
+	git(t, dir, "config", "core.quotePath", "true")
+	want := slices.Clone(names)
+	for _, n := range names {
+		writeFile(t, filepath.Join(dir, n), "b")
+		untracked := filepath.Join("untracked", n)
+		writeFile(t, filepath.Join(dir, untracked), "x")
+		want = append(want, filepath.ToSlash(untracked))
+	}
+	sort.Strings(want)
+
+	changes, err := changedSince(context.Background(), "HEAD")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := changedList(t, changes); !slices.Equal(got, want) {
+		t.Errorf("changed = %q, want %q", got, want)
+	}
+}
+
+// decomposed is "が" as macOS keeps it for a file created so (NFD), and
+// composed the same as git reports it there (NFC).
+const decomposed, composed = "\u304b\u3099", "\u304c"
+
+func TestGitChanges_ComparesUnicodeForms(t *testing.T) {
+	top := filepath.Join(string(filepath.Separator), "no-such-dir")
+	at := func(form, name string) string { return filepath.Join(top, form, name) }
+	changes := &gitChanges{toplevel: top, paths: map[string]bool{at(composed, "a.yaml"): true}}
+
+	for _, dep := range []string{at(decomposed, "a.yaml"), at(decomposed, ""), at(composed, "a.yaml")} {
+		if !changes.touches(dep) {
+			t.Errorf("%+q is not touched", dep)
+		}
+	}
+	if changes.touches(at(decomposed, "b.yaml")) {
+		t.Error("another file is touched")
+	}
+	sel := selectChanged(&manifest.ParseResult{RepositoryDocs: []*manifest.RepositoryDocument{{SourcePath: at(decomposed, "a.yaml")}}}, changes)
+	if sel.empty() {
+		t.Error("the manifest is not selected")
+	}
+}
+
+// The whole way, from a directory created in the decomposed form.
+func TestPlan_ChangedSinceDecomposedPath(t *testing.T) {
+	manifests := filepath.Join(decomposed, "repo.yaml")
+	dir := gitRepo(t, map[string]string{manifests: describedRepo("new")})
+	writeFile(t, filepath.Join(dir, manifests), describedRepo("new")+"  homepage: y\n")
+	result, err := Plan(context.Background(), PlanOptions{
+		Runner: missingRepoRunner{repo: "o/new"}, Paths: []string{filepath.Join(dir, decomposed)}, ChangedSince: "HEAD", DryRun: true, Output: OutputJSON,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if result.ChangedSince.Selected != 1 || !result.HasChanges {
+		t.Errorf("changed since = %+v, changes = %v, want the manifest planned", result.ChangedSince, result.HasChanges)
 	}
 }

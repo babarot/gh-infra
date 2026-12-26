@@ -37,6 +37,16 @@ func TestPlanTargetRepoNames_Filtered(t *testing.T) {
 	}
 }
 
+func TestPlanTargetRepoNames_FilteredWithoutCase(t *testing.T) {
+	repos := []*manifest.Repository{
+		{Metadata: manifest.RepositoryMetadata{Owner: "org", Name: "Repo1"}},
+		{Metadata: manifest.RepositoryMetadata{Owner: "org", Name: "repo2"}},
+	}
+	if names := PlanTargetRepoNames(repos, "ORG/repo1"); len(names) != 1 || names[0] != "org/Repo1" {
+		t.Errorf("names = %v, want org/Repo1 as the manifest spells it", names)
+	}
+}
+
 func TestPlanTargetRepoNames_NoMatch(t *testing.T) {
 	repos := []*manifest.Repository{
 		{Metadata: manifest.RepositoryMetadata{Owner: "org", Name: "repo1"}},

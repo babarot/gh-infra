@@ -80,3 +80,10 @@ func TestPlanTargetRepoNames_FilterMatch(t *testing.T) {
 		t.Errorf("expected 1 name for matching filter, got %d", len(names))
 	}
 }
+
+func TestPlanTargetRepoNames_FilterWithoutCase(t *testing.T) {
+	names := PlanTargetRepoNames(makeFileSet("owner", "Repo", nil), "Owner/repo")
+	if len(names) != 1 || names[0] != "owner/Repo" {
+		t.Errorf("names = %v, want owner/Repo as the manifest spells it", names)
+	}
+}

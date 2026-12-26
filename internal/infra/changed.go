@@ -10,13 +10,15 @@ import (
 	"slices"
 	"strings"
 
+	"golang.org/x/text/unicode/norm"
+
 	"github.com/babarot/gh-infra/internal/fileset"
 	"github.com/babarot/gh-infra/internal/manifest"
 )
 
 // gitChanges is what changed in the git repository since a ref.
 type gitChanges struct {
-	toplevel string          // repository root, symlinks resolved
+	toplevel string          // repository root, as comparablePath gives it
 	paths    map[string]bool // changed files, absolute (under toplevel)
 }
 
@@ -43,28 +45,29 @@ var runGit = func(ctx context.Context, dir string, args ...string) ([]byte, erro
 // changedSince lists the files changed since ref: from the merge base of ref
 // to the working tree (committed and uncommitted), plus untracked files.
 // git runs at the repository root, since ls-files --others only lists the
-// current directory's subtree.
+// current directory's subtree. -z keeps the paths as they are: without it git
+// quotes those with non-ASCII or special characters.
 func changedSince(ctx context.Context, ref string) (*gitChanges, error) {
 	out, err := runGit(ctx, "", "rev-parse", "--show-toplevel")
 	if err != nil {
 		return nil, err
 	}
-	top := normalizePath(strings.TrimSpace(string(out)))
+	top := normalizePath(strings.TrimRight(string(out), "\r\n"))
 
-	diff, err := runGit(ctx, top, "diff", "--name-only", "--no-renames", "--merge-base", ref, "--")
+	diff, err := runGit(ctx, top, "diff", "--name-only", "-z", "--no-renames", "--merge-base", ref, "--")
 	if err != nil {
 		return nil, err
 	}
-	untracked, err := runGit(ctx, top, "ls-files", "--others", "--exclude-standard")
+	untracked, err := runGit(ctx, top, "ls-files", "--others", "-z", "--exclude-standard")
 	if err != nil {
 		return nil, err
 	}
 
-	changes := &gitChanges{toplevel: top, paths: map[string]bool{}}
+	changes := &gitChanges{toplevel: comparablePath(top), paths: map[string]bool{}}
 	for _, out := range [][]byte{diff, untracked} {
-		for line := range strings.SplitSeq(string(out), "\n") {
-			if line = strings.TrimSpace(line); line != "" {
-				changes.paths[filepath.Join(top, filepath.FromSlash(line))] = true
+		for name := range strings.SplitSeq(string(out), "\x00") {
+			if name != "" {
+				changes.paths[norm.NFC.String(filepath.Join(top, filepath.FromSlash(name)))] = true
 			}
 		}
 	}
@@ -81,6 +84,12 @@ func normalizePath(p string) string {
 	return filepath.Clean(p)
 }
 
+// comparablePath is normalizePath in Unicode NFC, for comparing with the paths
+// git reports: on macOS git composes them (core.precomposeUnicode), while the
+// file system keeps the form a file was created with. Where the two forms are
+// two files, a change to one selects both.
+func comparablePath(p string) string { return norm.NFC.String(normalizePath(p)) }
+
 // within reports whether p is dir or under it.
 func within(p, dir string) bool {
 	rel, err := filepath.Rel(dir, p)
@@ -90,7 +99,7 @@ func within(p, dir string) bool {
 // touches reports whether a changed path is dep itself or, for a directory
 // dependency, under it.
 func (c *gitChanges) touches(dep string) bool {
-	dep = normalizePath(dep)
+	dep = comparablePath(dep)
 	if c.paths[dep] {
 		return true
 	}
@@ -139,7 +148,7 @@ func (s selection) manifestFiles() []string {
 // changed local file.
 func selectChanged(parsed *manifest.ParseResult, changes *gitChanges) selection {
 	sel := selection{files: map[string]bool{}, docs: map[docKey]bool{}}
-	changedFile := func(p string) bool { return changes.paths[normalizePath(p)] }
+	changedFile := func(p string) bool { return changes.paths[comparablePath(p)] }
 	for _, d := range parsed.RepositoryDocs {
 		if changedFile(d.SourcePath) {
 			sel.files[d.SourcePath] = true
@@ -180,48 +189,50 @@ func (s selection) keep(parsed *manifest.ParseResult) *manifest.ParseResult {
 // manifests are first parsed without fetching github:// sources, to validate
 // across every manifest and to select; then only the manifest files holding
 // a selected document are parsed again for planning. It returns the kept
-// result and the number of resources before and after selection.
-func parseChanged(ctx context.Context, paths []string, ref string, opt manifest.ParseOptions) (*manifest.ParseResult, int, int, error) {
+// result and the parse of all manifests, without github:// sources. A
+// filterRepo (--repo) in no manifest, changed or not, is an error.
+func parseChanged(ctx context.Context, paths []string, ref, filterRepo string, opt manifest.ParseOptions) (kept, all *manifest.ParseResult, err error) {
 	changes, err := changedSince(ctx, ref)
 	if err != nil {
-		return nil, 0, 0, fmt.Errorf("--changed-since %s: %w", ref, err)
+		return nil, nil, fmt.Errorf("--changed-since %s: %w", ref, err)
 	}
 	for _, p := range paths {
-		if !within(normalizePath(p), changes.toplevel) {
-			return nil, 0, 0, fmt.Errorf("--changed-since: %s is not in the git repository at %s", tildePath(p), tildePath(changes.toplevel))
+		if !within(comparablePath(p), changes.toplevel) {
+			return nil, nil, fmt.Errorf("--changed-since: %s is not in the git repository at %s", tildePath(p), tildePath(changes.toplevel))
 		}
 	}
 
-	all := &manifest.ParseResult{}
+	all = &manifest.ParseResult{}
 	selectOpt := opt
 	selectOpt.SkipRemoteSources = true
 	for _, p := range paths {
 		result, err := manifest.ParseAll(p, selectOpt)
 		if err != nil {
-			return nil, 0, 0, err
+			return nil, nil, err
 		}
 		all.Merge(result)
 	}
 	if err := all.Validate(); err != nil {
-		return nil, 0, 0, err
+		return nil, nil, err
 	}
-	total := len(all.RepositoryDocs) + len(all.FileDocs)
+	if err := checkRepoFilter(filterRepo, all, paths); err != nil {
+		return nil, nil, err
+	}
 
 	sel := selectChanged(all, changes)
 	if sel.empty() {
-		return &manifest.ParseResult{}, total, 0, nil
+		return &manifest.ParseResult{}, all, nil
 	}
 
 	reparsed := &manifest.ParseResult{}
 	for _, f := range sel.manifestFiles() {
 		result, err := manifest.ParseAll(f, opt)
 		if err != nil {
-			return nil, 0, 0, err
+			return nil, nil, err
 		}
 		reparsed.Merge(result)
 	}
-	kept := sel.keep(reparsed)
-	return kept, total, len(kept.RepositoryDocs) + len(kept.FileDocs), nil
+	return sel.keep(reparsed), all, nil
 }
 
 // unplannedFileSetChanges returns what the FileSets left out by

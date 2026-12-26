@@ -38,6 +38,9 @@ func newPlanCmd() *cobra.Command {
   # Machine-readable plan, exiting 2 when there are changes
   gh infra plan -o json --detailed-exitcode`,
 		RunE: func(cmd *cobra.Command, args []string) error {
+			if err := checkRepoFlag(cmd); err != nil {
+				return err
+			}
 			return runPlan(cmd.Context(), args, planCommandOptions{
 				FilterRepo:       repo,
 				CI:               ci,
@@ -50,7 +53,7 @@ func newPlanCmd() *cobra.Command {
 		},
 	}
 
-	cmd.Flags().StringVarP(&repo, "repo", "r", "", "Target specific repository only")
+	cmd.Flags().StringVarP(&repo, "repo", "r", "", "Target one repository only (owner/name)")
 	cmd.Flags().BoolVar(&ci, "ci", false, "Exit with code 1 if changes are detected")
 	cmd.Flags().BoolVar(&detailedExit, "detailed-exitcode", false, "Exit 2 if changes are detected, 1 on error, 0 otherwise")
 	_ = cmd.Flags().MarkDeprecated("ci", "use --detailed-exitcode instead (exits 2 on changes, 1 on errors)")
