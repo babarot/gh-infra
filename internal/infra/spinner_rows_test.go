@@ -6,6 +6,7 @@ import (
 	"errors"
 	"maps"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/babarot/gh-infra/internal/fileset"
@@ -31,6 +32,9 @@ func TestPlanRowResult(t *testing.T) {
 			repo:     repository.PlanSummary{Deletes: 1},
 			files:    []fileset.PlanSummary{{Files: 2, Via: manifest.ViaPullRequest}},
 			wantMark: ui.MarkChange, wantLabel: "1 change · 2 files (pull request)"},
+		{name: "files by pull request and by push",
+			files:    []fileset.PlanSummary{{Files: 2, Via: manifest.ViaPullRequest}, {Files: 1, Via: manifest.ViaPush}},
+			wantMark: ui.MarkChange, wantLabel: "3 files (2 by pull request)"},
 		{name: "files only",
 			files:    []fileset.PlanSummary{{Files: 1, Via: manifest.ViaPush}, {}},
 			wantMark: ui.MarkChange, wantLabel: "1 file"},
@@ -95,7 +99,7 @@ func TestApplyRowsLabel(t *testing.T) {
 		t.Fatalf("createOnlyRepos = %v, want %v (o/new2 also gets a file)", createOnly, want)
 	}
 
-	totals := map[string]int{"o/a": 7, "o/b": 5, "o/c": 2, "o/new": 1, "o/x": 3}
+	totals := map[string]int{"o/a": 7, "o/b": 5, "o/c": 2, "o/new": 1, "o/x": 3, "o/y": 2}
 	rows := newApplyRows(nil, totals, createOnly) // a nil tracker shows nothing
 	steps := func(name string, results ...ui.StepResult) {
 		for _, r := range results {
@@ -110,6 +114,9 @@ func TestApplyRowsLabel(t *testing.T) {
 	steps("o/x", a) // then canceled: an error with no failed step
 	rows.pullRequest("o/b", "https://github.com/acme/b/pull/42")
 	rows.Error("o/x", 0, errors.New("context canceled"))
+	steps("o/y", a, a)
+	rows.pullRequest("o/y", "https://github.com/acme/y/pull/7")
+	rows.pullRequest("o/y", "https://github.com/acme/y/pull/8")
 
 	for name, want := range map[string]struct {
 		mark  ui.Mark
@@ -120,6 +127,7 @@ func TestApplyRowsLabel(t *testing.T) {
 		"o/c":   {ui.MarkDone, "2 skipped"},
 		"o/new": {ui.MarkDone, "created"},
 		"o/x":   {ui.MarkFailed, "1 of 3 applied"},
+		"o/y":   {ui.MarkDone, "2 applied · opened pull requests #7, #8"},
 	} {
 		mark, label := rows.result(name, rows.rows[name])
 		if mark != want.mark || label != want.label {
@@ -163,6 +171,18 @@ func TestPrintApplyFollowUps(t *testing.T) {
 	want := "  ✗ o/a\n      ✗ ruleset \"main\"      HTTP 422: Validation Failed\n\n  ↗ o/b  pull request #42  https://github.com/o/b/pull/42\n"
 	if got := buf.String(); got != want {
 		t.Errorf("got\n%s\nwant\n%s", got, want)
+	}
+
+	// Two FileSets each opened a pull request, one with two files.
+	buf.Reset()
+	printApplyFollowUps(p, nil, []fileset.ApplyResult{
+		{Change: fileset.Change{Target: "o/b", Path: "a"}, PRURL: "https://github.com/o/b/pull/42"},
+		{Change: fileset.Change{Target: "o/b", Path: "b"}, PRURL: "https://github.com/o/b/pull/42"},
+		{Change: fileset.Change{Target: "o/b", Path: "c"}, PRURL: "https://github.com/o/b/pull/43"},
+	})
+	want = "  ↗ o/b  pull request #42  https://github.com/o/b/pull/42\n  ↗ o/b  pull request #43  https://github.com/o/b/pull/43\n"
+	if got := strings.TrimLeft(buf.String(), "\n"); got != want {
+		t.Errorf("two pull requests: got\n%s\nwant\n%s", got, want)
 	}
 
 	buf.Reset()

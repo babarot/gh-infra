@@ -15,12 +15,13 @@ type PlanBlock struct {
 	Right  string       // header's right-hand text for one repository, e.g. "2 to update"
 	Groups []DiffGroup  // settings changes
 	Notes  []string     // notes after the settings, e.g. what a create leaves to the next plan
-	Files  *FileBlock   // FileSet changes; nil without any
+	Files  []FileBlock  // FileSet changes, one per FileSet, in the order apply delivers them
 	Unseen Unseen       // what apply does that the body does not show, without the name
 	Differ []UnseenPart // after merging: the parts of Unseen that differ among Names
 }
 
-// FileBlock holds the FileSet changes of a PlanBlock.
+// FileBlock holds the changes one FileSet makes to the repository of a
+// PlanBlock, which apply delivers together: as one pull request, or pushed.
 type FileBlock struct {
 	Via   string // delivery method, "" when unknown
 	Items []FileItem
@@ -167,17 +168,24 @@ func renderBlockBody(p Printer, b PlanBlock) {
 	for _, n := range b.Notes {
 		p.Detail(n)
 	}
-	if f := b.Files; f != nil {
+	if len(b.Files) == 0 {
+		return
+	}
+	// The paths of a repository share a column, whichever FileSet they
+	// belong to.
+	w := 0
+	for _, f := range b.Files {
+		for _, item := range f.Items {
+			w = max(w, len(item.Path))
+		}
+	}
+	p.SetColumnWidth(w)
+	for _, f := range b.Files {
 		renderFileBlock(p, f)
 	}
 }
 
-func renderFileBlock(p Printer, f *FileBlock) {
-	w := 0
-	for _, item := range f.Items {
-		w = max(w, len(item.Path))
-	}
-	p.SetColumnWidth(w)
+func renderFileBlock(p Printer, f FileBlock) {
 	label := fmt.Sprintf("%d file", len(f.Items))
 	if len(f.Items) != 1 {
 		label += "s"

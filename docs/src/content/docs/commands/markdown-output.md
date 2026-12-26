@@ -12,18 +12,19 @@ gh infra plan ./repos/ --output markdown > plan.md
 
 Like JSON output, stdout has only the comment, and the exit status is the same as with text output. It is built from the same data as [JSON output](../json-output/).
 
-The comment starts with the summary, then has one collapsed block per repository with a table of its changes. Grouped settings are shown one row per setting (`features.wiki`). With `--diff`, each file change gets its own collapsed block with the diff. Warnings and errors come last; if some repositories could not be planned, the comment says the plan is incomplete.
+The comment starts with the summary, then has one collapsed block per repository with a table of its changes. Grouped settings are shown one row per setting (`features.wiki`). A file is shown with its line counts and how it is delivered (`+1 -1, via push`). With `--diff`, each file change gets its own collapsed block with the diff. Warnings and errors come last; if some repositories could not be planned, the comment says the plan is incomplete.
 
 ```markdown
-### Plan: 1 to create, 2 to update, 0 to destroy
+### Plan: 1 to create, 3 to update, 0 to destroy
 
-<details><summary><code>babarot/my-cli</code>: 1 to create, 2 to update</summary>
+<details><summary><code>babarot/my-cli</code>: 1 to create, 3 to update</summary>
 
 | | Resource | Name | Change | Before | After |
 |---|---|---|---|---|---|
 | ~ | Repository |  | <code>description</code> | <code>old</code> | <code>new</code> |
 | ~ | Repository |  | <code>features.wiki</code> | <code>false</code> | <code>true</code> |
 | + | Label | <code>bug</code> |  |  | <code>#d73a4a</code> |
+| ~ | File | <code>LICENSE</code> | +1 -1, via push |  |  |
 
 </details>
 ```

@@ -38,6 +38,21 @@ YAML files that are not gh-infra manifests are silently skipped. Use `--fail-on-
 | `--diff` | Show a unified diff for each FileSet file change, capped at 500 lines per file. Deleted files show no diff |
 | `-o, --output <format>` | `text` (default), `json`, or `markdown`. See [JSON output](../json-output/) and [Markdown output](../markdown-output/) |
 
+## Several FileSets for one repository
+
+`apply` delivers each `File` and `FileSet` on its own, so when several of them change files in one repository, the plan lists the files under each one, with how they are delivered:
+
+```
+  ~ acme/api                                                3 to create
+      ~ FileSet: 2 files, via pull_request
+          + .github/workflows/ci.yml  +1
+          + .github/dependabot.yml    +1
+      ~ FileSet: 1 file, via push
+          + .github/CODEOWNERS        +1
+```
+
+Here `apply` opens a pull request with two files and commits `CODEOWNERS` directly to the default branch. Without a terminal, as in CI, `apply` lists its results per FileSet too, with `via` and the pull request after the files of each.
+
 ## Repositories with the same changes
 
 Repositories whose changes read the same are printed once, with every name listed under the header and the counts of one repository:
