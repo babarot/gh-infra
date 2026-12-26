@@ -36,9 +36,9 @@ type planRows struct {
 }
 
 type planRow struct {
-	repo  repository.PlanSummary
-	files int
-	viaPR bool
+	repo    repository.PlanSummary
+	files   int
+	filesPR int // those of files delivered by pull request
 }
 
 // newPlanRows returns the rows of tracker, named by rowNames.
@@ -101,8 +101,12 @@ func (row *planRow) result() (ui.Mark, string) {
 	}
 	if row.files > 0 {
 		files := plural(row.files, "file")
-		if row.viaPR {
+		switch row.filesPR {
+		case 0:
+		case row.files:
 			files += " (pull request)"
+		default:
+			files += fmt.Sprintf(" (%d by pull request)", row.filesPR)
 		}
 		parts = append(parts, files)
 	}
@@ -143,7 +147,9 @@ func (r filePlanRows) Error(name string, err error)     { r.tracker.Error(r.row(
 func (r filePlanRows) Done(name string, s fileset.PlanSummary) {
 	r.done(name, func(row *planRow) {
 		row.files += s.Files
-		row.viaPR = row.viaPR || s.Via == manifest.ViaPullRequest
+		if s.Via == manifest.ViaPullRequest {
+			row.filesPR += s.Files
+		}
 	})
 }
 
@@ -172,8 +178,8 @@ type applyRows struct {
 
 type applyRow struct {
 	applied, failed, skipped int
-	errored                  bool   // a step reported an error, as when canceled
-	pullRequest              string // URL of the pull request opened, if any
+	errored                  bool     // a step reported an error, as when canceled
+	pullRequests             []string // URLs of the pull requests opened, one per FileSet that opens one
 }
 
 func newApplyRows(tracker *ui.RefreshTracker, totals map[string]int, createOnly map[string]bool) *applyRows {
@@ -217,7 +223,8 @@ func (r *applyRows) step(name string, result ui.StepResult) {
 func (r *applyRows) pullRequest(name, url string) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	r.row(name).pullRequest = url
+	row := r.row(name)
+	row.pullRequests = append(row.pullRequests, url)
 }
 
 // Done and Error end one step of name's row and send the row's result so
@@ -244,7 +251,7 @@ func (r *applyRows) end(name string, errored bool) {
 
 // result is how name's row shows what was applied: "7 applied",
 // "4 applied, 1 skipped", "created", or "6 of 7 applied, 1 failed", and the
-// pull request it opened.
+// pull requests it opened.
 func (r *applyRows) result(name string, row *applyRow) (ui.Mark, string) {
 	var label string
 	mark := ui.MarkDone
@@ -266,8 +273,18 @@ func (r *applyRows) result(name string, row *applyRow) (ui.Mark, string) {
 		}
 		label += fmt.Sprintf("%d skipped", row.skipped)
 	}
-	if n := pullRequestNumber(row.pullRequest); n != "" {
-		label += " · opened pull request #" + n
+	var numbers []string
+	for _, url := range row.pullRequests {
+		if n := pullRequestNumber(url); n != "" {
+			numbers = append(numbers, "#"+n)
+		}
+	}
+	switch len(numbers) {
+	case 0:
+	case 1:
+		label += " · opened pull request " + numbers[0]
+	default:
+		label += " · opened pull requests " + strings.Join(numbers, ", ")
 	}
 	return mark, label
 }

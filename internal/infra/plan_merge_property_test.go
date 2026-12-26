@@ -22,20 +22,26 @@ type genPlan struct {
 	files  []fileset.Change
 	specs  []*manifest.Repository
 	unseen map[string]genUnseen
+	// groups is, per repository, the files each FileSet delivers, as
+	// "via: paths", in the order the FileSets are applied.
+	groups map[string][]string
 }
 
 // genUnseen is what the generator chose for a repository that the body does
 // not show: the ruleset's bypass team and the secret value (settings), the
-// README contents (files), and the FileSet that delivers them (delivery).
+// README contents (files), the FileSet that delivers them (delivery), and the
+// commit message CODEOWNERS is delivered with (owners).
 type genUnseen struct {
-	settings, files string
-	delivery        *manifest.FileSet
+	settings, files, owners string
+	delivery                *manifest.FileSet
 }
 
 // shape is what a repository's body shows: the generator gives a plan a
 // few shapes, so that many repositories read the same.
 type shape struct {
 	noop, create, wiki, description, labels, ruleset, secret, files, readme bool
+	owners, ownersFirst                                                     bool   // CODEOWNERS from another FileSet, before or after files
+	ownersVia                                                               string // may be the same as for files
 	oldDescription, oldColor, newDescription, ci                            string
 }
 
@@ -45,6 +51,7 @@ func randomShape(r *rand.Rand) shape {
 		noop: r.IntN(8) == 0, create: r.IntN(8) == 0,
 		wiki: r.IntN(2) == 0, description: r.IntN(3) == 0, labels: r.IntN(2) == 0,
 		ruleset: r.IntN(2) == 0, secret: r.IntN(3) == 0, files: r.IntN(2) == 0, readme: r.IntN(2) == 0,
+		owners: r.IntN(2) == 0, ownersFirst: r.IntN(2) == 0, ownersVia: pick(manifest.ViaPush, manifest.ViaPullRequest),
 		oldDescription: pick("old", "older"), oldColor: pick("ee0701", "ff0000"),
 		newDescription: pick("a", "b"), ci: pick(ciDesired, ciDesired2),
 	}
@@ -54,10 +61,19 @@ func randomShape(r *rand.Rand) shape {
 // shapes, with what the body does not show (the ruleset's bypass team, the
 // secret value, the README contents, the FileSet) chosen per repository.
 func generatePlan(r *rand.Rand) genPlan {
-	g := genPlan{unseen: make(map[string]genUnseen)}
+	g := genPlan{unseen: make(map[string]genUnseen), groups: make(map[string][]string)}
 	fileSets := []*manifest.FileSet{
 		{Metadata: manifest.FileSetMetadata{Owner: "acme", Name: "sync"}, Spec: manifest.FileSetSpec{Via: manifest.ViaPullRequest, Branch: "sync/a"}},
 		{Metadata: manifest.FileSetMetadata{Owner: "acme", Name: "sync"}, Spec: manifest.FileSetSpec{Via: manifest.ViaPullRequest, Branch: "sync/b"}},
+	}
+	ownersSets := make(map[string][]*manifest.FileSet) // by via
+	for _, via := range []string{manifest.ViaPush, manifest.ViaPullRequest} {
+		for _, msg := range []string{"owners", "chore: owners"} {
+			ownersSets[via] = append(ownersSets[via], &manifest.FileSet{
+				Metadata: manifest.FileSetMetadata{Owner: "acme", Name: "owners"},
+				Spec:     manifest.FileSetSpec{Via: via, CommitMessage: msg},
+			})
+		}
 	}
 	shapes := []shape{randomShape(r), randomShape(r), randomShape(r)}
 	pick := func(options ...string) string { return options[r.IntN(len(options))] }
@@ -102,7 +118,20 @@ func generatePlan(r *rand.Rand) genPlan {
 			spec.Spec.Secrets = []manifest.Secret{{Name: "TOKEN", Value: value}}
 			g.repo = append(g.repo, repository.Change{Type: repository.ChangeCreate, Resource: manifest.ResourceSecret, Name: name, Field: "TOKEN", NewValue: "(new)"})
 		}
+		addOwners := func() {
+			sets := ownersSets[sh.ownersVia]
+			fs := sets[r.IntN(len(sets))]
+			u.owners = fs.Spec.CommitMessage
+			owners := fileChange(name, "CODEOWNERS", fileset.ChangeCreate, "", "* @acme\n", sh.ownersVia)
+			owners.FileSet = fs
+			g.files = append(g.files, owners)
+			g.groups[name] = append(g.groups[name], sh.ownersVia+": CODEOWNERS")
+		}
+		if sh.owners && sh.ownersFirst {
+			addOwners()
+		}
 		if sh.files {
+			group := "pull_request: ci.yaml"
 			fs := fileSets[r.IntN(len(fileSets))]
 			u.delivery = fs
 			ci := fileChange(name, "ci.yaml", fileset.ChangeUpdate, ciCurrent, sh.ci, manifest.ViaPullRequest)
@@ -115,7 +144,12 @@ func generatePlan(r *rand.Rand) genPlan {
 				readme := fileChange(name, "README.md", fileset.ChangeUpdate, "# service\n", "# "+word+" service\n", manifest.ViaPullRequest)
 				readme.FileSet = fs
 				g.files = append(g.files, readme)
+				group += " README.md"
 			}
+			g.groups[name] = append(g.groups[name], group)
+		}
+		if sh.owners && !sh.ownersFirst {
+			addOwners()
 		}
 		g.unseen[name] = u
 	}
@@ -159,6 +193,21 @@ func TestPlanMergeProperties(t *testing.T) {
 		}
 		merged := ui.RewritePlanBlocks(blocks)
 
+		// (e) every file is under the FileSet that delivers it, with how.
+		for name, b := range byName {
+			var groups []string
+			for _, f := range b.Files {
+				group := f.Via + ":"
+				for _, item := range f.Items {
+					group += " " + item.Path
+				}
+				groups = append(groups, group)
+			}
+			if !slices.Equal(groups, g.groups[name]) {
+				t.Fatalf("seed %d: (e) %s shows files as %q, want %q", seed, name, groups, g.groups[name])
+			}
+		}
+
 		// (b) every repository with changes is in exactly one block.
 		var got []string
 		for _, b := range merged {
@@ -198,7 +247,7 @@ func TestPlanMergeProperties(t *testing.T) {
 			}{
 				{ui.UnseenSettings, func(u genUnseen) bool { return u.settings != first.settings }},
 				{ui.UnseenFiles, func(u genUnseen) bool { return u.files != first.files }},
-				{ui.UnseenDelivery, func(u genUnseen) bool { return u.delivery != first.delivery }},
+				{ui.UnseenDelivery, func(u genUnseen) bool { return u.delivery != first.delivery || u.owners != first.owners }},
 			} {
 				for _, name := range mb.Names[1:] {
 					if part.differ(g.unseen[name]) {

@@ -72,6 +72,7 @@ func planScenes() map[string]planScene {
 		"mixed":      mixedScene(),
 		"wide":       wideScene(),
 		"lifecycle":  lifecycleScene(),
+		"delivery":   deliveryScene(),
 	}
 	diff := fileSetScene()
 	diff.showDiff = true
@@ -381,6 +382,35 @@ func lifecycleScene() planScene {
 	script := fileChange("acme/tools", "bin/setup", fileset.ChangeUpdate, "#!/bin/sh\n", "#!/bin/sh\nset -eu\n", manifest.ViaPush)
 	script.Mode, script.CurrentMode = "100755", "100644"
 	s.files = []fileset.Change{push, script}
+	return s
+}
+
+// deliveryScene has several FileSets for one repository: delivered in
+// different ways (merged for two repositories that get the same), all
+// pushed, and, for a repository the plan creates, pushed for two reasons.
+func deliveryScene() planScene {
+	newFileSet := func(name, via string) *manifest.FileSet {
+		return &manifest.FileSet{Metadata: manifest.FileSetMetadata{Owner: "acme", Name: name}, Spec: manifest.FileSetSpec{Via: via}}
+	}
+	shared, owners, lint := newFileSet("shared", manifest.ViaPullRequest), newFileSet("owners", manifest.ViaPush), newFileSet("lint", manifest.ViaPush)
+	file := func(fs *manifest.FileSet, target, path, desired string) fileset.Change {
+		c := fileChange(target, path, fileset.ChangeCreate, "", desired, fs.Spec.Via)
+		c.FileSet = fs
+		return c
+	}
+	s := planScene{repo: []repository.Change{createRepo("acme/new-app")}}
+	for _, target := range []string{"acme/api", "acme/web"} {
+		s.files = append(s.files,
+			file(shared, target, ".github/workflows/ci.yaml", ciDesired),
+			file(shared, target, ".github/dependabot.yaml", dependabot),
+			file(owners, target, ".github/CODEOWNERS", "* @acme/platform\n"))
+	}
+	s.files = append(s.files,
+		file(owners, "acme/jobs", ".github/CODEOWNERS", "* @acme/platform\n"),
+		file(lint, "acme/jobs", ".golangci.yaml", "version: 2\n"),
+		file(owners, "acme/new-app", ".github/CODEOWNERS", "* @acme/platform\n"),
+		file(shared, "acme/new-app", ".github/dependabot.yaml", dependabot))
+	fileset.PushToEmpty(s.files, "acme/new-app")
 	return s
 }
 

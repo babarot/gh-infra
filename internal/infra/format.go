@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/babarot/gh-infra/internal/fileset"
@@ -166,8 +167,8 @@ func planBlocks(repoChanges []repository.Change, fileChanges []fileset.Change, n
 				break
 			}
 		}
-		if len(fChanges) > 0 {
-			b.Files = fileBlock(fChanges, showDiff)
+		for _, changes := range groupByFileSet(fChanges, func(c fileset.Change) *manifest.FileSet { return c.FileSet }) {
+			b.Files = append(b.Files, fileBlock(changes, showDiff))
 		}
 		if unseen != nil {
 			b.Unseen = unseen(name, rChanges, fChanges)
@@ -177,9 +178,29 @@ func planBlocks(repoChanges []repository.Change, fileChanges []fileset.Change, n
 	return blocks
 }
 
-// fileBlock holds the FileSet changes of one repository.
-func fileBlock(changes []fileset.Change, showDiff bool) *ui.FileBlock {
-	f := &ui.FileBlock{Via: changes[0].Via}
+// groupByFileSet splits the items of one repository by their FileSet, in
+// order of appearance. Apply delivers each FileSet on its own, with its own
+// via, so the plan and the apply results show each on its own too.
+func groupByFileSet[T any](items []T, fileSetOf func(T) *manifest.FileSet) [][]T {
+	var groups [][]T
+	index := make(map[*manifest.FileSet]int)
+	for _, item := range items {
+		fs := fileSetOf(item)
+		i, ok := index[fs]
+		if !ok {
+			i = len(groups)
+			index[fs] = i
+			groups = append(groups, nil)
+		}
+		groups[i] = append(groups[i], item)
+	}
+	return groups
+}
+
+// fileBlock holds the changes one FileSet makes to one repository, which
+// share how they are delivered.
+func fileBlock(changes []fileset.Change, showDiff bool) ui.FileBlock {
+	f := ui.FileBlock{Via: changes[0].Via}
 	unsigned := false
 	for _, c := range changes {
 		added, removed := fileset.DiffStat(c.Current, c.Desired)
@@ -378,38 +399,46 @@ func printApplyResults(p ui.Printer, repoResults []repository.ApplyResult, fileR
 			}
 		}
 
-		var prURL string
-		var commitStrategy string
-		for _, r := range fileByTarget[name] {
-			switch {
-			case r.Err != nil:
-				p.PrintResult(ui.ResultItem{Icon: ui.IconError, Field: r.Change.Path, Detail: r.Err.Error()})
-			case r.Skipped:
-				// No commit was made, so there is no delivery method to report.
-				p.PrintResult(ui.ResultItem{Icon: ui.IconSuccess, Field: r.Change.Path, Detail: "skipped (no content change on GitHub)"})
-				continue
-			default:
-				p.PrintResult(ui.ResultItem{Icon: ui.IconSuccess, Field: r.Change.Path, Detail: fmt.Sprintf("%sd", r.Change.Type)})
-			}
-			if r.Via != "" {
-				commitStrategy = r.Via
-			}
-			if r.PRURL != "" {
-				prURL = r.PRURL
-			}
-		}
-		if commitStrategy != "" {
-			label := "via " + commitStrategy
-			if prURL != "" {
-				label += " → " + prURL
-			}
-			p.Detail(label)
+		for _, results := range groupByFileSet(fileByTarget[name], func(r fileset.ApplyResult) *manifest.FileSet { return r.Change.FileSet }) {
+			printFileSetResults(p, results)
 		}
 
 		p.GroupEnd()
 	}
 
 	p.SetColumnWidth(0)
+}
+
+// printFileSetResults prints what one FileSet applied to one repository: a
+// line per file, then how they were delivered.
+func printFileSetResults(p ui.Printer, results []fileset.ApplyResult) {
+	var prURL string
+	var commitStrategy string
+	for _, r := range results {
+		switch {
+		case r.Err != nil:
+			p.PrintResult(ui.ResultItem{Icon: ui.IconError, Field: r.Change.Path, Detail: r.Err.Error()})
+		case r.Skipped:
+			// No commit was made, so there is no delivery method to report.
+			p.PrintResult(ui.ResultItem{Icon: ui.IconSuccess, Field: r.Change.Path, Detail: "skipped (no content change on GitHub)"})
+			continue
+		default:
+			p.PrintResult(ui.ResultItem{Icon: ui.IconSuccess, Field: r.Change.Path, Detail: fmt.Sprintf("%sd", r.Change.Type)})
+		}
+		if r.Via != "" {
+			commitStrategy = r.Via
+		}
+		if r.PRURL != "" {
+			prURL = r.PRURL
+		}
+	}
+	if commitStrategy != "" {
+		label := "via " + commitStrategy
+		if prURL != "" {
+			label += " → " + prURL
+		}
+		p.Detail(label)
+	}
 }
 
 // printApplyFollowUps prints, after the spinner, what of an apply needs a
@@ -422,7 +451,7 @@ func printApplyFollowUps(p ui.Printer, repoResults []repository.ApplyResult, fil
 	var names []string // repositories to mention, in result order
 	seen := make(map[string]bool)
 	failures := make(map[string][]failure)
-	pullRequests := make(map[string]string)
+	pullRequests := make(map[string][]string) // one per FileSet that opened one
 	note := func(name string) {
 		if !seen[name] {
 			seen[name] = true
@@ -442,7 +471,10 @@ func printApplyFollowUps(p ui.Printer, repoResults []repository.ApplyResult, fil
 			failures[r.Change.Target] = append(failures[r.Change.Target], failure{r.Change.Path, r.Err.Error()})
 		case r.PRURL != "":
 			note(r.Change.Target)
-			pullRequests[r.Change.Target] = r.PRURL
+			// Every file of a pull request has its URL.
+			if urls := pullRequests[r.Change.Target]; !slices.Contains(urls, r.PRURL) {
+				pullRequests[r.Change.Target] = append(urls, r.PRURL)
+			}
 		}
 	}
 	if len(names) == 0 {
@@ -469,7 +501,7 @@ func printApplyFollowUps(p ui.Printer, repoResults []repository.ApplyResult, fil
 	p.SetColumnWidth(0)
 	var links []ui.PullRequestLink
 	for _, name := range names {
-		if url := pullRequests[name]; url != "" {
+		for _, url := range pullRequests[name] {
 			links = append(links, ui.PullRequestLink{Name: name, URL: url})
 		}
 	}

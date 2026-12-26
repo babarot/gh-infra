@@ -47,6 +47,21 @@ YAML files that are not gh-infra manifests are silently skipped. Use `--fail-on-
 - With `--changed-since`, a repository whose manifests did not change is not an error: there is nothing to plan.
 - Only the [secret references](../../resources/repository/secrets-variables/) of that repository are checked. `validate` checks those of every manifest.
 
+## Several FileSets for one repository
+
+`apply` delivers each `File` and `FileSet` on its own, so when several of them change files in one repository, the plan lists the files under each one, with how they are delivered:
+
+```
+  ~ acme/api                                                3 to create
+      ~ FileSet: 2 files, via pull_request
+          + .github/workflows/ci.yml  +1
+          + .github/dependabot.yml    +1
+      ~ FileSet: 1 file, via push
+          + .github/CODEOWNERS        +1
+```
+
+Here `apply` opens a pull request with two files and commits `CODEOWNERS` directly to the default branch. Without a terminal, as in CI, `apply` lists its results per FileSet too, with `via` and the pull request after the files of each.
+
 ## Repositories with the same changes
 
 Repositories whose changes read the same are printed once, with every name listed under the header and the counts of one repository:

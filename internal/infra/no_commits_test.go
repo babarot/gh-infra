@@ -135,6 +135,34 @@ func TestPrintPlan_NoCommitsNote(t *testing.T) {
 	}
 }
 
+// The note is under the files of the pull_request FileSet it explains,
+// whether another FileSet pushes to the repository before or after it.
+func TestPrintPlan_NoCommitsNoteUnderItsFileSet(t *testing.T) {
+	change := func(name, path string, noCommits bool) fileset.Change {
+		fs := &manifest.FileSet{Metadata: manifest.FileSetMetadata{Owner: "o", Name: name}}
+		return fileset.Change{FileSet: fs, Target: "o/new", Path: path, Type: fileset.ChangeCreate, Desired: "hi\n", Via: manifest.ViaPush, NoCommits: noCommits}
+	}
+	push, pr := change("push", "pushed.txt", false), change("pr", "pr.txt", true)
+	const (
+		pushed = "      ~ FileSet: 1 file, via push\n          + pushed.txt  +1\n"
+		noted  = "      ~ FileSet: 1 file, via push\n          + pr.txt      +1\n      " + fileset.NoCommitsNote + "\n"
+	)
+	for _, tt := range []struct {
+		name    string
+		changes []fileset.Change
+		want    string
+	}{
+		{"push first", []fileset.Change{push, pr}, pushed + noted},
+		{"pull request first", []fileset.Change{pr, push}, noted + pushed},
+	} {
+		var buf bytes.Buffer
+		printPlan(ui.NewStandardPrinterWith(&buf, &buf), nil, tt.changes, false)
+		if _, body, _ := strings.Cut(buf.String(), "\n"); body != tt.want {
+			t.Errorf("%s: got\n%s\nwant\n%s", tt.name, body, tt.want)
+		}
+	}
+}
+
 // Two manifests that write different content to one file leave the
 // repository out of the plan, as one that could not be read: its error names
 // both, even when they spell the repository differently, and the plan of

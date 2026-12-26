@@ -89,6 +89,9 @@ func writeTargetMarkdown(b *strings.Builder, target string, changes []ChangeEntr
 			if c.Mode != nil {
 				change += fmt.Sprintf(", mode %s -> %s", modeOrNone(c.Mode.Before), c.Mode.After)
 			}
+			if c.Via != "" {
+				change += ", via " + c.Via
+			}
 			writeRow(b, c.Action, c.Resource, c.Path, strings.TrimPrefix(change, ", "), nil, nil, false)
 			continue
 		}

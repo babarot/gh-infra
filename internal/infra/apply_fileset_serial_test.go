@@ -37,6 +37,9 @@ type branchRunner struct {
 	written  []string // "repo path" of each file, in the order written
 	branches []string // branches created
 	prs      int
+	// deliveries is each commit as "repo via files": push to main,
+	// pull_request to another branch.
+	deliveries []string
 }
 
 func newBranchRunner(withCommits ...string) *branchRunner {
@@ -92,7 +95,7 @@ func (r *branchRunner) run(args []string) ([]byte, error) {
 		r.mu.Lock()
 		defer r.mu.Unlock()
 		r.prs++
-		return []byte("https://github.com/o/r/pull/1"), nil
+		return fmt.Appendf(nil, "https://github.com/o/r/pull/%d", r.prs), nil
 	}
 	return nil, errors.New("branchRunner: unknown command: " + cmd)
 }
@@ -123,12 +126,23 @@ func (r *branchRunner) graphql(file string) ([]byte, error) {
 		return nil, err
 	}
 	in := body.Variables.Input
-	if in.Branch.Branch != "main" {
-		return nil, errors.New("branchRunner: commit to a branch other than main: " + in.Branch.Branch)
-	}
 	var paths []string
 	for _, a := range in.FileChanges.Additions {
 		paths = append(paths, a.Path)
+	}
+	via := manifest.ViaPush
+	if in.Branch.Branch != "main" {
+		via = manifest.ViaPullRequest
+	}
+	r.mu.Lock()
+	created := slices.ContainsFunc(r.branches, func(cmd string) bool { return strings.Contains(cmd, "refs/heads/"+in.Branch.Branch) })
+	r.deliveries = append(r.deliveries, in.Branch.Repo+" "+via+" "+strings.Join(paths, ","))
+	r.mu.Unlock()
+	if via == manifest.ViaPullRequest {
+		if !created {
+			return nil, errors.New("branchRunner: commit to a branch that does not exist: " + in.Branch.Branch)
+		}
+		return []byte(`{"data":{}}`), nil
 	}
 	return []byte(`{"data":{}}`), r.write(in.Branch.Repo, in.ExpectedHeadOid, paths)
 }
@@ -355,5 +369,38 @@ func TestApply_CanceledFileSetsForOneRepositoryStopBetween(t *testing.T) {
 		if strings.HasSuffix(w, "two.txt") {
 			t.Errorf("the second FileSet wrote after the cancel: %v", runner.written)
 		}
+	}
+}
+
+// The plan body lists the files of a repository in the groups apply
+// delivers them in, each with how it is delivered: one group per commit or
+// pull request.
+func TestApply_DeliversTheGroupsThePlanShows(t *testing.T) {
+	runner := newBranchRunner("o/a", "o/b")
+	result := serialPlan(runner, quietPrinter(),
+		serialFileSet{name: "one", via: manifest.ViaPullRequest, repos: []string{"o/a", "o/b"}, paths: []string{"a.txt", "b.txt"}},
+		serialFileSet{name: "two", via: manifest.ViaPush, repos: []string{"o/a"}, paths: []string{"c.txt"}},
+		serialFileSet{name: "three", via: manifest.ViaPullRequest, repos: []string{"o/a", "o/b"}, paths: []string{"d.txt"}},
+		serialFileSet{name: "four", via: manifest.ViaPush, repos: []string{"o/a"}, paths: []string{"e.txt"}},
+	)
+	var shown []string
+	for _, b := range planBlocks(nil, result.FileChanges, nil, nil, false) {
+		for _, f := range b.Files {
+			var paths []string
+			for _, item := range f.Items {
+				paths = append(paths, item.Path)
+			}
+			shown = append(shown, b.Names[0]+" "+f.Via+" "+strings.Join(paths, ","))
+		}
+	}
+	if _, err := Apply(context.Background(), result, ApplyOptions{}); err != nil {
+		t.Fatalf("Apply: %v", err)
+	}
+	// Repositories are applied in parallel; within one, order matters.
+	byRepo := func(a, b string) int { return strings.Compare(a[:len("o/a")], b[:len("o/a")]) }
+	slices.SortStableFunc(runner.deliveries, byRepo)
+	slices.SortStableFunc(shown, byRepo)
+	if len(shown) != 6 || !slices.Equal(shown, runner.deliveries) {
+		t.Errorf("plan shows\n%s\napply delivered\n%s", strings.Join(shown, "\n"), strings.Join(runner.deliveries, "\n"))
 	}
 }

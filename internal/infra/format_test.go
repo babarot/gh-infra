@@ -3,8 +3,10 @@ package infra
 import (
 	"bytes"
 	"encoding/base64"
+	"errors"
 	"fmt"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 
@@ -381,6 +383,49 @@ func TestPrintApplyResults_FileResultsSkipped(t *testing.T) {
 	}
 	if strings.Contains(out, "via push") {
 		t.Errorf("skipped file should not report a delivery method, got:\n%s", out)
+	}
+}
+
+func TestPrintApplyResults_EachFileSetWithItsDelivery(t *testing.T) {
+	first, second := &manifest.FileSet{}, &manifest.FileSet{Metadata: manifest.FileSetMetadata{Name: "second"}}
+	result := func(fs *manifest.FileSet, path, via, prURL string) fileset.ApplyResult {
+		return fileset.ApplyResult{Change: fileset.Change{FileSet: fs, Type: fileset.ChangeCreate, Target: "o/r", Path: path}, Via: via, PRURL: prURL}
+	}
+	const pr1, pr2 = "https://github.com/o/r/pull/1", "https://github.com/o/r/pull/2"
+	failed := result(first, "a.txt", manifest.ViaPullRequest, "")
+	failed.Err = errors.New("boom")
+	skipped := result(first, "a.txt", manifest.ViaPush, "")
+	skipped.Skipped = true
+
+	for _, tt := range []struct {
+		name    string
+		results []fileset.ApplyResult
+		want    []string // the lines under the repository, spaces collapsed
+	}{
+		{"pull request and push",
+			[]fileset.ApplyResult{result(first, "a.txt", manifest.ViaPullRequest, pr1), result(first, "b.txt", manifest.ViaPullRequest, pr1), result(second, "c.txt", manifest.ViaPush, "")},
+			[]string{"✓ a.txt created", "✓ b.txt created", "via pull_request → " + pr1, "✓ c.txt created", "via push"}},
+		{"two pull requests",
+			[]fileset.ApplyResult{result(first, "a.txt", manifest.ViaPullRequest, pr1), result(second, "c.txt", manifest.ViaPullRequest, pr2)},
+			[]string{"✓ a.txt created", "via pull_request → " + pr1, "✓ c.txt created", "via pull_request → " + pr2}},
+		{"one failed",
+			[]fileset.ApplyResult{failed, result(second, "c.txt", manifest.ViaPush, "")},
+			[]string{"✗ a.txt boom", "via pull_request", "✓ c.txt created", "via push"}},
+		{"one skipped",
+			[]fileset.ApplyResult{skipped, result(second, "c.txt", manifest.ViaPullRequest, pr2)},
+			[]string{"✓ a.txt skipped (no content change on GitHub)", "✓ c.txt created", "via pull_request → " + pr2}},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			var buf bytes.Buffer
+			printApplyResults(ui.NewStandardPrinterWith(&buf, &buf), nil, tt.results)
+			var got []string
+			for _, line := range strings.Split(strings.TrimSpace(buf.String()), "\n")[1:] {
+				got = append(got, strings.Join(strings.Fields(line), " "))
+			}
+			if !slices.Equal(got, tt.want) {
+				t.Errorf("got\n%s\nwant\n%s", strings.Join(got, "\n"), strings.Join(tt.want, "\n"))
+			}
+		})
 	}
 }
 

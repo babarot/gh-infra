@@ -1,0 +1,23 @@
+  + acme/new-app                                            will be created
+      + repository  acme/new-app
+      ~ FileSet: 1 file, via push
+          + .github/CODEOWNERS       +1
+      ~ FileSet: 1 file, via push
+          + .github/dependabot.yaml  +4
+      pushed to the default branch: the repository has no commits to open a pull request from
+
+  ~ 2 repositories                                          3 to create each
+    acme/api  acme/web
+      ~ FileSet: 2 files, via pull_request
+          + .github/workflows/ci.yaml  +10
+          + .github/dependabot.yaml    +4
+      ~ FileSet: 1 file, via push
+          + .github/CODEOWNERS         +1
+
+  ~ acme/jobs                                               2 to create
+      ~ FileSet: 1 file, via push
+          + .github/CODEOWNERS  +1
+      ~ FileSet: 1 file, via push
+          + .golangci.yaml      +1
+
+Plan: end of body
