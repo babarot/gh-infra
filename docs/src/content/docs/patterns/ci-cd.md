@@ -172,7 +172,7 @@ With `--detailed-exitcode`, `plan` exits with:
 | Code | Meaning |
 |---|---|
 | `0` | No changes, or `--changed-since` found nothing that changed |
-| `1` | The plan failed: an error, a repository that could not be fetched (for example a rate limit), a bad ref, or paths with no manifests |
+| `1` | The plan failed: an error, a repository that could not be fetched (for example a rate limit), a bad ref, a `--repo` that is empty or in no manifest, or paths with no manifests |
 | `2` | Changes were found |
 | `130`, `143` | The plan was interrupted by SIGINT (`130`, also Ctrl+C) or SIGTERM (`143`) |
 
@@ -196,6 +196,7 @@ With `--changed-since <ref>`, `plan` and `apply` handle only:
 
 "Changed" means changed between the merge base of `<ref>` and the working tree, committed or not, plus untracked files. When nothing changed, the command says so and makes no API calls; with `-o json` the document's `changed_since.selected` is `0`, and with `-o markdown` the comment reads `Plan: no manifests changed since <ref>`.
 
+- With `--repo`, only that repository is handled, and only if a manifest for it changed; when none did, the command says so and exits with `0`. A `--repo` in none of the manifests, changed or not, is an error.
 - The ref must be in the checkout. With the default `fetch-depth: 1` it is not, and the command fails.
 - Changes to a `github://` source cannot be seen in git; documents using one are handled only when their manifest or local files change.
 - Validation still covers all manifests, and an unchanged `File` or `FileSet` that writes to a repository a selected one writes to is still compared with it for the files both write, so a conflict with an unchanged manifest is still reported. Those are rendered without reading GitHub, but their `github://` sources are fetched.

@@ -128,10 +128,12 @@ func Plan(ctx context.Context, opts PlanOptions) (*PlanResult, error) {
 	var total, selected int
 	var changedSince *ChangedSince
 	if opts.ChangedSince != "" {
-		parsed, total, selected, err = parseChanged(ctx, paths, opts.ChangedSince, parseOpt)
+		var all *manifest.ParseResult
+		parsed, all, err = parseChanged(ctx, paths, opts.ChangedSince, opts.FilterRepo, parseOpt)
 		if err != nil {
 			return nil, err
 		}
+		total, selected = countResources(all), countResources(parsed)
 		changedSince = &ChangedSince{Ref: opts.ChangedSince, Selected: selected, Total: total}
 		if selected == 0 {
 			p.Message(fmt.Sprintf("No manifests changed since %s.", opts.ChangedSince))
@@ -148,6 +150,9 @@ func Plan(ctx context.Context, opts PlanOptions) (*PlanResult, error) {
 		if err := parsed.Validate(); err != nil {
 			return nil, err
 		}
+		if err := checkRepoFilter(opts.FilterRepo, parsed, paths); err != nil {
+			return nil, err
+		}
 	}
 
 	// Print deprecation warnings
@@ -160,13 +165,18 @@ func Plan(ctx context.Context, opts PlanOptions) (*PlanResult, error) {
 		return nil, ErrNoResources
 	}
 
+	if changedSince != nil && opts.FilterRepo != "" && !targetsRepo(parsed, opts.FilterRepo) {
+		p.Message(fmt.Sprintf("No manifests for %s changed since %s.", opts.FilterRepo, opts.ChangedSince))
+		return &PlanResult{Parsed: parsed, Warnings: parsed.Warnings, ChangedSince: changedSince, runner: runner}, nil
+	}
+
 	// A plan checks the references in secret values but not the variables,
-	// which only apply needs.
+	// which only apply needs, and only those of the repositories it applies.
 	expandSecrets := manifest.ResolveSecrets
 	if opts.DryRun {
 		expandSecrets = manifest.CheckSecretRefs
 	}
-	if err := expandSecrets(parsed.Repositories); err != nil {
+	if err := expandSecrets(repository.FilterRepos(parsed.Repositories, opts.FilterRepo)); err != nil {
 		return nil, err
 	}
 

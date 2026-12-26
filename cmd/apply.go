@@ -34,6 +34,9 @@ func newApplyCmd() *cobra.Command {
   # In CI, after the plan was reviewed
   gh infra apply repos/ --auto-approve`,
 		RunE: func(cmd *cobra.Command, args []string) error {
+			if err := checkRepoFlag(cmd); err != nil {
+				return err
+			}
 			return runApply(cmd.Context(), args, applyCommandOptions{
 				FilterRepo:    repo,
 				AutoApprove:   autoApprove,
@@ -45,7 +48,7 @@ func newApplyCmd() *cobra.Command {
 		},
 	}
 
-	cmd.Flags().StringVarP(&repo, "repo", "r", "", "Target specific repository only")
+	cmd.Flags().StringVarP(&repo, "repo", "r", "", "Target one repository only (owner/name)")
 	cmd.Flags().BoolVar(&autoApprove, "auto-approve", false, "Skip confirmation prompt")
 	cmd.Flags().BoolVar(&forceSecrets, "force-secrets", false, "Always re-set all secrets (even if they already exist)")
 	cmd.Flags().BoolVar(&failOnUnknown, "fail-on-unknown", false, "Error on YAML files with unknown Kind")

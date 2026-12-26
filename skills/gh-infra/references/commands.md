@@ -62,7 +62,7 @@ gh infra plan [path...]
 
 Flags:
 
-- `-r`, `--repo <owner/repo>`: limit to one repository
+- `-r`, `--repo <owner/repo>`: limit to one repository (settings and File/FileSet targets; case-insensitive). Error (exit 1) when no manifest at the paths has it, when the owner is missing, or when the value is empty (`--repo "$REPO"` unset); leave the flag out for all. In the manifests but unchanged under `--changed-since` -> exit 0. Only that repo's secret references are checked
 - `--detailed-exitcode`: exit 0 no changes, 1 error, 2 changes (prefer this in CI)
 - `--ci`: deprecated (warns); exits 1 for changes and errors alike, disables colors. Use `--detailed-exitcode`, and `NO_COLOR=1` for plain output
 - `--changed-since <ref>`: only manifests changed since the git ref (merge base to working tree, plus untracked) and File/FileSet docs whose local `source:` files/dirs or `patches:` files changed; no API calls when nothing changed. Needs the ref in the checkout (`fetch-depth: 0` in CI); every path must be inside the git repo; `github://` source changes are not detected. Unchanged File/FileSet docs writing to a selected doc's repositories are still rendered (no GitHub reads, but their `github://` sources are fetched) to report two FileSets leaving one file different. Nothing changed -> exit 0 (also with `--detailed-exitcode`); a bad ref (e.g. an all-zero `github.event.before`) -> exit 1. CI workflows: see the `ci-cd` skill
@@ -90,7 +90,7 @@ gh infra apply [path...]
 
 Flags:
 
-- `-r`, `--repo <owner/repo>`: limit to one repository
+- `-r`, `--repo <owner/repo>`: same selection and errors as `plan`; only the `ENV_*` variables of that repo's secrets have to be set
 - `--auto-approve`: skip confirmation prompt
 - `--force-secrets`: re-send all declared secrets
 - `--changed-since <ref>`: same selection as `plan`; a failed run's changes are not retried by the next push, so keep a periodic full plan/apply
