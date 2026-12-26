@@ -103,12 +103,27 @@ Typical examples:
 - directory-expanded patch target that cannot be reconstructed
 - a file of an override whose `files` entry has patches, when GitHub matches the content before those patches: the override cannot remove them
 - template-backed file whose remote content cannot be safely mapped back to the original template
+- inline content, or a patch, that the manifest would not hold correctly (see below), when no other write mode is left
 
 ## Where Changes Are Written
 
 Inline content and patches are written to the entry as the manifest lists it: `spec.files[i]`, or `spec.repositories[r].overrides[i]` for a file an override applies to. Positions are counted before directory sources are expanded.
 
 A file expanded from a directory source has no patch target, since the `patches` of a directory entry apply to every file in it. It can only be written to its local file or skipped.
+
+## Checking an Edit Before Writing It
+
+An edit of a manifest is made in memory and read back before it is used. The result is accepted only when:
+
+- the file has as many documents as before, counted the way the manifest parser splits them
+- every document that was not edited has the values it had
+- the edited document has its old values, with only the edited one changed to what GitHub has
+
+Otherwise the edit is dropped, with a reason that names where the result differs. The repository settings are first written together. When that is refused, each key of `spec` is written on its own, and the ones that are refused become warnings in the plan. A write mode of a file whose edit is refused is no longer offered. A change that loses its default mode falls back to `skip`, never to another mode, since writing a shared source affects other repositories.
+
+Inline content is replaced in the bytes of the file, so only the new content is read back. Content with an anchor that an alias reads is not edited, since the edit would change what is read there too.
+
+All of this happens before the plan is printed. When the changes are applied, every edit is made before the first file is written, so an edit that fails then leaves all files as they were.
 
 ## Template-Backed File Import
 

@@ -138,6 +138,7 @@ type Change struct {
 	DefaultSkipReason  string              // why the change is skipped unless the user picks an action
 	HasExistingPatches bool                // true when the manifest entry already had patches
 	Reason             string              // skip reason
+	Unwritable         bool                // GitHub differs, but no write mode can write it safely
 	Warnings           []string
 }
 

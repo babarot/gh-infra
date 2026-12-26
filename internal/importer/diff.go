@@ -232,6 +232,7 @@ func Diff(ctx context.Context, opts DiffOptions) (*Result, error) {
 		plan.FileChanges = append(plan.FileChanges, fileChanges...)
 		completeDone(fullName)
 	}
+	dropUnwritableModes(plan.FileChanges, manifestBytes)
 
 	return plan, nil
 }

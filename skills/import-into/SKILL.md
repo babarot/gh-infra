@@ -72,6 +72,7 @@ Hard-skip cases include:
 
 - `github://` sources
 - template-backed files whose placeholders cannot be reverse-mapped safely
+- inline content or patches that the manifest would not hold correctly after the edit (`could not be written to the manifest`)
 
 ## Template-Backed Files
 

@@ -1,7 +1,9 @@
 package yamledit
 
 import (
+	"bytes"
 	"fmt"
+	"maps"
 	"slices"
 	"strconv"
 	"strings"
@@ -16,12 +18,26 @@ import (
 
 // Set replaces the node at yamlPath in the given document.
 // Comments and formatting in unchanged parts are preserved.
+//
+// Like every edit of this package, it returns an *EditError instead of a file
+// that would not read back as the old one with only this value changed.
 func Set(data []byte, docIndex int, yamlPath string, value any, opts ...goyaml.EncodeOption) ([]byte, error) {
-	ctx, err := newPathContext(data, docIndex, yamlPath)
+	ctx, err := newSimplePathContext(data, docIndex, yamlPath)
 	if err != nil {
 		return nil, err
 	}
+	old, err := ctx.path.FilterNode(ctx.targetDoc.Body)
+	if err != nil {
+		return nil, fmt.Errorf("yamledit: set at %q in doc %d: %w", yamlPath, docIndex, err)
+	}
+	if old != nil && inFlow(ctx.targetDoc.Body, old, false) {
+		opts = flowStyle(opts)
+	}
 	valueNode, err := marshalToNode(value, opts...)
+	if err != nil {
+		return nil, err
+	}
+	want, err := wantedValue(value)
 	if err != nil {
 		return nil, err
 	}
@@ -30,7 +46,13 @@ func Set(data []byte, docIndex int, yamlPath string, value any, opts ...goyaml.E
 		return nil, fmt.Errorf("yamledit: set at %q in doc %d: %w", yamlPath, docIndex, err)
 	}
 	ctx.targetDoc = tmp.Docs[0]
-	return ctx.bytes(), nil
+	return ctx.checked(data, ctx.bytes(), func(any, bool) (any, bool) { return want, true })
+}
+
+// flowStyle adds flow style to opts, for a value inside braces or brackets,
+// where a block cannot be written.
+func flowStyle(opts []goyaml.EncodeOption) []goyaml.EncodeOption {
+	return append(slices.Clone(opts), goyaml.Flow(true))
 }
 
 // SetLiteral replaces the scalar at yamlPath with content, as a literal block
@@ -42,8 +64,9 @@ func Set(data []byte, docIndex int, yamlPath string, value any, opts ...goyaml.E
 // re-rendering the document (as Set does) would reformat other values, and
 // go-yaml's ReplaceWithNode corrupts literal block scalars
 // (https://github.com/goccy/go-yaml/issues/636). An anchor on the value
-// and a comment after it are kept. A value that cannot be located, or
-// written so that it reads back as content, is an error.
+// and a comment after it are kept. A value that cannot be located, that an
+// alias reads too, or that cannot be written so that it reads back as
+// content, is an error.
 func SetLiteral(data []byte, docIndex int, yamlPath string, content string) ([]byte, error) {
 	ctx, err := newPathContext(data, docIndex, yamlPath)
 	if err != nil {
@@ -60,6 +83,9 @@ func SetLiteral(data []byte, docIndex int, yamlPath string, content string) ([]b
 	for {
 		switch n := node.(type) {
 		case *ast.AnchorNode:
+			if hasAlias(ctx.targetDoc.Body, n) {
+				return nil, &EditError{yamlPath, docIndex, fmt.Sprintf("%s is also read through an alias (*%s)", strings.TrimPrefix(yamlPath, "$."), anchorName(n))}
+			}
 			node = n.Value
 			continue
 		case *ast.TagNode:
@@ -137,6 +163,35 @@ func SetLiteral(data []byte, docIndex int, yamlPath string, content string) ([]b
 		return nil, fmt.Errorf("yamledit: %q: cannot write the value so that it reads back the same", yamlPath)
 	}
 	return []byte(out), nil
+}
+
+func anchorName(n *ast.AnchorNode) string { return n.Name.GetToken().Value }
+
+// hasAlias reports whether an alias in doc reads the value of anchor. An
+// alias reads the last anchor of its name before it.
+func hasAlias(doc ast.Node, anchor *ast.AnchorNode) bool {
+	v := &aliasFinder{anchor: anchor}
+	ast.Walk(v, doc)
+	return v.found
+}
+
+type aliasFinder struct {
+	anchor        *ast.AnchorNode
+	active, found bool // active: an alias of the name reads anchor here
+}
+
+func (f *aliasFinder) Visit(node ast.Node) ast.Visitor {
+	switch n := node.(type) {
+	case *ast.AnchorNode:
+		if anchorName(n) == anchorName(f.anchor) {
+			f.active = n == f.anchor
+		}
+	case *ast.AliasNode:
+		if f.active && n.Value.GetToken().Value == anchorName(f.anchor) {
+			f.found = true
+		}
+	}
+	return f
 }
 
 // readValue reads the value at path in document docIndex of data.
@@ -361,21 +416,132 @@ func scalarFor(content string, flow bool) (string, error) {
 
 // Merge merges a mapping node at yamlPath in the given document. This is useful
 // for updating only changed fields while preserving untouched siblings.
+// A key with no value, or with {}, is taken as an empty mapping.
 func Merge(data []byte, docIndex int, yamlPath string, value any, opts ...goyaml.EncodeOption) ([]byte, error) {
-	ctx, err := newPathContext(data, docIndex, yamlPath)
+	ctx, err := newSimplePathContext(data, docIndex, yamlPath)
 	if err != nil {
 		return nil, err
+	}
+	base, err := ctx.path.FilterNode(ctx.targetDoc.Body)
+	if err != nil {
+		return nil, fmt.Errorf("yamledit: merge at %q in doc %d: %w", yamlPath, docIndex, err)
+	}
+	if parent, key, ok := splitLastKey(yamlPath); ok && isEmptyMapping(base) {
+		// Nothing is there to merge into or to take the layout from, so
+		// the value is written anew under its key.
+		return Merge(data, docIndex, parent, goyaml.MapSlice{{Key: key, Value: value}}, opts...)
+	}
+	target, ok := base.(*ast.MappingNode)
+	if !ok {
+		return nil, &EditError{yamlPath, docIndex, strings.TrimPrefix(yamlPath, "$.") + " is not a plain mapping"}
+	}
+	if target.IsFlowStyle {
+		// A block cannot be written inside braces.
+		opts = flowStyle(opts)
 	}
 	valueNode, err := marshalToNode(value, opts...)
 	if err != nil {
 		return nil, err
 	}
-	tmp := ctx.tmpFile()
-	if err := ctx.path.MergeFromNode(tmp, valueNode); err != nil {
+	own := map[string]bool{}
+	for _, v := range target.Values {
+		own[mappingKeyName(v)] = true
+	}
+	if src, ok := valueNode.(*ast.MappingNode); ok {
+		// ast.Merge matches keys by their text, quotes included.
+		for _, v := range src.Values {
+			matchQuotes(v, findMappingValue(target, mappingKeyName(v)))
+		}
+	}
+	if err := ast.Merge(target, valueNode); err != nil {
 		return nil, fmt.Errorf("yamledit: merge at %q in doc %d: %w", yamlPath, docIndex, err)
 	}
-	ctx.targetDoc = tmp.Docs[0]
-	return ctx.bytes(), nil
+	want, err := wantedValue(value)
+	if err != nil {
+		return nil, err
+	}
+	fields, ok := want.(map[string]any)
+	if !ok {
+		return nil, fmt.Errorf("yamledit: merge at %q: value is not a mapping", yamlPath)
+	}
+	var inherited string // a key to write that a merge key gives already
+	out, err := ctx.checked(data, ctx.bytes(), func(old any, _ bool) (any, bool) {
+		merged := maps.Clone(fields)
+		if old, ok := old.(map[string]any); ok {
+			for _, k := range slices.Sorted(maps.Keys(fields)) {
+				if _, exists := old[k]; exists && !own[k] {
+					inherited = k
+				}
+			}
+			merged = maps.Clone(old)
+			maps.Copy(merged, fields)
+		}
+		return merged, true
+	})
+	if inherited != "" {
+		// The check reads into a map, which takes such a key twice. The
+		// manifest parser reads into a struct, which refuses it.
+		at := strings.TrimPrefix(strings.TrimPrefix(yamlPath+"."+inherited, "$"), ".")
+		return nil, &EditError{yamlPath, docIndex, at + " comes from a merge key (<<)"}
+	}
+	return out, err
+}
+
+// checked returns out, the file after the edit, when it holds what it
+// should: see checkEdit. change makes the new value at the path of the edit.
+func (c *simplePathContext) checked(data, out []byte, change func(old any, exists bool) (any, bool)) ([]byte, error) {
+	check := func(out []byte) error {
+		return checkEdit(data, out, c.docIndex, func(doc any) (any, error) {
+			return changeAt(doc, c.segs, change)
+		})
+	}
+	if !bytes.HasSuffix(data, []byte("\n")) {
+		// The printer adds a line break at the end of the file, which a
+		// block scalar there would gain. It stays only where it is needed.
+		if trimmed := bytes.TrimSuffix(out, []byte("\n")); check(trimmed) == nil {
+			return trimmed, nil
+		}
+	}
+	if err := check(out); err != nil {
+		return nil, &EditError{c.yamlPath, c.docIndex, err.Error()}
+	}
+	return out, nil
+}
+
+// matchQuotes gives the key of v the quotes of old's.
+func matchQuotes(v, old *ast.MappingValueNode) {
+	if old == nil {
+		return
+	}
+	key, ok := v.Key.(*ast.StringNode)
+	oldKey, okOld := old.Key.(*ast.StringNode)
+	if !ok || !okOld {
+		return
+	}
+	k, tk := *key, *key.Token
+	tk.Type = oldKey.Token.Type
+	k.Token = &tk
+	v.Key = &k
+}
+
+// isEmptyMapping reports whether node is {} or a value left out.
+func isEmptyMapping(node ast.Node) bool {
+	switch n := node.(type) {
+	case *ast.NullNode:
+		return true
+	case *ast.MappingNode:
+		return len(n.Values) == 0
+	}
+	return false
+}
+
+// splitLastKey splits a path into its parent's and its last key.
+func splitLastKey(yamlPath string) (parent, key string, ok bool) {
+	i := strings.LastIndex(yamlPath, ".")
+	if i < 0 || strings.HasSuffix(yamlPath, "]") {
+		return "", "", false
+	}
+	return yamlPath[:i], yamlPath[i+1:], true
 }
 
 // Delete removes the node at yamlPath in the specified document.
@@ -424,19 +590,22 @@ func Delete(data []byte, docIndex int, yamlPath string) ([]byte, error) {
 	if !ok {
 		return nil, fmt.Errorf("yamledit: path %q traverses non-mapping node at final parent", yamlPath)
 	}
+	remove := func(any, bool) (any, bool) { return nil, false }
 	if !deleteMappingKey(mapping, last.key) {
-		return data, nil
+		// The key may still come from a merge key (<<), which is refused.
+		return ctx.checked(data, data, remove)
 	}
 
 	for i, p := range slices.Backward(parents) {
 		if childMap, ok := p.child.(*ast.MappingNode); ok && len(childMap.Values) == 0 {
 			deleteMappingKey(parents[i].node, parents[i].key)
+			ctx.segs = ctx.segs[:len(ctx.segs)-1]
 			continue
 		}
 		break
 	}
 
-	return ctx.bytes(), nil
+	return ctx.checked(data, ctx.bytes(), remove)
 }
 
 // Exists reports whether yamlPath exists in the given document.
@@ -526,8 +695,8 @@ func parseDocument(data []byte, docIndex int) (*ast.File, *ast.DocumentNode, err
 		return nil, nil, fmt.Errorf("yamledit: parse: %w", err)
 	}
 
-	if docIndex < 0 || docIndex >= len(file.Docs) {
-		return nil, nil, fmt.Errorf("yamledit: document index %d out of range (have %d docs)", docIndex, len(file.Docs))
+	if docIndex < 0 || docIndex >= len(file.Docs) || file.Docs[docIndex].Body == nil {
+		return nil, nil, &EditError{DocIndex: docIndex, Reason: fmt.Sprintf("document %d of the file cannot be found", docIndex+1)}
 	}
 	return file, file.Docs[docIndex], nil
 }
@@ -539,7 +708,7 @@ func marshalToNode(value any, opts ...goyaml.EncodeOption) (ast.Node, error) {
 	}
 	valueFile, err := parser.ParseBytes(valueBytes, 0)
 	if err != nil {
-		return nil, fmt.Errorf("yamledit: parse value: %w", err)
+		return nil, &EditError{Reason: "the new value cannot be written as YAML there"}
 	}
 	if len(valueFile.Docs) == 0 || valueFile.Docs[0].Body == nil {
 		return nil, fmt.Errorf("yamledit: marshaled value produced empty AST")
@@ -554,6 +723,9 @@ type pathSegment struct {
 }
 
 func parseSimplePath(yamlPath string) ([]pathSegment, error) {
+	if yamlPath == "$" {
+		return nil, nil
+	}
 	if !strings.HasPrefix(yamlPath, "$.") {
 		return nil, fmt.Errorf("yamledit: unsupported path %q", yamlPath)
 	}
@@ -602,6 +774,9 @@ func deleteMappingKey(node *ast.MappingNode, key string) bool {
 }
 
 func mappingKeyName(value *ast.MappingValueNode) string {
+	if s, ok := value.Key.(*ast.StringNode); ok {
+		return s.Value
+	}
 	s := strings.TrimSpace(value.Key.String())
 	return strings.TrimSuffix(s, ":")
 }

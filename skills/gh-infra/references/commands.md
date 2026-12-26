@@ -20,6 +20,8 @@ Use plain `import` to bootstrap manifests.
 
 Use `--into` to pull live GitHub state back into existing manifests and local file sources. This is not the normal day-to-day workflow; use it when local YAML drifted behind GitHub and you want to reconcile local artifacts.
 
+What `--into` cannot write into a manifest correctly is left as it was and named in the plan (`could not be written`), with exit code 0; see the `import-into` skill.
+
 ## validate
 
 ```bash

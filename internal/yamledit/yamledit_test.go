@@ -513,20 +513,16 @@ func TestSetLiteral_KeepsTrailingComment(t *testing.T) {
 }
 
 // Everything but the value stays byte for byte, and an anchor on the value
-// is kept, so its aliases read the new value.
+// is kept.
 func TestSetLiteral_KeepsTheRest(t *testing.T) {
-	src := "name: x   # spaced comment\na:\n  content: &c mit\nb: *c\n---\nother: |+\n  keep\n\n"
+	src := "name: x   # spaced comment\na:\n  content: &c mit\nb: c\n---\nother: |+\n  keep\n\n"
 	out, err := SetLiteral([]byte(src), 0, "$.a.content", "l1\nl2\n")
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := "name: x   # spaced comment\na:\n  content: &c |\n    l1\n    l2\nb: *c\n---\nother: |+\n  keep\n\n"
+	want := "name: x   # spaced comment\na:\n  content: &c |\n    l1\n    l2\nb: c\n---\nother: |+\n  keep\n\n"
 	if string(out) != want {
 		t.Errorf("got\n%q\nwant\n%q", out, want)
-	}
-	docs := decodeAll(t, out)
-	if m, ok := docs[0].(map[string]any); !ok || m["b"] != "l1\nl2\n" {
-		t.Errorf("alias b = %v, want the new value", docs[0])
 	}
 }
 
@@ -554,7 +550,7 @@ func TestSetLiteral_ParserColumnOff(t *testing.T) {
 		{"content: !!str mit  \n", "$.content", "l1\n", "content: !!str |  \n  l1\n"},
 		{"content:\t|\n  mit\n", "$.content", "apache\n", "content:\t|\n  apache\n"},
 		{"content: !!str |\n  mit\n", "$.content", "apache\n", "content: !!str |\n  apache\n"},
-		{"content: &c mit  \nb: *c\n", "$.content", "apache", "content: &c apache  \nb: *c\n"},
+		{"content: &c mit  \nb: c\n", "$.content", "apache", "content: &c apache  \nb: c\n"},
 		{"- mit  \n", "$[0]", "apache", "- apache  \n"},
 		{"-\tmit\n", "$[0]", "apache", "-\tapache\n"},
 		{"mit: mit  \n", "$.mit", "apache", "mit: apache  \n"},
@@ -567,6 +563,39 @@ func TestSetLiteral_ParserColumnOff(t *testing.T) {
 		if string(out) != tt.want {
 			t.Errorf("%q: got %q, want %q", tt.src, out, tt.want)
 		}
+	}
+}
+
+// A value that an alias reads too is not replaced, since that would change
+// what is read there.
+func TestSetLiteral_RejectsValueReadThroughAlias(t *testing.T) {
+	for _, tt := range []struct {
+		name, src string
+		refused   bool
+	}{
+		{"alias after it", "a:\n  content: &c mit\nb: *c\n", true},
+		{"block scalar", "a:\n  content: &c |\n    mit\nb: [x, *c]\n", true},
+		{"with a tag", "a:\n  content: !!str &c mit\nb: *c\n", true},
+		{"in flow style", "a: {content: &c mit, b: *c}\n", true},
+		{"no alias", "a:\n  content: &c mit\nb: c\n", false},
+		{"alias of another anchor", "x: &d d\na:\n  content: &c mit\nb: *d\n", false},
+		{"alias of an earlier anchor of the name", "x: &c d\nb: *c\na:\n  content: &c mit\n", false},
+		{"alias of a later anchor of the name", "a:\n  content: &c mit\nx: &c d\nb: *c\n", false},
+		{"alias in another document", "a:\n  content: &c mit\n---\nx: &c d\nb: *c\n", false},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			out, err := SetLiteral([]byte(tt.src), 0, "$.a.content", "new")
+			if !tt.refused {
+				if err != nil || !strings.Contains(string(out), "&c new") {
+					t.Errorf("got %q, %v", out, err)
+				}
+				return
+			}
+			var refused *EditError
+			if !errors.As(err, &refused) || refused.Reason != "a.content is also read through an alias (*c)" {
+				t.Errorf("got %q, err = %v", out, err)
+			}
+		})
 	}
 }
 
