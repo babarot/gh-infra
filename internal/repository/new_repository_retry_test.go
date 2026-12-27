@@ -44,7 +44,7 @@ func TestNewRepositoryRunnerRetriesRunOnce(t *testing.T) {
 	inner := &notFoundRunner{failures: 2}
 	p := NewProcessor(inner, nil)
 	p.sleep = func(context.Context, time.Duration) error { return nil }
-	_, err := p.forNewRepository().runner.RunOnce(context.Background(), nil, "label", "create", "bug", "--repo", "o/r")
+	_, err := p.forNewRepository().runner.RunOnce(context.Background(), nil, "label", "create", "--repo", "o/r", "--", "bug")
 	if err != nil || inner.calls != 3 {
 		t.Errorf("err = %v after %d calls, want success on the third", err, inner.calls)
 	}

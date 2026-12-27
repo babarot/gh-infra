@@ -25,7 +25,10 @@ func TestIsWrite(t *testing.T) {
 		{[]string{"repo", "edit", "o/r", "--add-topic", "go"}, false, true},
 		{[]string{"repo", "view", "o/r", "--json", "name"}, false, false},
 		{[]string{"label", "create", "bug", "--repo", "o/r"}, false, true},
+		{[]string{"label", "create", "--repo", "o/r", "--color", "ff0000", "--", "list"}, false, true},
+		{[]string{"label", "delete", "--repo", "o/r", "--yes", "--", "--help"}, false, true},
 		{[]string{"label", "list", "--repo", "o/r"}, false, false},
+		{[]string{"pr", "view", "--repo", "o/r", "--json", "url", "--jq", ".url", "--", "-foo"}, false, false},
 		{[]string{"secret", "set", "TOKEN", "--repo", "o/r"}, true, true},
 	} {
 		if got := IsWrite(tt.args, tt.stdin); got != tt.want {

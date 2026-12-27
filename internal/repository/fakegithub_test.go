@@ -1151,14 +1151,69 @@ func (f *fakeGitHub) apiLabel(escaped, method string, body []byte) ([]byte, bool
 	return mustJSON(*l), true, nil
 }
 
+// ghLabelFlags are the flags of gh label's subcommands, by the name they are
+// read under. A value flag takes the next argument, whatever it starts with.
+var (
+	ghLabelValueFlags = map[string]string{
+		"--repo": "--repo", "-R": "--repo", "--color": "--color", "-c": "--color",
+		"--description": "--description", "-d": "--description", "--json": "--json", "--limit": "--limit",
+	}
+	ghLabelBoolFlags = map[string]string{"--yes": "--yes", "--force": "--force", "-f": "--force", "--help": "--help"}
+)
+
+// parseGHLabel reads the arguments of a gh label subcommand as gh does: one
+// that starts with a hyphen is a flag wherever it stands, unless it is the
+// value of the flag before it or comes after "--".
+func parseGHLabel(args []string) (flags map[string]string, names []string, err error) {
+	flags = map[string]string{}
+	for i := 0; i < len(args); i++ {
+		a := args[i]
+		if a == "--" {
+			return flags, append(names, args[i+1:]...), nil
+		}
+		if name, ok := ghLabelValueFlags[a]; ok {
+			i++
+			if i == len(args) {
+				return nil, nil, fmt.Errorf("flag needs an argument: %s", a)
+			}
+			flags[name] = args[i]
+			continue
+		}
+		if name, ok := ghLabelBoolFlags[a]; ok {
+			flags[name] = "true"
+			continue
+		}
+		if len(a) > 1 && a[0] == '-' {
+			return nil, nil, fmt.Errorf("unknown flag: %s", a)
+		}
+		names = append(names, a)
+	}
+	return flags, names, nil
+}
+
 func (f *fakeGitHub) labelCmd(args []string) ([]byte, bool, error) {
-	if repo, _ := fakeFlag(args, "--repo"); repo != f.fullName() {
+	flags, names, err := parseGHLabel(args[1:])
+	if err != nil {
+		return nil, false, err
+	}
+	if flags["--help"] != "" {
+		return []byte("USAGE\n"), false, nil // exits with 0
+	}
+	// Without --repo, gh takes the repository of the current directory.
+	if flags["--repo"] != f.fullName() {
 		return nil, false, errUnknown
+	}
+	want := 1
+	if args[0] == "list" {
+		want = 0
+	}
+	if len(names) != want {
+		return nil, false, fmt.Errorf("got the names %q, want %d", names, want)
 	}
 	f.labelTick()
 	switch args[0] {
 	case "list":
-		if j, _ := fakeFlag(args, "--json"); j != "name,color,description" {
+		if flags["--json"] != "name,color,description" {
 			return nil, false, errUnknown
 		}
 		// gh prints nothing, not [], when there are no labels
@@ -1168,22 +1223,21 @@ func (f *fakeGitHub) labelCmd(args []string) ([]byte, bool, error) {
 		}
 		return mustJSON(f.s.Labels), false, nil
 	case "create":
-		name := args[1]
+		name := names[0]
 		if f.findLabel(name) >= 0 {
 			return nil, false, fakeStatus(gh.ErrValidation, "label "+name+" already exists")
 		}
-		color, _ := fakeFlag(args, "--color")
-		color = strings.TrimPrefix(color, "#") // gh drops it
+		color := strings.TrimPrefix(flags["--color"], "#") // gh drops it
 		if !fakeColor.MatchString(color) {
 			return nil, false, fakeStatus(gh.ErrValidation, "color "+color)
 		}
-		desc, _ := fakeFlag(args, "--description")
+		desc := flags["--description"]
 		f.s.Labels = append(f.s.Labels, fakeLabel{Name: name, Color: color, Description: desc})
 		return nil, true, nil
 	case "delete":
-		i := f.findLabel(args[1])
-		if i < 0 || !slices.Contains(args, "--yes") {
-			return nil, false, fakeStatus(gh.ErrNotFound, "label "+args[1])
+		i := f.findLabel(names[0])
+		if i < 0 || flags["--yes"] == "" {
+			return nil, false, fakeStatus(gh.ErrNotFound, "label "+names[0])
 		}
 		f.s.Labels = append(f.s.Labels[:i], f.s.Labels[i+1:]...)
 		return nil, true, nil

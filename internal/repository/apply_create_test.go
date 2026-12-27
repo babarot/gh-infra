@@ -95,7 +95,7 @@ func TestApply_NothingAfterAFailedSettingOfTheCreate(t *testing.T) {
 	if results[0].Err == nil || errors.Is(results[0].Err, errRepoNotCreated) {
 		t.Errorf("create result = %v, want the setting's failure", results[0].Err)
 	}
-	if runner.ran("label create bug") || runner.ran("variable set ENV") {
+	if runner.ran("label create") || runner.ran("variable set ENV") {
 		t.Errorf("the rest ran: %q", runner.calls)
 	}
 	for _, r := range results[1:] {
@@ -108,7 +108,7 @@ func TestApply_NothingAfterAFailedSettingOfTheCreate(t *testing.T) {
 // A label that GitHub created with the repository is updated instead.
 func TestApply_DefaultLabelOnANewRepositoryIsUpdated(t *testing.T) {
 	repo, changes := newRepoChanges()
-	runner := &failRunner{fail: []string{"label create bug"}, msg: `label with name "bug" already exists; use --force to update its color and description`}
+	runner := &failRunner{fail: []string{"label create"}, msg: `label with name "bug" already exists; use --force to update its color and description`}
 	results := NewProcessor(runner, nil).Apply(context.Background(), changes, []*manifest.Repository{repo}, nil)
 
 	for _, r := range results {
@@ -125,7 +125,7 @@ func TestApply_DefaultLabelOnANewRepositoryIsUpdated(t *testing.T) {
 // so "already exists" is reported, not papered over.
 func TestApply_ExistingLabelOnAnOldRepositoryFails(t *testing.T) {
 	repo, changes := newRepoChanges()
-	runner := &failRunner{fail: []string{"label create bug"}, msg: `label with name "bug" already exists`}
+	runner := &failRunner{fail: []string{"label create"}, msg: `label with name "bug" already exists`}
 	results := NewProcessor(runner, nil).Apply(context.Background(), changes[1:2], []*manifest.Repository{repo}, nil)
 
 	if len(results) != 1 || results[0].Err == nil {

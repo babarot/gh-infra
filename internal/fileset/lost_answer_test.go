@@ -101,3 +101,30 @@ func TestApply_LostAnswer(t *testing.T) {
 		})
 	}
 }
+
+// openPRRunner answers gh pr create as gh does when the pull request is open.
+type openPRRunner struct{ *gh.MockRunner }
+
+func (r openPRRunner) RunOnce(ctx context.Context, body []byte, args ...string) ([]byte, error) {
+	out, err := r.MockRunner.RunOnce(ctx, body, args...)
+	if args[0] == "pr" {
+		return nil, errors.New("a pull request for this branch already exists")
+	}
+	return out, err
+}
+
+// gh takes a branch that starts with a hyphen for a flag, and shows its help
+// for --help, unless the branch comes after "--".
+func TestApply_OpenPullRequestOfABranchThatStartsWithAHyphen(t *testing.T) {
+	const url = "https://github.com/owner/repo/pull/1"
+	for _, branch := range []string{"sync", "-foo", "--help"} {
+		mock := newNoopGuardMock("new-tree")
+		mock.Responses["pr view --repo owner/repo --json url --jq .url -- "+branch] = []byte(url + "\n")
+		results := applyChanges(t, openPRRunner{mock},
+			[]Change{{Target: "owner/repo", Path: "f", Type: ChangeUpdate, Desired: "x"}},
+			ApplyOptions{FileSetID: "test", Via: manifest.ViaPullRequest, Branch: branch})
+		if results[0].PRURL != url {
+			t.Errorf("branch %q: PRURL = %q, want %q", branch, results[0].PRURL, url)
+		}
+	}
+}
