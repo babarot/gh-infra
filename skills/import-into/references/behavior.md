@@ -17,6 +17,8 @@ gh infra import my-org/my-project my-org/my-cli --into=repos/
   - branch protection of a branch that does not require pull requests: `required_reviews`, `dismiss_stale_reviews` and `require_code_owner_reviews` are not written (and are removed from a `Repository` manifest). If the defaults set `required_reviews`, the entry cannot take it back: import warns on `branch_protection.<pattern>` and plan will require pull requests. If only the defaults' `true` settings require them, `false` is written in the entry
 - inline `File` / `FileSet` entries: update manifest `content: |`
 - local-source file entries: update the local source file
+- content that several repositories receive: store a patch for the imported repository only; the others are not affected. In a FileSet with several repositories it goes to the `overrides` of the repository (`- repo` becomes `- name: repo` with `overrides:`), otherwise to the `patches:` of the entry
+- a `path` with placeholders is rendered for the repository, and shown rendered
 
 ## Repositories That Cannot Be Read
 
@@ -51,6 +53,6 @@ Repository setting changes are shown in normal plan output, not the diff viewer.
 ## Non-interactive
 
 - the confirmation needs a TTY; in CI or as an agent use `gh infra import --into=<path> --auto-approve`
-- `--auto-approve` writes with each file's default action (write / patch for shared sources / skip); `reconcile: create_only` files without patches, and files of a directory source shared by other FileSets, are skipped, not written
+- `--auto-approve` writes with each file's default action (write / patch for shared content / skip); `reconcile: create_only` files without patches, and files of a directory source that several repositories receive, are skipped, not written
 - without a TTY and without the flag, import fails before writing and suggests `--auto-approve`
 - `--auto-approve` without `--into` is an error

@@ -117,7 +117,7 @@ The confirmation needs a terminal, so in CI or from an AI agent pass `--auto-app
 gh infra import --into=repos/ --auto-approve
 ```
 
-The plan is still printed, then the changes are written with each file's default action, as if you confirmed without opening the diff viewer: `write` for a file used by one target, `patch` for a shared source, and `skip` for files that are skipped by default (for example `reconcile: create_only` files without patches, and files of a directory source shared by other FileSets, which are therefore not written). Without `--auto-approve` and without a terminal, import fails before writing anything and suggests the flag.
+The plan is still printed, then the changes are written with each file's default action, as if you confirmed without opening the diff viewer: `write` for content that one target receives, `patch` for content that several receive, and `skip` for files that are skipped by default (for example `reconcile: create_only` files without patches, and files of a directory source that several repositories receive, which are therefore not written). Without `--auto-approve` and without a terminal, import fails before writing anything and suggests the flag.
 
 ### `write` / `patch` / `skip`
 
@@ -127,8 +127,9 @@ The import diff viewer does not just let you approve or reject a file change. Fo
   - update the file's normal write-back target
   - inline entries update the manifest `content: |` block
   - source-backed entries update the local source file
+  - `patches:` the entry has are removed, since the content on GitHub has them applied
 - `patch`
-  - store the drift as a manifest patch under `patches:`
+  - store the drift as a manifest patch under `patches:`, for this repository only (see [Shared Content](#shared-content))
 - `skip`
   - do not apply that file change in this import run
 
@@ -136,20 +137,21 @@ The default action depends on the file shape:
 
 | File shape | Default | Allowed |
 |-----------|---------|---------|
-| Inline content | `write` | `write`, `skip` |
+| Inline content that one repository receives | `write` | `write`, `skip` |
 | Local source (single-use) | `write` | `write`, `patch`, `skip` |
-| Local source shared by multiple repos | `patch` | `write`, `patch`, `skip` |
+| Inline content or local source that several repositories receive | `patch` | `write`, `patch`, `skip` |
 | Existing `patches:` entry | `patch` | `write`, `patch`, `skip` |
 | File of a directory source (single-use) | `write` | `write`, `skip` |
-| File of a directory source shared by multiple FileSets | `skip` | `write`, `skip` |
+| File of a directory source that several repositories receive | `skip` | `write`, `skip` |
 | File of a directory source whose entry has `patches:` | skipped in plan | not shown in viewer |
 | Simple `<% .Repo.* %>` substitutions | `write`/`patch`/`skip` based on file shape | shown in viewer |
-| Files whose remote content cannot be safely written back to the template | skipped in plan | not shown in viewer |
+| Files whose remote content cannot be safely written back (see [Template-backed Files](#template-backed-files)) | `patch` where the rows above say `patch`, otherwise `skip` | `patch`, `skip` |
+| The same, where `patch` is not possible either: a file of a directory source, or inline content that one repository receives and without `patches:` | skipped in plan | not shown in viewer |
 | `github://` source | skipped in plan | not shown in viewer |
 
-This is especially useful for shared source files:
+This is especially useful for shared content:
 
-- the safe default is `patch`, so one repo's drift does not immediately rewrite the shared source
+- the safe default is `patch`, so one repo's drift does not change what the others receive
 - but if you intentionally want to update the shared source/template itself, switch that entry to `write`
 
 There are two kinds of skip behavior:
@@ -157,7 +159,7 @@ There are two kinds of skip behavior:
 - hard skip: the file cannot be written back safely, so it is shown only in the plan with a skip reason
 - default skip: the file is skipped by default, but you can press `Tab` in the diff viewer to switch to `write` or `patch`
 
-For example, files with `reconcile: create_only` default to `skip`, while files whose remote content cannot be safely written back to the template are hard-skipped.
+For example, files with `reconcile: create_only` default to `skip`, while files from a `github://` source are hard-skipped.
 
 ### Hard Skip vs Default Skip
 
@@ -177,8 +179,8 @@ In practice:
 - `reconcile: create_only` files are usually **default skip**
 - `github://` sources are always **hard skip**
 - template-backed files may be either:
-  - importable, if gh-infra can preserve placeholders and safely apply only the literal drift
-  - hard-skipped, if the remote file can no longer be mapped back to the original template without risk
+  - written back, if gh-infra can preserve placeholders and safely apply only the literal drift
+  - otherwise only stored as a patch: by default for shared content and entries with `patches:`, and with `Tab` for a local source of one repository. Inline content of one repository and files of a directory source are hard-skipped
 
 ### Template-Backed Files
 
@@ -188,23 +190,28 @@ Instead, gh-infra:
 
 1. renders the local template for the target repository
 2. compares that rendered content with the GitHub file
-3. tries to reconstruct updated template source while preserving the original placeholders
+3. if they differ, tries to reconstruct updated template source while preserving the original placeholders
+
+A template that GitHub has as rendered has no change. A `path` with placeholders is rendered in the same way, and the plan shows the rendered path. A file whose rendered path `plan` would refuse, such as `../f`, is skipped.
+
+A patch is made against the rendered content, as `plan` and `apply` apply it, so `patch` does not need step 3.
 
 This means simple cases can be imported safely. For example:
 
 - `module github.com/<% .Repo.FullName %>` can stay templated while nearby literal lines such as `go 1.26.1` are updated
 - `/<% .Repo.Name %>` can still be preserved if only the surrounding punctuation changes in a safe way
 
-However, gh-infra hard-skips a template-backed file when the remote file no longer has a structure that can be safely mapped back to the original template. Typical examples are:
+However, gh-infra does not offer `write` for a template-backed file when the remote file no longer has a structure that can be safely mapped back to the original template. Typical examples are:
 
 - the remote file removed or rewrote the placeholder-backed lines entirely
 - the remote file changed placeholder-derived content in a way that is ambiguous to reverse
 - the template uses unsupported control flow or complex template syntax
+- the remote file has `<%` in it, which would be read as template syntax (this also applies to a file that is not a template)
 
 So the rule of thumb is:
 
-- if placeholders are still recognizable and only literal drift changed, import can usually proceed
-- if the remote file effectively stopped looking like the original template, gh-infra hard-skips it
+- if placeholders are still recognizable and only literal drift changed, `write` is usually possible
+- if the remote file effectively stopped looking like the original template, only `patch` is left
 
 For implementation details and exact safety rules, see [Import Into Manifests](../internals/import-into/).
 
@@ -240,7 +247,7 @@ The same goes for a branch that does not require pull requests while the default
 
 | Source | Reason |
 |--------|--------|
-| Files whose remote content cannot be safely written back to the template | The remote content cannot be mapped back to the original template source without risking an incorrect rewrite |
+| Files of a directory source, and inline content of one repository, whose remote content cannot be safely written back | The remote content cannot be mapped back to the original template source without risking an incorrect rewrite, or has `<%` in it, and there is no place for a patch |
 | Files from GitHub source (`source: github://...`) | No local file to write back to |
 | Settings, inline content and patches that the manifest would not hold correctly | See [Changes That Cannot Be Written](#changes-that-cannot-be-written) |
 | Secrets, of the repository and of its environments | GitHub API does not return secret values; local values are preserved |
@@ -287,14 +294,38 @@ Write such a setting by hand. Until then, the next import shows the warning agai
 
 A change to inline content or to `patches:` that cannot be written is skipped, with its reason in the plan. When the change can also be written to a local source file, it is skipped by default and `Tab` selects `write`. The command still ends with exit code 0.
 
-### Shared Source Files
+### Shared Content
 
-When a source file is shared across multiple repositories in a FileSet, the default import action is `patch`, not `write`.
+Content is shared when more than one file of your repositories receives it: a `FileSet` entry with several repositories (inline or with a `source`), or a local source that several entries or overrides use. Its default import action is `patch`, not `write`.
+
+Import writes the patch where it reaches the imported repository only. For an entry of a `FileSet` with several repositories, that is an [override](../../resources/fileset/overrides/) of the repository, since the `patches:` of an entry in `files` apply to all of them:
+
+```yaml
+spec:
+  repositories:
+    - name: my-cli          # was: - my-cli
+      overrides:
+        - path: .golangci.yml
+          patches:
+            - |
+              --- a/.golangci.yml
+              +++ b/.golangci.yml
+              @@ -1,2 +1,2 @@
+               version: "2"
+              -timeout: 5m
+              +timeout: 10m
+    - my-app
+  files:
+    - path: .golangci.yml
+      source: ./golangci.yml
+```
 
 This means:
 
 - by default, drift from one repository is captured in manifest patches
-- the shared source file is left unchanged
-- other repositories are not affected immediately
+- the shared content is left unchanged, and `plan` shows nothing for the other repositories
+- a comment after a repository listed by its name alone is lost when the name becomes a mapping
 
-If you intentionally want to make the shared source authoritative and propagate that change, switch the entry to `write` in the diff viewer.
+If you intentionally want to make the content on GitHub authoritative for all of them, switch the entry to `write` in the diff viewer. The viewer then says how many files it changes. Choose `write` for one repository only: `write` for two with different content, or `write` for one and `patch` for another, is refused before anything is written. Existing patches of other files made for the old content may no longer apply, which the next `plan` reports.
+
+Import knows only the manifests under the `--into` path. A source that manifests elsewhere use too is not seen as shared.

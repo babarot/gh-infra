@@ -81,10 +81,7 @@ func (d *ImportDiff) DiffEntries() []ui.DiffEntry {
 				PatchTarget:    c.DisplayPathForMode(importer.WritePatch),
 			}
 			for _, w := range c.Warnings {
-				entry.Icon = ui.IconWarning
-				if entry.Current != "" {
-					entry.Current += "\n# " + w
-				}
+				entry.WriteCurrent += "\n# " + w
 			}
 			entries = append(entries, entry)
 		}

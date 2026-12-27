@@ -79,7 +79,8 @@ The file is still importable, but gh-infra chooses `skip` as the safest default 
 Typical examples:
 
 - `reconcile: create_only`
-- a file of a directory source that other FileSets share: it cannot be patched (see below), and writing it changes the shared file
+- a file of a directory source that several repositories receive: it cannot be patched (see below), and writing it changes the shared file
+- a file with a local source of its own (not a directory) whose remote content cannot be safely mapped back to the template, or has `<%` in it: it can only be patched
 
 In this case:
 
@@ -102,12 +103,16 @@ Typical examples:
 - `github://` source
 - directory-expanded patch target that cannot be reconstructed
 - a file of an override whose `files` entry has patches, when GitHub matches the content before those patches: the override cannot remove them
-- template-backed file whose remote content cannot be safely mapped back to the original template
+- inline content of one repository, or a file of a directory source, whose remote content cannot be safely mapped back to the template or has `<%` in it: there is no place for a patch
 - inline content, or a patch, that the manifest would not hold correctly (see below), when no other write mode is left
 
 ## Where Changes Are Written
 
 Inline content and patches are written to the entry as the manifest lists it: `spec.files[i]`, or `spec.repositories[r].overrides[i]` for a file an override applies to. Positions are counted before directory sources are expanded.
+
+The `patches` of an entry in `spec.files` apply to every repository of the `FileSet`. When there are several, a patch for one is written to a new entry in the `overrides` of that repository, with only `path` and `patches`; content and source are inherited. The patch is made against the content before the entry's own patches, which it replaces.
+
+Writing the content (`WriteSource`, `WriteInline`) of an entry that has `patches` removes them, since the content on GitHub has them applied.
 
 A file expanded from a directory source has no patch target, since the `patches` of a directory entry apply to every file in it. It can only be written to its local file or skipped.
 
@@ -155,8 +160,9 @@ It works like this:
 2. keep trace information about which rendered segments came from:
    - literals
    - placeholders
-3. compare the rendered local content with the remote GitHub content
-4. reconstruct updated template source by:
+3. compare the rendered local content, with its patches applied, with the remote GitHub content; when they are equal there is no change
+4. compare them line by line: a line that is the same keeps its template source
+5. in the lines that changed, reconstruct updated template source by:
    - preserving the original placeholder source
    - allowing safe literal drift around those placeholders
 
@@ -182,11 +188,13 @@ Examples:
 
 ### What is considered unsafe
 
-gh-infra hard-skips template-backed files when the reverse mapping would be ambiguous or structurally risky.
+gh-infra does not write a template-backed file when the reverse mapping would be ambiguous or structurally risky. A placeholder in the wrong place would look right for the imported repository, and be wrong for the others.
 
 Examples:
 
 - the remote file removed the placeholder-backed line entirely
+- the placeholder value could be in more than one place of the changed lines
+- lines that render to the same text as the placeholder-backed line were removed
 - the remote file rewrote the line into a different shape that no longer clearly corresponds to the template
 - the template contains unsupported control flow such as:
   - `<% if %>`
@@ -194,9 +202,13 @@ Examples:
   - `<% with %>`
 - the remote change would require inventing a new placeholder or guessing how to rewrite the template
 
-This is why a heavily diverged `Makefile` may still hard-skip even when a simpler `go.mod` no longer does.
+GitHub's content does not always tell where a placeholder was. When lines with the same text as a placeholder-backed line were added or moved, the placeholder can end up on the wrong one. Review the source after choosing `write` for a shared template.
 
-## Why Some Template Files Import and Others Hard-Skip
+This is why a heavily diverged `Makefile` may not be written back even when a simpler `go.mod` is.
+
+A patch does not need the reverse mapping: it is made against the rendered content, which is also what `plan` applies it to. So `patch` stays available where the file shape allows it.
+
+## Why Some Template Files Can Be Written Back and Others Cannot
 
 The distinction is not “uses template syntax” vs “does not use template syntax”.
 
@@ -206,8 +218,8 @@ The real distinction is:
 
 So:
 
-- a template-backed file may still be importable
-- another template-backed file may hard-skip
+- one template-backed file may be written back
+- another may only be patched or skipped
 
 For example:
 
@@ -220,17 +232,17 @@ Simple `.Repo.*` placeholders are derived from repository identity, so they are 
 
 `.Vars.*` is different because its values come from manifest-managed variables.
 
-At the moment, gh-infra does **not** treat changed `.Vars.*` values as safely reversible during import. If the remote file implies a changed `.Vars.*` value, import prefers to hard-skip rather than guess how the manifest variable should be rewritten.
+At the moment, gh-infra does **not** treat changed `.Vars.*` values as safely reversible during import. If the remote file implies a changed `.Vars.*` value, import does not offer `write` rather than guess how the manifest variable should be rewritten.
 
 This is an intentional safety choice.
 
 ## Shared Sources and Patches
 
-When a local source file is shared across multiple repositories, `import --into` prefers `patch` by default.
+When several files of repositories receive the same content (a local source, or the inline content of an entry), `import --into` prefers `patch` by default. It counts what each repository receives after overrides, so an entry counts once for each repository of its `FileSet`.
 
 Why:
 
-- writing the shared source directly would affect other repositories
+- writing the shared content directly would affect other repositories
 - patching captures drift for just the current repository
 
 So the planner distinguishes:

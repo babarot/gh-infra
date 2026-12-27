@@ -124,6 +124,7 @@ type Change struct {
 	WriteCurrent       string             // current content for write mode
 	PatchCurrent       string             // current content for patch mode
 	Desired            string             // GitHub content
+	WriteDesired       string             // what write mode writes, when it is not Desired (a template)
 	WriteMode          WriteMode          // effective write mode selected for write-back
 	SuggestedWriteMode WriteMode          // planner-chosen default write mode
 	AvailableModes     []WriteMode        // write modes the importer can support for this change
@@ -132,14 +133,33 @@ type Change struct {
 	DocIndex           int
 	YAMLPath           string              // write action YAML path, e.g. $.spec.files[0].content
 	PatchYAMLPath      string              // patch action YAML path, e.g. $.spec.files[0]
+	PatchOverride      *PatchOverride      // set when the patch goes to a new override of the repository
 	PatchContent       string              // generated patch content (WritePatch only)
+	StalePatches       string              // YAML path of the patches that write mode removes, since Desired has them applied
+	ContentID          string              // where the content is written, the same for every file that shares it
 	PatchEntry         *manifest.FileEntry // original FileEntry for WritePatch (to reconstruct with patches)
 	CreateOnly         bool                // true when reconcile/create_only is set on the file entry
 	DefaultSkipReason  string              // why the change is skipped unless the user picks an action
 	HasExistingPatches bool                // true when the manifest entry already had patches
 	Reason             string              // skip reason
-	Unwritable         bool                // GitHub differs, but no write mode can write it safely
+	Unwritable         bool                // GitHub differs, or cannot be compared, and no write mode can write it safely
 	Warnings           []string
+}
+
+// PatchOverride is an override that patch mode adds to a repository of a
+// FileSet, so that the patch does not reach the other repositories.
+type PatchOverride struct {
+	Repo         string // the repository's name in spec.repositories
+	Path         string // the path of the entry in spec.files, as written
+	HasOverrides bool   // the repository has overrides already
+}
+
+// contentToWrite returns what write mode writes.
+func (c Change) contentToWrite() string {
+	if c.WriteDesired != "" {
+		return c.WriteDesired
+	}
+	return c.Desired
 }
 
 // CurrentForMode returns the current content shown for the given write mode.

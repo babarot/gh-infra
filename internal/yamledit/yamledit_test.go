@@ -683,3 +683,37 @@ metadata:
 		})
 	}
 }
+
+func TestAppend(t *testing.T) {
+	item := goyaml.MapSlice{{Key: "path", Value: "b"}, {Key: "patches", Value: []string{"p"}}}
+	for name, tt := range map[string]struct{ data, want string }{
+		"block": {
+			"# top\nr:\n  - name: x\n    list:\n      - path: a # first\n  - y\n---\nk: v\n",
+			"# top\nr:\n  - name: x\n    list:\n      - path: a # first\n      - path: b\n        patches:\n        - p\n  - y\n---\nk: v\n",
+		},
+		"flow": {
+			"r: [{name: x, list: [{path: a}]}, y]\n",
+			"r: [{name: x, list: [{path: a}, {path: b, patches: [p]}]}, y]\n",
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			got, err := Append([]byte(tt.data), 0, "$.r[0].list", item)
+			if err != nil || string(got) != tt.want {
+				t.Errorf("err = %v, got\n%s\nwant\n%s", err, got, tt.want)
+			}
+		})
+	}
+	for name, data := range map[string]string{
+		"not a list":                     "r:\n  - list: a\n",
+		"an anchor":                      "r:\n  - list: &l [a]\n",
+		"an alias":                       "l: &l [a]\nr:\n  - list: *l\n",
+		"block at the end of a document": "r:\n  - list:\n      - |\n        a\n---\nk: v\n",
+	} {
+		t.Run(name, func(t *testing.T) {
+			got, err := Append([]byte(data), 0, "$.r[0].list", "b")
+			if _, ok := errors.AsType[*EditError](err); !ok {
+				t.Errorf("err = %v, want an EditError; got\n%s", err, got)
+			}
+		})
+	}
+}
