@@ -1166,6 +1166,7 @@ func (p *Processor) fetchRuleset(ctx context.Context, owner, name string, id int
 		case "required_status_checks":
 			var params struct {
 				StrictRequiredStatusChecksPolicy bool `json:"strict_required_status_checks_policy"`
+				DoNotEnforceOnCreate             bool `json:"do_not_enforce_on_create"`
 				RequiredStatusChecks             []struct {
 					Context       string `json:"context"`
 					IntegrationID int    `json:"integration_id"`
@@ -1174,6 +1175,7 @@ func (p *Processor) fetchRuleset(ctx context.Context, owner, name string, id int
 			if err := json.Unmarshal(env.Parameters, &params); err == nil {
 				sc := &CurrentRulesetStatusChecks{
 					StrictRequiredStatusChecksPolicy: params.StrictRequiredStatusChecksPolicy,
+					DoNotEnforceOnCreate:             params.DoNotEnforceOnCreate,
 				}
 				for _, c := range params.RequiredStatusChecks {
 					sc.Contexts = append(sc.Contexts, CurrentRulesetStatusCheck{

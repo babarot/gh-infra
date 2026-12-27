@@ -118,7 +118,7 @@ GitHub replaces the whole ruleset on update, so gh-infra reads the current rules
 
 - `target`, `enforcement`, `bypass_actors`, and `conditions`
 - rules the manifest does not mention, including rule types gh-infra does not model (such as `merge_queue` or `commit_message_pattern`)
-- parameters the manifest does not set, including ones gh-infra does not model (such as `required_status_checks.do_not_enforce_on_create`)
+- parameters the manifest does not set, including ones gh-infra does not model (such as `pull_request.required_reviewers`)
 
 `plan` compares only what the manifest sets, which is what `apply` changes.
 
@@ -214,6 +214,7 @@ Require specific CI checks to pass:
 rules:
   required_status_checks:
     strict_required_status_checks_policy: true
+    do_not_enforce_on_create: true
     contexts:
       - context: "ci/test"
         app: github-actions
@@ -223,10 +224,11 @@ rules:
 | Field | Type | Description |
 |-------|------|-------------|
 | `strict_required_status_checks_policy` | bool | Require branch to be up to date before merging |
+| `do_not_enforce_on_create` | bool | Allow a branch or tag to be created when its commit has not passed the checks |
 | `contexts[].context` | string | Name of the required status check |
 | `contexts[].app` | string | *(optional)* GitHub App slug that must provide this check. Omit to accept any provider |
 
-GitHub requires both `contexts` and `strict_required_status_checks_policy`. When the rule is created, the ones you leave out are sent as no checks and `false`. On an existing rule, leaving out either keeps the current value. Set `required_status_checks: false` to remove the rule.
+GitHub requires both `contexts` and `strict_required_status_checks_policy`. When the rule is created, the ones you leave out are sent as no checks and `false`; `do_not_enforce_on_create` left out is not sent, and GitHub enforces the checks on creation. On an existing rule, leaving out any of them keeps the current value. Set `required_status_checks: false` to remove the rule.
 
 ### Toggle Rules
 

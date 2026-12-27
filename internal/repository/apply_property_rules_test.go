@@ -378,6 +378,20 @@ func TestApplyPropertiesBranchProtectionAndRulesets(t *testing.T) {
 				Contexts:                         []manifest.RulesetStatusCheck{{Context: "ci", App: "ci"}, {Context: "lint"}},
 			}},
 		}}}},
+		{name: "do not enforce on create turned off", spec: manifest.RepositorySpec{Rulesets: []manifest.Ruleset{{
+			Name: "protect-main", Rules: manifest.RulesetRules{RequiredStatusChecks: &manifest.RulesetStatusChecks{DoNotEnforceOnCreate: bptr(false)}},
+		}}}},
+		{name: "do not enforce on create as on GitHub", noPlan: true, spec: manifest.RepositorySpec{Rulesets: []manifest.Ruleset{{
+			Name: "protect-main", Rules: manifest.RulesetRules{RequiredStatusChecks: &manifest.RulesetStatusChecks{DoNotEnforceOnCreate: bptr(true)}},
+		}}}},
+		{name: "a new status checks rule that does not enforce on create", spec: manifest.RepositorySpec{Rulesets: []manifest.Ruleset{{
+			Name: "release-lines", Target: ptr("branch"), Enforcement: ptr("active"),
+			Conditions: &manifest.RulesetConditions{RefName: &manifest.RulesetRefCondition{Include: []string{"refs/heads/release/*"}}},
+			Rules: manifest.RulesetRules{RequiredStatusChecks: &manifest.RulesetStatusChecks{
+				DoNotEnforceOnCreate: bptr(true),
+				Contexts:             []manifest.RulesetStatusCheck{{Context: "ci", App: "ci"}},
+			}},
+		}}}},
 		{name: "rulesets authoritative", recon: &manifest.RepositoryReconcile{Rulesets: authoritative},
 			spec: manifest.RepositorySpec{Rulesets: []manifest.Ruleset{{Name: "protect-main", Enforcement: ptr("active")}}}},
 		{name: "archive with a ruleset and a protection", spec: manifest.RepositorySpec{

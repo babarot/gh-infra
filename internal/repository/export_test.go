@@ -251,6 +251,7 @@ func TestToManifest_Rulesets(t *testing.T) {
 					},
 					RequiredStatusChecks: &CurrentRulesetStatusChecks{
 						StrictRequiredStatusChecksPolicy: true,
+						DoNotEnforceOnCreate:             true,
 						Contexts: []CurrentRulesetStatusCheck{
 							{Context: "ci/test", IntegrationID: 123},
 						},
@@ -294,6 +295,7 @@ func TestToManifest_Rulesets(t *testing.T) {
 		t.Fatal("expected required_status_checks rule")
 	}
 	assertBoolPtr(t, "strict", rs.Rules.RequiredStatusChecks.StrictRequiredStatusChecksPolicy, true)
+	assertBoolPtr(t, "do_not_enforce_on_create", rs.Rules.RequiredStatusChecks.DoNotEnforceOnCreate, true)
 	if len(rs.Rules.RequiredStatusChecks.Contexts) != 1 {
 		t.Fatalf("expected 1 status check context, got %d", len(rs.Rules.RequiredStatusChecks.Contexts))
 	}

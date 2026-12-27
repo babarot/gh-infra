@@ -95,6 +95,7 @@ spec:
           allowed_merge_methods: [squash]
         required_status_checks:
           strict_required_status_checks_policy: true
+          do_not_enforce_on_create: true
           contexts:
             - context: ci
               app: github-actions

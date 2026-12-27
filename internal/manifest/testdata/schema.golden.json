@@ -1654,6 +1654,9 @@
               },
               "type": "array"
             },
+            "do_not_enforce_on_create": {
+              "type": "boolean"
+            },
             "strict_required_status_checks_policy": {
               "type": "boolean"
             }

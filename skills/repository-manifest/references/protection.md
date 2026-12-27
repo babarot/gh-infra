@@ -91,6 +91,7 @@ Use `fnmatch`-style patterns. Special values: `~DEFAULT_BRANCH`, `~ALL`.
 - GitHub returns a ruleset's `bypass_actors` only to a token with write access to it (Administration: write) and leaves the key out otherwise, which is not "no actor": when the manifest sets `bypass_actors` for that ruleset `plan` fails the repository (`cannot read bypass_actors of ruleset "x" of org/repo`); when it leaves them out, plan works with a read-only token. `import` leaves them out and reports `rulesets.<name>.bypass_actors`, `import --into` keeps the manifest's with a warning
 - remove with `bypass_actors: []`, a toggle or `update` set to `false`, `pull_request: false`, `required_status_checks: false`
 - `pull_request` parameters left out are `0` / `false`, and `required_status_checks` ones are no checks / `false`, only when the rule is created
+- `required_status_checks.do_not_enforce_on_create`: `true` lets a branch or tag be created when its commit has not passed the checks; left out, it is not sent (a new rule enforces them, an existing one keeps its value)
 - `pull_request.allowed_merge_methods`: a non-empty list of `merge`, `squash`, `rebase`, each once; compared as a set; left out, it is not sent (a new rule allows all three, an existing one keeps its list)
 - set `enforcement` explicitly to keep a ruleset enforced; a UI change to an omitted field is not reverted
 
