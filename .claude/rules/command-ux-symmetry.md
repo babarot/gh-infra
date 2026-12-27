@@ -81,8 +81,8 @@ however it likes. The terminal-width budget for wrapping is
 `termWidth * errorReportWidthRatio / 100` (currently 85%), leaving a right margin.
 
 Both `Printer.ErrorReport` (block form for plan/import/import --into) and
-`Printer.PrintResult` with `IconError` (tabular form for apply) route through
-this primitive. Any new rendering path that emits error detail must do the
+`Printer.PrintResult` with `IconError` or `IconNotApplied` (tabular form for
+apply) route through this primitive. Any new rendering path that emits error detail must do the
 same — do not open-code a `strings.ReplaceAll(detail, "\n", ...)` or call
 `wrapByWords` directly. That is how the apply command silently shipped
 un-wrapped error output for long API messages until a round-trip audit caught

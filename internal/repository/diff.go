@@ -459,14 +459,18 @@ func Diff(ctx context.Context, desired *manifest.Repository, current *CurrentSta
 	changes = append(changes, diffRepoSettings(name, desired, current)...)
 	changes = append(changes, diffFeatures(name, desired, current)...)
 	changes = append(changes, diffMergeStrategy(name, desired, current)...)
-	changes = append(changes, diffBranchProtection(name, desired, current)...)
+	if !waitsForCommits(desired, current) {
+		changes = append(changes, diffBranchProtection(name, desired, current)...)
+	}
 	changes = append(changes, diffRulesets(ctx, name, desired, current, opt.Resolver)...)
 	changes = append(changes, diffSecrets(name, desired, current, opt.ForceSecrets)...)
 	changes = append(changes, diffVariables(name, desired, current)...)
 	changes = append(changes, diffEnvironments(name, desired, current, opt.ForceSecrets)...)
 	// After the environments: enabling a workflow site lets GitHub create
 	// its github-pages environment, which a declared one then is already.
-	changes = append(changes, diffPages(name, desired, current)...)
+	if !waitsForCommits(desired, current) || current.Pages.Enabled {
+		changes = append(changes, diffPages(name, desired, current)...)
+	}
 	changes = append(changes, diffLabels(name, desired, current, manifest.LabelsReconcileMode(desired.Reconcile, desired.Spec.LabelSync))...)
 	changes = append(changes, diffAutolinks(name, desired, current)...)
 	changes = append(changes, diffMilestones(name, desired, current)...)
@@ -517,6 +521,39 @@ func diffNew(ctx context.Context, desired *manifest.Repository, empty *CurrentSt
 	return changes
 }
 
+// waitsForCommits reports whether what needs a branch is left to a later
+// plan: the repository has no commits, as one GitHub has just made. GitHub
+// refuses to protect a branch that does not exist, and a refused change keeps
+// the FileSets that would make the branch from being applied (ADR-023). An
+// archived repository gets no change at all (archivedChangesError).
+func waitsForCommits(desired *manifest.Repository, current *CurrentState) bool {
+	readOnly := current.Archived && (desired.Spec.Archived == nil || *desired.Spec.Archived)
+	return current.NoCommits && !readOnly
+}
+
+// waitingForCommitsNotes says what waitsForCommits leaves out, as CreateNotes
+// says it for a repository that does not exist yet.
+func waitingForCommitsNotes(desired *manifest.Repository, current *CurrentState) []string {
+	if !waitsForCommits(desired, current) {
+		return nil
+	}
+	notes := branchProtectionCreateNotes(desired)
+	if !current.Pages.Enabled {
+		notes = append(notes, pagesCreateNotes(desired)...)
+	}
+	return notes
+}
+
+// branchProtectionCreateNotes says that a repository without a branch gets
+// its branch protection from a later plan.
+func branchProtectionCreateNotes(desired *manifest.Repository) []string {
+	var notes []string
+	for _, bp := range desired.Spec.BranchProtection {
+		notes = append(notes, fmt.Sprintf("branch protection for %s is applied by a later plan, once the branch exists", bp.Pattern))
+	}
+	return notes
+}
+
 // CreateNotes explains how creating a repository that does not exist yet
 // differs from what its plan shows: GitHub creates default labels, so one
 // with the name of a declared label is updated instead of created; and what
@@ -528,9 +565,7 @@ func CreateNotes(desired *manifest.Repository) []string {
 	if len(desired.Spec.Labels) > 0 {
 		notes = append(notes, "a label named like one of GitHub's default labels is updated instead of created")
 	}
-	for _, bp := range desired.Spec.BranchProtection {
-		notes = append(notes, fmt.Sprintf("branch protection for %s is applied by a later plan, once the branch exists", bp.Pattern))
-	}
+	notes = append(notes, branchProtectionCreateNotes(desired)...)
 	notes = append(notes, environmentCreateNotes(desired)...)
 	notes = append(notes, pagesCreateNotes(desired)...)
 	// Whether GitHub offers secret scanning on a repository that is not

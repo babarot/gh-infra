@@ -25,7 +25,7 @@ Behavior:
 - No site on GitHub (GET 404) → plan shows `+ pages` (create); apply POSTs `build_type` (+ `source`), then PUTs `cname` / `https_enforced`.
 - gh-infra never disables a site (no DELETE). Removing `pages` from the manifest leaves the site alone.
 - A workflow site still reports its last `source`; gh-infra ignores it and import does not write it.
-- A repository created by the same apply: Pages is enabled by the next plan (create note).
+- A repository without commits (created by the same apply, or existing): Pages is enabled by the next plan once it has commits (plan note).
 
 Validation traps:
 - validate: `legacy` without `source`, or `source` without `build_type: legacy` → error. `cname` must be lowercase (GitHub may store another form, which would never converge).

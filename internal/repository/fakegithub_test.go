@@ -63,6 +63,10 @@ type fakeGitHub struct {
 	loseAnswers bool
 	// lost records the writes whose answer was lost.
 	lost []string
+	// refuse, when set, is asked for each write: GitHub answers the ones it
+	// returns true for with 403 and changes nothing. onRefuse is called then.
+	refuse   func(cmd string) bool
+	onRefuse func()
 }
 
 // labelTick counts a label command toward defaultLabelsAfter, and makes the
@@ -355,7 +359,7 @@ func (f *fakeGitHub) handle(body []byte, args []string) ([]byte, error) {
 	var before []byte
 	readOnly := f.s.Repo.Archived && !strings.HasPrefix(cmd, "repo unarchive ")
 	unknown := f.created && f.unknownWrites > 0 && f.aboutRepository(args)
-	if readOnly || unknown {
+	if readOnly || unknown || f.refuse != nil {
 		before, _ = json.Marshal(f.s)
 	}
 	if f.missing && f.aboutRepository(args) && !strings.HasPrefix(cmd, "repo create ") {
@@ -377,6 +381,16 @@ func (f *fakeGitHub) handle(body []byte, args []string) ([]byte, error) {
 		f.s = fakeState{}
 		_ = json.Unmarshal(before, &f.s)
 		return nil, fakeStatus(gh.ErrForbidden, "Repository was archived so is read-only")
+	}
+	if err == nil && wrote && f.refuse != nil && f.refuse(cmd) {
+		wasMissing := strings.HasPrefix(cmd, "repo create ")
+		f.s = fakeState{}
+		_ = json.Unmarshal(before, &f.s)
+		if wasMissing {
+			f.missing, f.created = true, false
+		}
+		f.onRefuse()
+		return nil, fakeStatus(gh.ErrForbidden, "Resource not accessible")
 	}
 	if err == nil && wrote {
 		f.writes = append(f.writes, cmd)

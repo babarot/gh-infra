@@ -94,14 +94,13 @@ func TestApply_ArchivesLast(t *testing.T) {
 }
 
 // A repository with a failed change or FileSet is not archived, so the next
-// apply can still fix it; the archive is reported as failed.
+// apply can still fix it; the archive is reported as not applied.
 func TestApply_DoesNotArchiveAfterAFailure(t *testing.T) {
 	for _, tt := range []struct {
-		name string
-		fail string
+		name, fail, want string
 	}{
-		{"repository change", "repo edit o/r --description"},
-		{"FileSet", "repo view o/r --json defaultBranchRef"},
+		{"repository change", "repo edit o/r --description", "not applied: repository description failed"},
+		{"FileSet", "repo view o/r --json defaultBranchRef", "not applied: file "},
 	} {
 		for _, stream := range []bool{false, true} {
 			runner := &orderRunner{fail: []string{tt.fail}}
@@ -118,8 +117,8 @@ func TestApply_DoesNotArchiveAfterAFailure(t *testing.T) {
 					archiveErr = r.Err
 				}
 			}
-			if !errors.Is(archiveErr, errNotArchived) {
-				t.Errorf("%s, stream=%v: archive result = %v, want %v", tt.name, stream, archiveErr, errNotArchived)
+			if archiveErr == nil || !strings.HasPrefix(archiveErr.Error(), tt.want) {
+				t.Errorf("%s, stream=%v: archive result = %v, want %v", tt.name, stream, archiveErr, tt.want)
 			}
 		}
 	}

@@ -18,6 +18,7 @@ type failRunner struct {
 	calls []string
 	fail  []string
 	msg   string
+	err   error // the failure instead of msg
 }
 
 func (r *failRunner) Run(ctx context.Context, args ...string) ([]byte, error) {
@@ -27,6 +28,9 @@ func (r *failRunner) Run(ctx context.Context, args ...string) ([]byte, error) {
 	r.mu.Unlock()
 	for _, f := range r.fail {
 		if strings.HasPrefix(cmd, f) {
+			if r.err != nil {
+				return nil, r.err
+			}
 			return nil, errors.New(r.msg)
 		}
 	}
@@ -75,15 +79,15 @@ func TestApply_NothingAfterAFailedCreate(t *testing.T) {
 		t.Fatalf("results = %+v", results)
 	}
 	for _, r := range results[1:] {
-		if !errors.Is(r.Err, errNotApplied) {
-			t.Errorf("%s: err = %v, want %v", r.Change.Field, r.Err, errNotApplied)
+		if !errors.Is(r.Err, ErrNotApplied) {
+			t.Errorf("%s: err = %v, want %v", r.Change.Field, r.Err, ErrNotApplied)
 		}
 	}
 }
 
-// When the repository was created but a setting after it failed, the rest
-// still applies to the repository that exists.
-func TestApply_RestAfterAFailedSetting(t *testing.T) {
+// When the repository was created but a setting after it failed, the rest is
+// left to the next apply, which finds a repository that exists.
+func TestApply_NothingAfterAFailedSettingOfTheCreate(t *testing.T) {
 	repo, changes := newRepoChanges()
 	runner := &failRunner{fail: []string{"repo edit o/r --add-topic"}, msg: "boom"}
 	results := NewProcessor(runner, nil).Apply(context.Background(), changes, []*manifest.Repository{repo}, nil)
@@ -91,8 +95,13 @@ func TestApply_RestAfterAFailedSetting(t *testing.T) {
 	if results[0].Err == nil || errors.Is(results[0].Err, errRepoNotCreated) {
 		t.Errorf("create result = %v, want the setting's failure", results[0].Err)
 	}
-	if !runner.ran("label create bug") || !runner.ran("variable set ENV") {
-		t.Errorf("the rest did not run: %q", runner.calls)
+	if runner.ran("label create bug") || runner.ran("variable set ENV") {
+		t.Errorf("the rest ran: %q", runner.calls)
+	}
+	for _, r := range results[1:] {
+		if !r.NotApplied() {
+			t.Errorf("%s: err = %v, want %v", r.Change.Field, r.Err, ErrNotApplied)
+		}
 	}
 }
 

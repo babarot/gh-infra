@@ -65,8 +65,8 @@ type ChangedSince struct {
 	Total    int    `json:"total"`
 }
 
-// Summary counts the entries in Document.Changes. Applied, Failed and
-// Skipped are set only by apply.
+// Summary counts the entries in Document.Changes. Applied, Failed,
+// Skipped and NotApplied are set only by apply.
 type Summary struct {
 	Create  int  `json:"create"`
 	Update  int  `json:"update"`
@@ -74,6 +74,9 @@ type Summary struct {
 	Applied *int `json:"applied,omitempty"`
 	Failed  *int `json:"failed,omitempty"`
 	Skipped *int `json:"skipped,omitempty"`
+	// NotApplied counts the changes not tried because an earlier change to
+	// their repository failed.
+	NotApplied *int `json:"not_applied,omitempty"`
 }
 
 // ChangeEntry is one planned change: a repository setting, a grouped
@@ -133,9 +136,10 @@ type Message struct {
 
 // Apply statuses.
 const (
-	statusApplied = "applied"
-	statusFailed  = "failed"
-	statusSkipped = "skipped"
+	statusApplied    = "applied"
+	statusFailed     = "failed"
+	statusSkipped    = "skipped"
+	statusNotApplied = "not_applied"
 )
 
 // fileResource is the resource name of file changes in a Document.
@@ -239,7 +243,7 @@ func (r *PlanResult) ApplyDocument(applied *ApplyOutcome) Document {
 		}
 	}
 
-	var nApplied, nFailed, nSkipped int
+	var nApplied, nFailed, nSkipped, nNotApplied int
 	for _, c := range doc.Changes {
 		switch c.Status {
 		case statusApplied:
@@ -248,11 +252,14 @@ func (r *PlanResult) ApplyDocument(applied *ApplyOutcome) Document {
 			nFailed++
 		case statusSkipped:
 			nSkipped++
+		case statusNotApplied:
+			nNotApplied++
 		}
 	}
 	doc.Summary.Applied = &nApplied
 	doc.Summary.Failed = &nFailed
 	doc.Summary.Skipped = &nSkipped
+	doc.Summary.NotApplied = &nNotApplied
 	return doc
 }
 
@@ -279,6 +286,9 @@ func (r *PlanResult) planEntries(showDiff bool) []planEntry {
 
 func setStatus(c *ChangeEntry, err error, skipped bool) {
 	switch {
+	case isNotApplied(err):
+		c.Status = statusNotApplied
+		c.Error = err.Error()
 	case err != nil:
 		c.Status = statusFailed
 		c.Error = err.Error()

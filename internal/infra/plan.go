@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"slices"
 	"strconv"
 	"strings"
@@ -295,12 +296,13 @@ func Plan(ctx context.Context, opts PlanOptions) (*PlanResult, error) {
 		FailedTargets: failedTargets(tracker.Errors()),
 		TargetErrors:  tracker.Errors(),
 		Warnings:      parsed.Warnings,
-		Notes:         planNotes(repoChanges, targetRepos),
+		Notes:         planNotes(repoChanges, targetRepos, eng.repo.DeferredNotes),
 		engine:        eng,
 		runner:        runner,
 	}
 
 	if !result.HasChanges {
+		printNotesOfUnchanged(p, result)
 		if len(result.FailedTargets) > 0 {
 			p.Message("\nNo changes computed. Some repositories were skipped due to errors above.")
 		} else {
@@ -323,6 +325,8 @@ func Plan(ctx context.Context, opts PlanOptions) (*PlanResult, error) {
 
 	printPlanWithNotes(p, repoChanges, fileChanges, result.Notes, unseenOf(result.TargetRepos), opts.ShowDiff)
 
+	printNotesOfUnchanged(p, result)
+
 	changed := plannedRepos(repoChanges, fileChanges)
 	upToDate := countUpToDate(slices.Concat(repoNames, fileNames), changed, result.FailedTargets)
 	moves := fileset.CountMoves(fileChanges)
@@ -332,6 +336,21 @@ func Plan(ctx context.Context, opts PlanOptions) (*PlanResult, error) {
 		printAPIUsage(p, apiUsage(runner))
 	}
 	return result, nil
+}
+
+// printNotesOfUnchanged prints the notes of the repositories that the plan
+// body does not show, since it has no changes for them: a repository can be
+// waiting for its first commit with nothing else to apply.
+func printNotesOfUnchanged(p ui.Printer, r *PlanResult) {
+	changed := plannedRepos(r.RepoChanges, r.FileChanges)
+	for _, name := range slices.Sorted(maps.Keys(r.Notes)) {
+		if slices.Contains(changed, name) {
+			continue
+		}
+		for _, n := range r.Notes[name] {
+			p.Warning(name, n)
+		}
+	}
 }
 
 // planSummary returns the plan's closing lines: the counts of each kind of
@@ -539,7 +558,7 @@ func createdRepos(changes []repository.Change) map[string]bool {
 
 // planNotes returns the notes on each repository: on the create of a new
 // one, and on changes that let more deploy to an environment.
-func planNotes(changes []repository.Change, repos []*manifest.Repository) map[string][]string {
+func planNotes(changes []repository.Change, repos []*manifest.Repository, deferred func(repo string) []string) map[string][]string {
 	created := createdRepos(changes)
 	byRepo := make(map[string][]repository.Change)
 	for _, c := range changes {
@@ -551,6 +570,8 @@ func planNotes(changes []repository.Change, repos []*manifest.Repository) map[st
 		var notes []string
 		if created[name] {
 			notes = repository.CreateNotes(r)
+		} else if deferred != nil {
+			notes = slices.Clone(deferred(name))
 		}
 		notes = append(notes, repository.ChangeNotes(byRepo[name])...)
 		if len(notes) > 0 {

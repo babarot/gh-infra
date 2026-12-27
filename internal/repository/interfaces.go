@@ -20,7 +20,8 @@ type StepOutcome int
 const (
 	StepApplied StepOutcome = iota
 	StepFailed
-	StepSkipped // nothing to do on GitHub
+	StepSkipped    // nothing to do on GitHub
+	StepNotApplied // not tried: an earlier change to the repository failed
 )
 
 // RefreshTracker reports plan-time refresh progress.

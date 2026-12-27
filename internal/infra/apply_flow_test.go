@@ -70,8 +70,8 @@ func (r *flowRunner) SetOnWait(fn func(until time.Time)) {
 	r.onWait = fn
 }
 
-// flowResult is a plan with one repository (variables A, B and C; B and C
-// fail) and two FileSets on other repositories, plus a FileSet whose only
+// flowResult is a plan with one repository (variables A, B and C; B
+// fails, so C is not tried) and two FileSets on other repositories, plus a FileSet whose only
 // change has nothing to apply.
 func flowResult(runner *flowRunner, printer ui.Printer) *PlanResult {
 	repo := &manifest.Repository{
@@ -128,10 +128,10 @@ func TestApply_SameResultsInBothModes(t *testing.T) {
 		if outcome == nil {
 			t.Fatalf("stream=%v: no outcome", stream)
 		}
-		rs, rf := repository.CountApplyResults(outcome.RepoResults)
-		fs, ff := countFileResults(outcome.FileResults)
-		if rs != 1 || rf != 2 || fs != 0 || ff != 2 {
-			t.Errorf("stream=%v: repo %d ok %d failed, files %d ok %d failed; want 1/2 and 0/2", stream, rs, rf, fs, ff)
+		rs, rf, rn := repository.CountApplyResults(outcome.RepoResults)
+		fs, ff, _ := countFileResults(outcome.FileResults)
+		if rs != 1 || rf != 1 || rn != 1 || fs != 0 || ff != 2 {
+			t.Errorf("stream=%v: repo %d ok %d failed, files %d ok %d failed; want 1/1 and 0/2 (%d repo changes not applied, want 1)", stream, rs, rf, fs, ff, rn)
 		}
 		var targets []string
 		for _, r := range outcome.FileResults {
@@ -156,14 +156,14 @@ func TestApply_SameResultsInBothModes(t *testing.T) {
 		if strings.Contains(out.String(), "\n\n\nApply finished") {
 			t.Errorf("stream=%v: two blank lines before the summary:\n%s", stream, out.String())
 		}
-		if !strings.Contains(out.String(), "\n\nApply finished with errors: 1 applied, 4 failed\n") || strings.Contains(out.String(), "Apply complete!") {
+		if !strings.Contains(out.String(), "\n\nApply finished with errors: 1 applied, 3 failed, 1 not applied\n") || strings.Contains(out.String(), "Apply complete!") {
 			t.Errorf("stream=%v: summary missing:\n%s", stream, out.String())
 		}
 		if stream {
-			// Every failure of the repository is shown, on its line.
+			// The failure and what it held back are shown, on its line.
 			line := lineWith(out.String(), "o/r: Error after")
-			if !strings.Contains(line, "variable:B") || !strings.Contains(line, "variable:C") {
-				t.Errorf("stream line for o/r = %q, want both failures", line)
+			if !strings.Contains(line, "variable:B") || !strings.Contains(line, "1 change not applied: variable \"B\" failed") {
+				t.Errorf("stream line for o/r = %q, want the failure and what it held back", line)
 			}
 		}
 	}

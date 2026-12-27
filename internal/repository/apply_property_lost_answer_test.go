@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/babarot/gh-infra/internal/gh"
@@ -12,7 +13,8 @@ import (
 
 // GitHub makes a change and its answer is lost. A write whose second answer
 // would be a failure is made once and reported as outcome unknown, whatever
-// kind of change it is, and plan shows that it was made. The writes that are
+// kind of change it is, and the next plan shows that it was made. The changes
+// after it are not tried, so each apply goes on to the next one. The writes that are
 // sent again are covered by every other property test: the fake makes each of
 // them twice (handleResent).
 func TestApplyPropertiesLostAnswer(t *testing.T) {
@@ -67,17 +69,26 @@ func TestApplyPropertiesLostAnswer(t *testing.T) {
 			repos := []*manifest.Repository{{
 				Metadata: manifest.RepositoryMetadata{Owner: "o", Name: "r"}, Reconcile: tt.recon, Spec: tt.spec,
 			}}
-			changes, targets, err := p.Plan(ctx, repos, PlanOptions{}, nil)
-			if err != nil {
-				t.Fatal(err)
-			}
 			unknown := 0
-			for _, r := range p.Apply(ctx, changes, targets, nil) {
-				switch {
-				case errors.Is(r.Err, gh.ErrOutcomeUnknown):
-					unknown++
-				case r.Err != nil:
-					t.Errorf("%s %s: %v, want applied or outcome unknown", r.Change.Resource, r.Change.Field, r.Err)
+			for run := 0; run <= tt.lost; run++ {
+				changes, targets, err := p.Plan(ctx, repos, PlanOptions{}, nil)
+				if err != nil {
+					t.Fatal(err)
+				}
+				before := unknown
+				for _, r := range p.Apply(ctx, changes, targets, nil) {
+					switch {
+					case r.NotApplied():
+						if unknown == before || !strings.Contains(r.Err.Error(), "it is not known whether") {
+							t.Errorf("%s %s: %v, want it only after an unknown outcome, and saying so", r.Change.Resource, r.Change.Field, r.Err)
+						}
+					case unknown > before:
+						t.Errorf("%s %s was tried after an unknown outcome", r.Change.Resource, r.Change.Field)
+					case errors.Is(r.Err, gh.ErrOutcomeUnknown):
+						unknown++
+					case r.Err != nil:
+						t.Errorf("%s %s: %v, want applied or outcome unknown", r.Change.Resource, r.Change.Field, r.Err)
+					}
 				}
 			}
 			if unknown != tt.lost || len(fake.lost) != tt.lost {
@@ -106,8 +117,8 @@ func TestApplyLostAnswerOfACreate(t *testing.T) {
 		t.Fatalf("results = %+v", results)
 	}
 	for _, r := range results[1:] {
-		if !errors.Is(r.Err, errNotAppliedUnknown) {
-			t.Errorf("%s: err = %v, want %v", r.Change.Field, r.Err, errNotAppliedUnknown)
+		if want := "not applied: it is not known whether the repository was created"; !r.NotApplied() || r.Err.Error() != want {
+			t.Errorf("%s: err = %v, want %s", r.Change.Field, r.Err, want)
 		}
 	}
 	if len(fake.writes) != 1 {
