@@ -199,6 +199,8 @@ A new repository is empty, so these are planned against nothing, with two except
 - **Environment reviewers**: GitHub drops a reviewer who cannot read the repository, and in a new one only its owner can. Other reviewers are added by a later `plan`, once they have access (see [Environments](./environments/#new-repositories)).
 - **Pages**: a new repository has no commits to build a site from. The next `plan` enables it (see [Pages](./pages/#enabling-a-site)).
 
+Branch protection and Pages wait in the same way for a repository that exists but has no commits yet: the plan leaves them out and notes them until the first commit makes the branch.
+
 The `-o json` and `-o markdown` plans list these notes as warnings for the repository. FileSets for the new repository are applied after it is created. The repository has no commits then, so a FileSet with `via: pull_request` is planned and applied as a push for it (see [Empty repositories](../file/delivery/#empty-repositories)).
 
 ## Deleting Repositories

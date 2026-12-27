@@ -18,7 +18,9 @@ import (
 
 // Apply executes all changes in the plan result.
 // Changes are grouped by repo and applied in parallel across repos.
-// Within a single repo, changes are applied sequentially to maintain ordering.
+// Within a single repo, changes are applied sequentially to maintain ordering,
+// and the ones after a failed change are not tried: the plan's order says that
+// they may count on it (ADR-023). Their results are ErrNotApplied.
 func (p *Processor) Apply(ctx context.Context, changes []Change, repos []*manifest.Repository, reporter ProgressReporter) []ApplyResult {
 	if reporter == nil {
 		reporter = noopProgressReporter{}
@@ -46,9 +48,10 @@ func (p *Processor) Apply(ctx context.Context, changes []Change, repos []*manife
 		var canceled error
 		// created: this run created the repository, so what follows the
 		// create runs against the repository GitHub just made.
-		// notCreated: the create failed, so nothing else can be applied.
-		var created, notCreated bool
-		var notApplied error // why, for the changes after a failed create
+		var created bool
+		// held is why the changes after a failed one are not applied.
+		var held error
+		heldCount := 0
 		for _, c := range g.changes {
 			// Once canceled, leave the rest unapplied rather than failing
 			// each of them.
@@ -56,9 +59,10 @@ func (p *Processor) Apply(ctx context.Context, changes []Change, repos []*manife
 				canceled = err
 				break
 			}
-			if notCreated {
-				results = append(results, ApplyResult{Change: c, Err: notApplied})
-				reporter.Step(g.name, StepFailed)
+			if held != nil {
+				results = append(results, ApplyResult{Change: c, Err: held})
+				reporter.Step(g.name, StepNotApplied)
+				heldCount++
 				continue
 			}
 			if IsDefaultLabelsDeletion(c) {
@@ -74,28 +78,24 @@ func (p *Processor) Apply(ctx context.Context, changes []Change, repos []*manife
 			results = append(results, result)
 			if result.Err != nil {
 				reporter.Step(g.name, StepFailed)
+				held = notAppliedAfter(result)
 			} else {
 				reporter.Step(g.name, StepApplied)
 			}
 			if isRepositoryCreate(c) {
-				// The repository exists unless gh repo create itself failed,
-				// even when a setting applied after it did.
-				notCreated = errors.Is(result.Err, errRepoNotCreated)
-				created = !notCreated
-				notApplied = errNotApplied
-				if errors.Is(result.Err, gh.ErrOutcomeUnknown) {
-					notApplied = errNotAppliedUnknown
-				}
+				created = true
 			}
 		}
 		elapsed := time.Since(start)
 
-		// Report every failure of the repository, not only the first.
 		var errs []error
 		for _, r := range results {
-			if r.Err != nil {
+			if r.Err != nil && !r.NotApplied() {
 				errs = append(errs, r.Err)
 			}
+		}
+		if heldCount > 0 {
+			errs = append(errs, CountNotApplied(heldCount, "change", held))
 		}
 		if canceled != nil {
 			errs = append(errs, canceled)
@@ -183,6 +183,10 @@ type ApplyResult struct {
 	LabelDeletions []LabelDeletion
 }
 
+// NotApplied reports whether the change was not tried because an earlier
+// change to the repository failed.
+func (r ApplyResult) NotApplied() bool { return errors.Is(r.Err, ErrNotApplied) }
+
 type rulesetLookup struct {
 	Repo        string
 	RulesetName string
@@ -252,11 +256,63 @@ func (p *Processor) applyChange(ctx context.Context, c Change, repo *manifest.Re
 // a setting applied after it.
 var errRepoNotCreated = errors.New("repository not created")
 
-// errNotApplied is the result of a change to a repository whose create failed.
-var errNotApplied = errors.New("not applied: the repository was not created")
+// ErrNotApplied is matched by the error of a change that was not tried
+// because an earlier change to its repository failed.
+var ErrNotApplied = errors.New("not applied")
 
-// errNotAppliedUnknown is errNotApplied when the create may have been made.
-var errNotAppliedUnknown = errors.New("not applied: it is not known whether the repository was created")
+// notAppliedError is ErrNotApplied with the reason. It does not wrap the
+// earlier failure: an unknown outcome of that one is not one of this change.
+type notAppliedError struct{ reason string }
+
+func (e notAppliedError) Error() string        { return ErrNotApplied.Error() + ": " + e.reason }
+func (e notAppliedError) Is(target error) bool { return target == ErrNotApplied }
+
+// NotApplied is the error of a change not tried because what, an earlier
+// change, ended with err.
+func NotApplied(what string, err error) error {
+	if errors.Is(err, gh.ErrOutcomeUnknown) {
+		return notAppliedError{"it is not known whether " + what + " was applied"}
+	}
+	return notAppliedError{what + " failed"}
+}
+
+// CountNotApplied is err for n changes at once, as in "2 changes not
+// applied: ...". noun is the singular.
+func CountNotApplied(n int, noun string, err error) error {
+	if n != 1 {
+		noun += "s"
+	}
+	return fmt.Errorf("%d %s %w", n, noun, err)
+}
+
+// notAppliedAfter is the error of the changes after the failed change r.
+func notAppliedAfter(r ApplyResult) error {
+	switch {
+	case errors.Is(r.Err, errRepoNotCreated):
+		if errors.Is(r.Err, gh.ErrOutcomeUnknown) {
+			return notAppliedError{"it is not known whether the repository was created"}
+		}
+		return notAppliedError{"the repository was not created"}
+	case isRepositoryCreate(r.Change):
+		return NotApplied("a setting of the new repository", r.Err)
+	case IsDefaultLabelsDeletion(r.Change):
+		return NotApplied("the deletion of GitHub's default labels", r.Err)
+	}
+	return NotApplied(applyStatusTarget(r.Change), r.Err)
+}
+
+// HeldRepos returns, by lowercase name, the repositories results have a
+// failed change for, each with the error of what is not applied to it then.
+func HeldRepos(results []ApplyResult) map[string]error {
+	held := make(map[string]error)
+	for _, r := range results {
+		name := strings.ToLower(r.Change.Name)
+		if r.Err != nil && !r.NotApplied() && held[name] == nil {
+			held[name] = notAppliedAfter(r)
+		}
+	}
+	return held
+}
 
 // notCreatedError is err marked with errRepoNotCreated.
 type notCreatedError struct{ err error }

@@ -16,6 +16,7 @@ type CurrentState struct {
 	Owner               string
 	Name                string
 	IsNew               bool // true if the repository does not exist yet
+	NoCommits           bool // the repository exists and has no commits, so no branch
 	Description         string
 	Archived            bool
 	Homepage            string

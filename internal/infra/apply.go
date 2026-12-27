@@ -73,14 +73,18 @@ func Apply(ctx context.Context, result *PlanResult, opts ApplyOptions) (*ApplyOu
 		printApplyResults(p, repoResults, fileResults)
 	}
 
-	succeeded, failed := repository.CountApplyResults(repoResults)
-	fs, ff := countFileResults(fileResults)
+	succeeded, failed, notApplied := repository.CountApplyResults(repoResults)
+	fs, ff, fn := countFileResults(fileResults)
 	succeeded += fs
 	failed += ff
+	notApplied += fn
 
 	summaryMsg := fmt.Sprintf("Apply complete! %d changes applied.", succeeded)
 	if failed > 0 {
 		summaryMsg = fmt.Sprintf("%s %d applied, %d failed", ui.Red.Render("Apply finished with errors:"), succeeded, failed)
+		if notApplied > 0 {
+			summaryMsg += fmt.Sprintf(", %d not applied", notApplied)
+		}
 	}
 	p.Summary(summaryMsg)
 	printAPIUsage(p, apiUsage(eng.runner))
@@ -120,6 +124,11 @@ func applyWorkOf(result *PlanResult) applyWork {
 // applySteps applies work, reporting its progress to view, and returns the
 // results. The steps run in this order in every mode; a mode only changes
 // how progress is shown and whether the results are listed at the end.
+//
+// A failure in step 1 keeps the FileSets and the archive of its repository
+// from being applied, and one in step 2 keeps the archive (ADR-023): each step
+// of the plan may count on the ones before it, as a file meant for a private
+// repository does on the change of visibility.
 func applySteps(ctx context.Context, eng *engine, result *PlanResult, work applyWork, view applyView) ([]repository.ApplyResult, []fileset.ApplyResult) {
 	// Step 1: repositories. A FileSet may write to a repository this apply
 	// creates, so they go first.
@@ -130,15 +139,17 @@ func applySteps(ctx context.Context, eng *engine, result *PlanResult, work apply
 
 	// Step 2: FileSets. Repositories run in parallel, and the FileSets for
 	// one repository one at a time (see applyFileSets).
+	held := repository.HeldRepos(repoResults)
 	var fileResults []fileset.ApplyResult
 	if ctx.Err() == nil {
-		fileResults = applyFileSets(ctx, eng, withVisibilityChanged(work.fileSets, repoResults), view)
+		fileResults = applyFileSets(ctx, eng, withVisibilityChanged(work.fileSets, repoResults), held, view)
 	}
 
 	// Step 3: archives. An archived repository is read-only, so archiving
 	// waits for everything else applied to the repository.
 	if ctx.Err() == nil && len(work.archives) > 0 {
-		repoResults = append(repoResults, applyArchives(ctx, eng, work.archives, result.TargetRepos, repoResults, fileResults, view)...)
+		holdAfterFiles(held, fileResults)
+		repoResults = append(repoResults, applyArchives(ctx, eng, work.archives, result.TargetRepos, held, view)...)
 	}
 	return repoResults, fileResults
 }
@@ -221,6 +232,20 @@ func (v applyView) base() ui.ProgressReporter {
 	return v.rows
 }
 
+// hold reports n changes (or files, by noun) of one step as not applied to
+// name, with err saying why.
+func (v applyView) hold(name string, n int, noun string, err error) {
+	if v.rows == nil {
+		v.stream.Error(name, 0, repository.CountNotApplied(n, noun, err))
+		return
+	}
+	for range n {
+		v.rows.step(name, ui.StepNotApplied)
+	}
+	// Not Error: without a terminal, the results list has each of them.
+	v.rows.end(name, true)
+}
+
 func (v applyView) wait() {
 	if v.tracker != nil {
 		v.tracker.Wait()
@@ -240,31 +265,26 @@ func splitArchives(changes []repository.Change) (others, archives []repository.C
 	return others, archives
 }
 
-// errNotArchived is the result of an archive left out because another change
-// to the repository failed: once archived, the repository would refuse the
-// next apply's fix.
-var errNotArchived = errors.New("not archived: earlier changes to this repository failed")
+// holdAfterFiles adds to held, by lowercase name, the repositories a FileSet
+// failed for.
+func holdAfterFiles(held map[string]error, fileResults []fileset.ApplyResult) {
+	for _, r := range fileResults {
+		name := strings.ToLower(r.Change.Target)
+		if r.Err != nil && held[name] == nil {
+			held[name] = repository.NotApplied("file "+r.Change.Path, r.Err)
+		}
+	}
+}
 
 // applyArchives archives the repositories that had no failure in the earlier
-// steps, and reports the others as failed without archiving them.
+// steps, and reports the others, in held with the reason, as not applied: once
+// archived, a repository would refuse the next apply's fix.
 func applyArchives(ctx context.Context, eng *engine, archives []repository.Change, repos []*manifest.Repository,
-	repoResults []repository.ApplyResult, fileResults []fileset.ApplyResult, view applyView) []repository.ApplyResult {
-	failed := make(map[string]bool)
-	for _, r := range repoResults {
-		if r.Err != nil {
-			failed[r.Change.Name] = true
-		}
-	}
-	for _, r := range fileResults {
-		if r.Err != nil {
-			failed[r.Change.Target] = true
-		}
-	}
-
-	var ready, held []repository.Change
+	held map[string]error, view applyView) []repository.ApplyResult {
+	var ready, notReady []repository.Change
 	for _, c := range archives {
-		if failed[c.Name] {
-			held = append(held, c)
+		if held[strings.ToLower(c.Name)] != nil {
+			notReady = append(notReady, c)
 		} else {
 			ready = append(ready, c)
 		}
@@ -274,13 +294,10 @@ func applyArchives(ctx context.Context, eng *engine, archives []repository.Chang
 	if len(ready) > 0 {
 		results = eng.repo.Apply(ctx, ready, repos, view.repoProgress())
 	}
-	if len(held) > 0 {
-		reporter := view.repoProgress()
-		for _, c := range held {
-			reporter.Step(c.Name, repository.StepFailed)
-			reporter.Error(c.Name, 0, errNotArchived)
-			results = append(results, repository.ApplyResult{Change: c, Err: errNotArchived})
-		}
+	for _, c := range notReady {
+		err := held[strings.ToLower(c.Name)]
+		view.hold(c.Name, 1, "change", err)
+		results = append(results, repository.ApplyResult{Change: c, Err: err})
 	}
 	return results
 }
@@ -334,8 +351,9 @@ type repoFileSets struct {
 // parallel; the FileSets for one repository run one at a time in manifest
 // order, since two writes to one branch at once conflict, and the Contents
 // API used for a repository with no commits does not retry. GitHub compares
-// repository names without case, and so does the grouping.
-func applyFileSets(ctx context.Context, eng *engine, work []fileSetWork, view applyView) []fileset.ApplyResult {
+// repository names without case, and so does the grouping. held has, by
+// lowercase name, why nothing more is applied to a repository.
+func applyFileSets(ctx context.Context, eng *engine, work []fileSetWork, held map[string]error, view applyView) []fileset.ApplyResult {
 	byRepo := make(map[string]*repoFileSets)
 	for i, w := range work {
 		perTarget := make(map[string][]fileset.Change)
@@ -370,6 +388,13 @@ func applyFileSets(ctx context.Context, eng *engine, work []fileSetWork, view ap
 			if ctx.Err() != nil {
 				break
 			}
+			if err := held[strings.ToLower(g.name)]; err != nil {
+				// By the FileSet's own spelling of the repository, which
+				// names its row.
+				view.hold(g.changes[j][0].Target, len(g.changes[j]), "file", err)
+				out = append(out, indexed{i, notDelivered(g.changes[j], err)})
+				continue
+			}
 			out = append(out, indexed{i, eng.file.Apply(ctx, g.changes[j], work[i].opts, view.fileProgress())})
 		}
 		return out
@@ -384,6 +409,15 @@ func applyFileSets(ctx context.Context, eng *engine, work []fileSetWork, view ap
 		}
 	}
 	return slices.Concat(results...)
+}
+
+// notDelivered returns the results of changes that err kept from being applied.
+func notDelivered(changes []fileset.Change, err error) []fileset.ApplyResult {
+	results := make([]fileset.ApplyResult, len(changes))
+	for i, c := range changes {
+		results[i] = fileset.ApplyResult{Change: c, Err: err}
+	}
+	return results
 }
 
 // applyTasks returns the spinner tasks of an apply: a repository is done once
@@ -459,11 +493,17 @@ func fileSetApplyArgs(fs *manifest.FileSet, allChanges []fileset.Change) ([]file
 	return fsChanges, opts
 }
 
-// countFileResults counts applied and failed file results. Skipped results
-// (no commit was needed) count as neither.
-func countFileResults(results []fileset.ApplyResult) (succeeded, failed int) {
+// isNotApplied reports whether err is of a change that was not tried because
+// an earlier change to its repository failed.
+func isNotApplied(err error) bool { return errors.Is(err, repository.ErrNotApplied) }
+
+// countFileResults counts applied and failed file results, and those not tried
+// after a failure. Skipped results (no commit was needed) count as none.
+func countFileResults(results []fileset.ApplyResult) (succeeded, failed, notApplied int) {
 	for _, r := range results {
 		switch {
+		case isNotApplied(r.Err):
+			notApplied++
 		case r.Err != nil:
 			failed++
 		case r.Skipped:

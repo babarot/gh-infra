@@ -108,7 +108,7 @@ func validatePagesDependencies(desired *manifest.Repository, current *CurrentSta
 	if !cur.Enabled && p.BuildType == nil {
 		return fmt.Errorf("pages: GitHub Pages is not enabled on %s; set pages.build_type to enable it", desired.Metadata.FullName())
 	}
-	if p.Legacy() && !cur.SourceBranchExists {
+	if p.Legacy() && !cur.SourceBranchExists && (cur.Enabled || !waitsForCommits(desired, current)) {
 		changes := diffPages(desired.Metadata.FullName(), desired, current)
 		if len(changes) > 0 && hasDetail(changes[0], func(d Change) bool { return d.Field == pagesFieldSource }) {
 			return fmt.Errorf("pages.source.branch: branch %q does not exist in %s", p.Source.Branch, desired.Metadata.FullName())
@@ -148,8 +148,9 @@ func (p *Processor) checkPagesPlan(ctx context.Context, desired *manifest.Reposi
 	}
 }
 
-// pagesCreateNotes says that a repository this run creates gets its Pages
-// site from a later plan: it has no commits yet to build one from.
+// pagesCreateNotes says that a repository without commits, such as one this
+// run creates, gets its Pages site from a later plan: it has nothing to build
+// one from.
 func pagesCreateNotes(desired *manifest.Repository) []string {
 	if desired.Spec.Pages == nil {
 		return nil

@@ -80,7 +80,7 @@ Exit status:
 - exits 1 if any repository's current state could not be fetched (e.g. token lacks permissions, or a managed list answers 404), even with no changes; the failed repos are skipped, never planned as creates; an empty, non-authoritative `labels` / `rulesets` / `branch_protection` / `actions_policies` is not read, so it cannot fail this way
 - an already archived repo with changes, FileSet changes included (and no `archived: false`), is reported and skipped the same way
 - a skipped repo is skipped whole: a failure in its Repository or its FileSet plan drops both its settings and its file changes
-- a repository that does not exist is planned as `+ repository` plus its rulesets, Actions policies, secrets, variables, labels, autolinks and milestones, applied in one run, including deleting undeclared default labels under authoritative label reconcile (one `- GitHub's default labels not declared here` change); branch protection is left to the next plan (listed as notes / `warnings`)
+- a repository that does not exist is planned as `+ repository` plus its rulesets, Actions policies, secrets, variables, labels, autolinks and milestones, applied in one run, including deleting undeclared default labels under authoritative label reconcile (one `- GitHub's default labels not declared here` change); branch protection and Pages are left to the next plan (listed as notes / `warnings`), as they are for a repository that exists without commits
 - with `--detailed-exitcode`, exits 2 when changes are detected; an error (1) wins over changes; paths with no manifests also exit 1; an interrupted plan exits 130/143 with or without the flag
 - with the deprecated `--ci`, exits 1 when changes are detected
 
@@ -100,6 +100,8 @@ Flags:
 - `-o`, `--output json`: print only a JSON document with a `status` per change; requires `--auto-approve`
 
 Exit status: 1 if any change fails or any repository could not be fetched (those repos are skipped; the rest are still applied).
+
+After a failed change, the rest of that repository is not tried: its later settings, its FileSets (push and pull request) and its archiving, shown as `○ ... not applied: <change> failed` (JSON: `status: not_applied`, the reason in `error`, counted in `summary.not_applied`, not in `failed`). Look for the one `failed` change of the repository, fix it, and run `apply` again with the same flags (`--force-secrets` included: without it an existing secret is not planned). A failed FileSet stops only the archiving, not the repository's other FileSets. Other repositories are applied.
 
 A change that fails with `outcome unknown` may have been made: the answer was lost, or GitHub answered 5xx, and `apply` did not send it again. Run `plan`: what it no longer shows was made. For `the pull request may be open`, run `apply` again instead; it finds the pull request or opens it.
 

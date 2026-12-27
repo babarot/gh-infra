@@ -177,9 +177,9 @@ type applyRows struct {
 }
 
 type applyRow struct {
-	applied, failed, skipped int
-	errored                  bool     // a step reported an error, as when canceled
-	pullRequests             []string // URLs of the pull requests opened, one per FileSet that opens one
+	applied, failed, skipped, notApplied int
+	errored                              bool     // a step reported an error, as when canceled
+	pullRequests                         []string // URLs of the pull requests opened, one per FileSet that opens one
 }
 
 func newApplyRows(tracker *ui.RefreshTracker, totals map[string]int, createOnly map[string]bool) *applyRows {
@@ -215,6 +215,8 @@ func (r *applyRows) step(name string, result ui.StepResult) {
 		row.failed++
 	case ui.StepSkipped:
 		row.skipped++
+	case ui.StepNotApplied:
+		row.notApplied++
 	}
 	r.tracker.Step(name, result)
 }
@@ -250,7 +252,7 @@ func (r *applyRows) end(name string, errored bool) {
 }
 
 // result is how name's row shows what was applied: "7 applied",
-// "4 applied, 1 skipped", "created", or "6 of 7 applied, 1 failed", and the
+// "4 applied, 1 skipped", "created", or "2 of 7 applied, 1 failed, 4 not applied", and the
 // pull requests it opened.
 func (r *applyRows) result(name string, row *applyRow) (ui.Mark, string) {
 	var label string
@@ -261,6 +263,9 @@ func (r *applyRows) result(name string, row *applyRow) (ui.Mark, string) {
 		label = fmt.Sprintf("%d of %d applied", row.applied, r.totals[name])
 		if row.failed > 0 {
 			label += fmt.Sprintf(", %d failed", row.failed)
+		}
+		if row.notApplied > 0 {
+			label += fmt.Sprintf(", %d not applied", row.notApplied)
 		}
 	case r.createOnly[name] && row.applied == 1:
 		label = "created"
@@ -317,6 +322,8 @@ func (r repoApplyProgress) Step(name string, o repository.StepOutcome) {
 		r.rows.step(name, ui.StepFailed)
 	case repository.StepSkipped:
 		r.rows.step(name, ui.StepSkipped)
+	case repository.StepNotApplied:
+		r.rows.step(name, ui.StepNotApplied)
 	default:
 		r.rows.step(name, ui.StepApplied)
 	}

@@ -13,7 +13,7 @@ spec:
 
 - `visibility`: `public`, `private`, `internal`
 - `archived`: reversible; set `false` to unarchive
-- apply unarchives first and archives last (after the repo's other changes and its FileSets in the same run); if any of those fail, it does not archive and reports the archive as failed
+- apply unarchives first and archives last (after the repo's other changes and its FileSets in the same run); if any of those fail, it does not archive and reports the archive as not applied
 - gh-infra never changes an already archived repo except to unarchive it (even where GitHub would accept the write, e.g. secrets, topics): such changes fail that repo at plan (`repository is archived (read-only) ...`), like a fetch failure: left out, others proceed, exit 1. Set `archived: false` to change it. FileSet changes to it fail it the same way
 - `topics`: full list, not additive merge. Omitted leaves current topics unchanged; `[]` removes all. At most 20, each 1 to 50 letters, digits or hyphens, not starting with a hyphen (else validation fails); uppercase is read as lowercase, duplicates are dropped
 
@@ -23,7 +23,7 @@ A manifest for a repository that does not exist plans `+ repository` and, under 
 
 - GitHub's default labels (`bug`, `documentation`, ...; org-specific) exist in a new repository: a declared label with one of their names is updated, not created, and an omitted description stays as GitHub's
 - with `reconcile.labels: authoritative`, the creating apply deletes undeclared default labels: the plan shows one `- GitHub's default labels not declared here` line, and apply waits (up to 20s) for GitHub to make them, then deletes and lists each; none found in 20s is not an error, still changing after 20s fails the change (apply again)
-- branch protection needs a branch, which a new repository lacks: the next plan after the branch exists adds it (rulesets don't need one)
+- branch protection and Pages need a branch, which a new repository (or one that exists without commits) lacks: the plan notes them, and the next plan after the branch exists adds them (rulesets don't need one)
 - a new repository has no commits, so a `via: pull_request` FileSet for it is planned and applied as `push`
 - these notes appear under the repository in the text plan and as `warnings` with a `target` in `-o json` / markdown
 

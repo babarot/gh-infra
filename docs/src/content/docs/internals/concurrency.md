@@ -102,7 +102,7 @@ The diff runs immediately after each repo fetch completes (within the same gorou
 
 ## Apply Phase
 
-Repository changes are applied first, then FileSet changes, so a FileSet can write to a repository that the same apply creates. Archiving a repository comes last, after FileSets, since an archived repository is read-only; a repository with a failed change or FileSet is not archived. Within each step, repositories run in parallel. FileSets for different repositories run in parallel too, but the FileSets for one repository run one at a time, in manifest order: two commits to the same branch at once conflict, and the Contents API used for a repository with no commits does not retry (see [ADR-008](https://github.com/babarot/gh-infra/blob/main/docs/adr/008-fileset-writes-to-a-repository-one-at-a-time.md)). Repository names are compared without case, as GitHub does. The steps and their concurrency are the same with the spinner and with `GH_INFRA_OUTPUT=stream`; only how progress is shown differs. Results are listed in a fixed order: repositories as planned, then FileSets in manifest order, each by target repository name.
+Repository changes are applied first, then FileSet changes, so a FileSet can write to a repository that the same apply creates. Archiving a repository comes last, after FileSets, since an archived repository is read-only; a repository with a failed change or FileSet is not archived. After a failed repository change, the rest of that repository is not applied: its later changes, its FileSets and its archiving (see [ADR-023](https://github.com/babarot/gh-infra/blob/main/docs/adr/023-after-a-failed-change-the-rest-of-its-repository-is-not-applied.md)). Within each step, repositories run in parallel. FileSets for different repositories run in parallel too, but the FileSets for one repository run one at a time, in manifest order: two commits to the same branch at once conflict, and the Contents API used for a repository with no commits does not retry (see [ADR-008](https://github.com/babarot/gh-infra/blob/main/docs/adr/008-fileset-writes-to-a-repository-one-at-a-time.md)). Repository names are compared without case, as GitHub does. The steps and their concurrency are the same with the spinner and with `GH_INFRA_OUTPUT=stream`; only how progress is shown differs. Results are listed in a fixed order: repositories as planned, then FileSets in manifest order, each by target repository name.
 
 ### Repository Apply — `Processor.Apply`
 
@@ -136,6 +136,7 @@ flowchart TB
   - `create repo` must complete before any settings can be applied
   - Branch protection requires the branch to exist
   - Rulesets reference conditions that assume repo state
+- **A failed change ends its repo**: the changes after it are not tried
 - Spinner display shows per-repo progress
 - Results are collected in a pre-allocated `[][]ApplyResult` by group index, then flattened in order
 
@@ -206,7 +207,7 @@ flowchart TB
 ## Error Handling
 
 - **Fetch errors are non-fatal**: a failed repo is skipped and reported; other repos continue
-- **Apply errors are per-repo**: if repo-A fails, repo-B still applies; errors are collected and reported at the end
+- **Apply errors are per-repo**: if a change to repo-A fails, what is left of repo-A is reported as not applied, and repo-B still applies; errors are collected and reported at the end
 - **Import errors are per-repo**: failed repos are listed with ⚠ warnings; successful repos are still output
 
 ## API Call Budget

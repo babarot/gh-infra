@@ -26,6 +26,9 @@ type Processor struct {
 	runner   gh.Runner
 	resolver *manifest.Resolver
 	plans    *planCache
+	// deferred is what the last Plan left to a later one, by lowercase
+	// repository name (DeferredNotes).
+	deferred map[string][]string
 
 	// Replaceable in tests.
 	sleep func(ctx context.Context, d time.Duration) error
@@ -444,6 +447,7 @@ func (p *Processor) fetchRepoSettings(ctx context.Context, owner, name string) (
 	return &CurrentState{
 		Owner:       owner,
 		Name:        name,
+		NoCommits:   raw.DefaultBranchRef.Name == "",
 		Description: raw.Description,
 		Archived:    raw.IsArchived,
 		Homepage:    raw.HomepageURL,

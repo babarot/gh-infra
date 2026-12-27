@@ -344,7 +344,8 @@ func printApplyResults(p ui.Printer, repoResults []repository.ApplyResult, fileR
 		}
 		p.SetColumnWidth(w)
 
-		// Determine header icon based on whether any result in this group failed
+		// Determine header icon based on whether any result in this group
+		// failed. What is not applied always follows a failure in it.
 		icon := ui.IconSuccess
 		for _, r := range repoByName[name] {
 			if r.Err != nil {
@@ -379,20 +380,24 @@ func printApplyResults(p ui.Printer, repoResults []repository.ApplyResult, fileR
 		for _, r := range regularResults {
 			field := applyResultField(r.Change)
 			if r.Err != nil {
-				p.PrintResult(ui.ResultItem{Icon: ui.IconError, Field: field, Detail: r.Err.Error()})
+				p.PrintResult(ui.ResultItem{Icon: errorIcon(r.Err), Field: field, Detail: r.Err.Error()})
 			} else {
 				p.PrintResult(ui.ResultItem{Icon: ui.IconSuccess, Field: field, Detail: fmt.Sprintf("%sd", r.Change.Type)})
 			}
 		}
 		for _, resource := range groupResultOrder {
-			p.SubGroupHeader(ui.IconSuccess, strings.ToLower(resource)+"s")
+			icon := ui.IconSuccess
+			if !slices.ContainsFunc(groupedResults[resource], func(r repository.ApplyResult) bool { return !r.NotApplied() }) {
+				icon = ui.IconNotApplied
+			}
+			p.SubGroupHeader(icon, strings.ToLower(resource)+"s")
 			for _, r := range groupedResults[resource] {
 				if repository.IsDefaultLabelsDeletion(r.Change) {
 					printDefaultLabelsResult(p, r)
 					continue
 				}
 				if r.Err != nil {
-					p.PrintResult(ui.ResultItem{Icon: ui.IconError, Field: r.Change.Field, Detail: r.Err.Error(), Level: ui.IndentSub})
+					p.PrintResult(ui.ResultItem{Icon: errorIcon(r.Err), Field: r.Change.Field, Detail: r.Err.Error(), Level: ui.IndentSub})
 				} else {
 					p.PrintResult(ui.ResultItem{Icon: ui.IconSuccess, Field: r.Change.Field, Detail: fmt.Sprintf("%sd", r.Change.Type), Level: ui.IndentSub})
 				}
@@ -409,6 +414,15 @@ func printApplyResults(p ui.Printer, repoResults []repository.ApplyResult, fileR
 	p.SetColumnWidth(0)
 }
 
+// errorIcon is the icon of a result with an error: one that was not tried is
+// not shown as a failure.
+func errorIcon(err error) string {
+	if isNotApplied(err) {
+		return ui.IconNotApplied
+	}
+	return ui.IconError
+}
+
 // printFileSetResults prints what one FileSet applied to one repository: a
 // line per file, then how they were delivered.
 func printFileSetResults(p ui.Printer, results []fileset.ApplyResult) {
@@ -416,6 +430,10 @@ func printFileSetResults(p ui.Printer, results []fileset.ApplyResult) {
 	var commitStrategy string
 	for _, r := range results {
 		switch {
+		case isNotApplied(r.Err):
+			// Nothing was delivered, so there is no delivery to report.
+			p.PrintResult(ui.ResultItem{Icon: ui.IconNotApplied, Field: r.Change.Path, Detail: r.Err.Error()})
+			continue
 		case r.Err != nil:
 			p.PrintResult(ui.ResultItem{Icon: ui.IconError, Field: r.Change.Path, Detail: r.Err.Error()})
 		case r.Skipped:
@@ -442,8 +460,8 @@ func printFileSetResults(p ui.Printer, results []fileset.ApplyResult) {
 }
 
 // printApplyFollowUps prints, after the spinner, what of an apply needs a
-// hand: each failed change with its error, by repository, and the pull
-// requests opened. The spinner's rows already showed every repository's
+// hand: each failed change with its error, by repository, with one line for
+// the changes not applied after it, and the pull requests opened. The spinner's rows already showed every repository's
 // result, so nothing is printed when nothing failed and no pull request
 // was opened.
 func printApplyFollowUps(p ui.Printer, repoResults []repository.ApplyResult, fileResults []fileset.ApplyResult) {
@@ -451,6 +469,12 @@ func printApplyFollowUps(p ui.Printer, repoResults []repository.ApplyResult, fil
 	var names []string // repositories to mention, in result order
 	seen := make(map[string]bool)
 	failures := make(map[string][]failure)
+	// By lowercase name: a FileSet can spell the repository its own way.
+	notApplied := make(map[string][]error)
+	noteNotApplied := func(name string, err error) {
+		key := strings.ToLower(name)
+		notApplied[key] = append(notApplied[key], err)
+	}
 	pullRequests := make(map[string][]string) // one per FileSet that opened one
 	note := func(name string) {
 		if !seen[name] {
@@ -459,13 +483,17 @@ func printApplyFollowUps(p ui.Printer, repoResults []repository.ApplyResult, fil
 		}
 	}
 	for _, r := range repoResults {
-		if r.Err != nil {
+		if r.NotApplied() {
+			noteNotApplied(r.Change.Name, r.Err)
+		} else if r.Err != nil {
 			note(r.Change.Name)
 			failures[r.Change.Name] = append(failures[r.Change.Name], failure{applyResultField(r.Change), r.Err.Error()})
 		}
 	}
 	for _, r := range fileResults {
 		switch {
+		case isNotApplied(r.Err):
+			noteNotApplied(r.Change.Target, r.Err)
 		case r.Err != nil:
 			note(r.Change.Target)
 			failures[r.Change.Target] = append(failures[r.Change.Target], failure{r.Change.Path, r.Err.Error()})
@@ -491,10 +519,18 @@ func printApplyFollowUps(p ui.Printer, repoResults []repository.ApplyResult, fil
 		for _, f := range fs {
 			w = max(w, len(f.field))
 		}
+		held := notApplied[strings.ToLower(name)]
+		heldCount := plural(len(held), "change")
+		if len(held) > 0 {
+			w = max(w, len(heldCount))
+		}
 		p.SetColumnWidth(w)
 		p.GroupHeader(ui.IconError, name)
 		for _, f := range fs {
 			p.PrintResult(ui.ResultItem{Icon: ui.IconError, Field: f.field, Detail: f.err})
+		}
+		if len(held) > 0 {
+			p.PrintResult(ui.ResultItem{Icon: ui.IconNotApplied, Field: heldCount, Detail: held[0].Error()})
 		}
 		p.GroupEnd()
 	}
@@ -665,6 +701,10 @@ func printDefaultLabelsResult(p ui.Printer, r repository.ApplyResult) {
 		} else {
 			deleted++
 		}
+	}
+	if r.NotApplied() {
+		p.PrintResult(ui.ResultItem{Icon: ui.IconNotApplied, Field: r.Change.Field, Detail: r.Err.Error(), Level: ui.IndentSub})
+		return
 	}
 	icon, detail := ui.IconSuccess, fmt.Sprintf("deleted %d", deleted)
 	switch {

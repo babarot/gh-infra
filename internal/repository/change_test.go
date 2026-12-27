@@ -112,9 +112,10 @@ func TestCountApplyResults(t *testing.T) {
 		{Err: nil},
 		{Err: fmt.Errorf("fail")},
 		{Err: nil},
+		{Err: NotApplied("x", nil)},
 	}
-	s, f := CountApplyResults(results)
-	if s != 2 || f != 1 {
-		t.Errorf("CountApplyResults = (%d, %d), want (2, 1)", s, f)
+	s, f, n := CountApplyResults(results)
+	if s != 2 || f != 1 || n != 1 {
+		t.Errorf("CountApplyResults = (%d, %d, %d), want (2, 1, 1)", s, f, n)
 	}
 }

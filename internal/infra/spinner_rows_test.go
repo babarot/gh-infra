@@ -136,23 +136,23 @@ func TestApplyRowsLabel(t *testing.T) {
 	}
 }
 
-// A held archive is not applied: it counts as a failed change of its row,
-// so the row's n/m reaches its total and its label says it failed.
-func TestApplyArchives_HeldArchiveIsAFailedStep(t *testing.T) {
+// A held archive is a step of its row, so the row's n/m reaches its total and
+// its label says it was not applied.
+func TestApplyArchives_HeldArchiveIsAStep(t *testing.T) {
 	rows := newApplyRows(nil, map[string]int{"o/r": 2}, nil)
 	view := applyView{rows: rows}
 	archive := repository.Change{Type: repository.ChangeUpdate, Name: "o/r", Field: "archived", OldValue: false, NewValue: true}
-	failedBefore := []repository.ApplyResult{{Change: repository.Change{Name: "o/r", Field: "description"}, Err: errors.New("boom")}}
+	held := repository.HeldRepos([]repository.ApplyResult{{Change: repository.Change{Resource: manifest.ResourceRepository, Name: "O/r", Field: "description"}, Err: errors.New("boom")}})
 	rows.step("o/r", ui.StepFailed) // the description, which failed
 
-	results := applyArchives(context.Background(), nil, []repository.Change{archive}, nil, failedBefore, nil, view)
-	if len(results) != 1 || !errors.Is(results[0].Err, errNotArchived) {
+	results := applyArchives(context.Background(), nil, []repository.Change{archive}, nil, held, view)
+	if len(results) != 1 || results[0].Err == nil || results[0].Err.Error() != "not applied: repository description failed" {
 		t.Fatalf("results = %+v, want the archive held", results)
 	}
-	if row := rows.rows["o/r"]; row.failed != 2 {
-		t.Errorf("failed steps = %d, want 2 (the description and the held archive)", row.failed)
+	if row := rows.rows["o/r"]; row.failed != 1 || row.notApplied != 1 {
+		t.Errorf("failed = %d, not applied = %d, want 1 and 1", row.failed, row.notApplied)
 	}
-	if mark, label := rows.result("o/r", rows.rows["o/r"]); mark != ui.MarkFailed || label != "0 of 2 applied, 2 failed" {
+	if mark, label := rows.result("o/r", rows.rows["o/r"]); mark != ui.MarkFailed || label != "0 of 2 applied, 1 failed, 1 not applied" {
 		t.Errorf("result = (%v, %q)", mark, label)
 	}
 }

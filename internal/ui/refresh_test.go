@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"fmt"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -657,12 +658,17 @@ func TestView_HeadingCountsChanges(t *testing.T) {
 		}
 		return m
 	}
-	ok, f, sk := StepApplied, StepFailed, StepSkipped
+	ok, f, sk, na := StepApplied, StepFailed, StepSkipped, StepNotApplied
 
 	m := update(t, update(t, newModel(), taskStepMsg{name: "o/a", result: ok}), taskStepMsg{name: "o/b", result: f})
 	// The title names the changes, so the count has no unit.
 	if got := viewLines(m)[0]; !strings.Contains(got, "  2/5  ") {
 		t.Errorf("running: want the steps counted, got %q", got)
+	}
+	// A step not applied has ended too, in the heading and in its row.
+	lines := viewLines(update(t, m, taskStepMsg{name: "o/b", result: na}))
+	if !strings.Contains(lines[0], "  3/5  ") || !slices.ContainsFunc(lines, func(l string) bool { return strings.Contains(l, "o/b") && strings.Contains(l, "2/2") }) {
+		t.Errorf("running: want the step not applied counted, got:\n%s", strings.Join(lines, "\n"))
 	}
 	for _, tt := range []struct {
 		name string
@@ -671,6 +677,7 @@ func TestView_HeadingCountsChanges(t *testing.T) {
 	}{
 		{"all applied", []StepResult{ok, ok, ok}, []StepResult{ok, ok}, "✓ Applied 5 changes in 2.8s"},
 		{"mixed", []StepResult{ok, f, ok}, []StepResult{ok, sk}, "✗ Applied 3 of 5 changes in 2.8s, 1 failed, 1 skipped"},
+		{"not applied", []StepResult{ok, f, na}, []StepResult{ok, sk}, "✗ Applied 2 of 5 changes in 2.8s, 1 failed, 1 not applied, 1 skipped"},
 		{"all skipped", []StepResult{sk, sk, sk}, []StepResult{sk, sk}, "✓ Applied 0 of 5 changes in 2.8s, 5 skipped"},
 	} {
 		if got := viewLines(finish(newModel(), tt.a, tt.b))[0]; got != tt.want {
