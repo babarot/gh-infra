@@ -35,8 +35,8 @@ func TestApplyPropertiesNewRepository(t *testing.T) {
 		waits bool
 	}{
 		{name: "settings only", spec: manifest.RepositorySpec{
-			Visibility: ptr("private"), Description: ptr("new"), Topics: []string{"go"},
-			Features: &manifest.Features{Wiki: bptr(false), Discussions: bptr(true)},
+			Visibility: ptr("private"), Description: ptr("new"), Topics: []string{"go", "cli"},
+			Features: &manifest.Features{Wiki: bptr(false), Discussions: bptr(true), PullRequests: &manifest.PullRequests{Enabled: bptr(false)}},
 		}},
 		{name: "labels next to the defaults", spec: manifest.RepositorySpec{Labels: []manifest.Label{
 			{Name: "bug", Color: "ff0000"},                                    // a default: updated, description kept

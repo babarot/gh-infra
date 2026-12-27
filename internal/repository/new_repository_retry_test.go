@@ -63,7 +63,7 @@ func TestNewRepositoryRunnerRetries(t *testing.T) {
 		wantErr   bool
 	}{
 		{"write retried until it succeeds", write, false, 2, 3, false},
-		{"gh repo edit retried on GraphQL's not found", []string{"repo", "edit", "o/r", "--add-topic", "go"}, true, 2, 3, false},
+		{"gh repo archive retried on GraphQL's not found", []string{"repo", "archive", "o/r", "--yes"}, true, 2, 3, false},
 		{"write gives up after the last delay", write, false, n + 5, n + 1, true},
 		{"read not retried", read, false, 1, 1, true},
 	} {

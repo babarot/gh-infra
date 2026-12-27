@@ -466,10 +466,7 @@ func (f *fakeGitHub) repoCmd(args []string) ([]byte, bool, error) {
 	switch args[0] {
 	case "view":
 		fields, _ := fakeFlag(args, "--json")
-		if jq, ok := fakeFlag(args, "--jq"); ok {
-			if fields == "repositoryTopics" && jq == ".repositoryTopics // [] | .[].name" {
-				return fakeLines(r.Topics), false, nil
-			}
+		if slices.Contains(args, "--jq") {
 			return nil, false, errUnknown
 		}
 		if fields != "description,homepageUrl,visibility,isArchived,repositoryTopics,hasIssuesEnabled,hasProjectsEnabled,hasWikiEnabled,hasDiscussionsEnabled,mergeCommitAllowed,squashMergeAllowed,rebaseMergeAllowed,deleteBranchOnMerge,defaultBranchRef" {
@@ -579,20 +576,6 @@ func (f *fakeGitHub) repoEdit(args []string) ([]byte, bool, error) {
 		}
 		r.Visibility = args[1]
 		return nil, true, nil
-	case "--add-topic":
-		if !fakeTopic.MatchString(args[1]) {
-			return nil, false, fakeStatus(gh.ErrValidation, "topic "+args[1])
-		}
-		if !slices.Contains(r.Topics, args[1]) {
-			if len(r.Topics) == 20 {
-				return nil, false, fakeStatus(gh.ErrValidation, "a repository cannot have more than 20 topics")
-			}
-			r.Topics = append(r.Topics, args[1])
-		}
-		return nil, true, nil
-	case "--remove-topic":
-		r.Topics = fakeRemove(r.Topics, args[1])
-		return nil, true, nil
 	}
 	key, val, ok := strings.Cut(args[0], "=")
 	if !ok {
@@ -700,6 +683,8 @@ func (f *fakeGitHub) api(body []byte, args []string) ([]byte, bool, error) {
 		})
 	case sub == "pages":
 		return f.apiPages(method, body)
+	case sub == "topics" && method == "PUT":
+		return f.putTopics(body)
 	case strings.HasPrefix(sub, "actions/permissions"):
 		return f.apiActions(strings.TrimPrefix(sub, "actions/permissions"), method, body)
 	case strings.HasPrefix(sub, "branches"):
@@ -790,6 +775,37 @@ var repoStringFields = map[string]func(*fakeRepo) *string{
 	"squash_merge_commit_message":  func(r *fakeRepo) *string { return &r.SquashMergeCommitMessage },
 }
 
+// putTopics replaces the topics of the repository. Seen on GitHub (2026-12):
+// names are saved in lowercase, once each and in the order of their names, and
+// a request with a name or a number of names it refuses changes nothing.
+func (f *fakeGitHub) putTopics(body []byte) ([]byte, bool, error) {
+	var req struct {
+		Names []string `json:"names"`
+	}
+	if err := json.Unmarshal(body, &req); err != nil {
+		return nil, false, errUnknown
+	}
+	if req.Names == nil {
+		return nil, false, fakeStatus(gh.ErrValidation, "For 'properties/names', nil is not an array.")
+	}
+	topics := []string{}
+	for _, t := range req.Names {
+		t = strings.ToLower(t)
+		if !fakeTopic.MatchString(t) {
+			return nil, false, fakeStatus(gh.ErrValidation, "topic "+t)
+		}
+		if !slices.Contains(topics, t) {
+			topics = append(topics, t)
+		}
+	}
+	if len(topics) > 20 {
+		return nil, false, fakeStatus(gh.ErrValidation, "a repository cannot have more than 20 topics")
+	}
+	slices.Sort(topics)
+	f.s.Repo.Topics = topics
+	return mustJSON(map[string]any{"names": topics}), true, nil
+}
+
 func (f *fakeGitHub) apiRepo(method string, body []byte, rest []string) ([]byte, bool, error) {
 	r := &f.s.Repo
 	switch method {
@@ -815,13 +831,6 @@ func (f *fakeGitHub) apiRepo(method string, body []byte, rest []string) ([]byte,
 		if body != nil {
 			if err := json.Unmarshal(body, &fields); err != nil {
 				return nil, false, errUnknown
-			}
-		}
-		// gh api -f sends every value as a string.
-		for i, a := range rest {
-			if a == "-f" && i+1 < len(rest) {
-				k, v, _ := strings.Cut(rest[i+1], "=")
-				fields[k] = v
 			}
 		}
 		if len(fields) == 0 {
@@ -851,15 +860,13 @@ func (f *fakeGitHub) apiRepo(method string, body []byte, rest []string) ([]byte,
 		for k, v := range fields {
 			if p, ok := repoBoolFields[k]; ok {
 				b, ok := v.(bool)
-				if s, isStr := v.(string); isStr {
-					// Assumed: GitHub accepts "true"/"false" for a boolean
-					// sent with -f.
-					var err error
-					b, err = strconv.ParseBool(s)
-					ok = err == nil
+				if _, isString := v.(string); isString && k == "has_pull_requests" {
+					// Seen on GitHub (2026-12): 200, and the setting is on
+					// whatever the string says, "false" too.
+					b, ok = true, true
 				}
 				if !ok {
-					return nil, false, fakeStatus(gh.ErrValidation, k+" is not a boolean")
+					return nil, false, errUnknown // not seen
 				}
 				*p(&next) = b
 				continue
@@ -1448,16 +1455,6 @@ func fakeLines(ss []string) []byte {
 		return nil
 	}
 	return []byte(strings.Join(ss, "\n") + "\n")
-}
-
-func fakeRemove(ss []string, s string) []string {
-	var out []string
-	for _, x := range ss {
-		if x != s {
-			out = append(out, x)
-		}
-	}
-	return out
 }
 
 func fakeSortedKeys(m map[string]string) []string {

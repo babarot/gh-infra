@@ -444,9 +444,9 @@ func (p *Processor) applyAllSettings(ctx context.Context, repo *manifest.Reposit
 	}
 
 	// Topics
-	for _, t := range repo.Spec.Topics {
-		if _, err := p.runner.Run(ctx, "repo", "edit", fullName, "--add-topic", t); err != nil {
-			return wrapError(err, fullName, "add-topic:"+t)
+	if len(repo.Spec.Topics) > 0 {
+		if err := p.replaceTopics(ctx, fullName, repo.Spec.Topics); err != nil {
+			return err
 		}
 	}
 
@@ -652,7 +652,7 @@ func (p *Processor) applyMergeStrategyBatch(ctx context.Context, c Change) Apply
 	// repos without branch protection), returning 200 without updating the
 	// stored value. The PATCH response contains the updated repository, so
 	// compare it against what we sent.
-	return ApplyResult{Change: c, Err: verifyPatchResponse(fullName, payload, out)}
+	return ApplyResult{Change: c, Err: verifyPatchResponse(fullName, "merge_strategy", payload, out)}
 }
 
 // mergeCommitPairs lists the coupled title/message fields that GitHub
@@ -733,7 +733,11 @@ func (p *Processor) applyRepoSetting(ctx context.Context, c Change, repo *manife
 		return wrapError(err, fullName, c.Field)
 
 	case "topics":
-		return p.applyTopics(ctx, fullName, repo)
+		topics, ok := c.NewValue.([]string)
+		if !ok {
+			return fmt.Errorf("unexpected type for %s: %T", c.Field, c.NewValue)
+		}
+		return p.replaceTopics(ctx, fullName, topics)
 
 	case "release_immutability":
 		enabled, ok := c.NewValue.(bool)
@@ -799,7 +803,7 @@ func (p *Processor) applyRepoSetting(ctx context.Context, c Change, repo *manife
 		if !ok {
 			return fmt.Errorf("unexpected type for %s: %T", c.Field, c.NewValue)
 		}
-		return p.updateRepoField(ctx, owner+"/"+name, "has_pull_requests", fmt.Sprintf("%t", v))
+		return p.updateRepoField(ctx, owner+"/"+name, "has_pull_requests", v)
 	case "pull_requests.creation":
 		v, ok := c.NewValue.(string)
 		if !ok {
@@ -839,12 +843,25 @@ func (p *Processor) applyRepoSetting(ctx context.Context, c Change, repo *manife
 	}
 }
 
-func (p *Processor) updateRepoField(ctx context.Context, fullName, field, value string) error {
-	endpoint := fmt.Sprintf("repos/%s", fullName)
-	_, err := p.runner.Run(ctx, "api", endpoint, "--method", "PATCH",
-		"-f", fmt.Sprintf("%s=%s", field, value),
+// updateRepoField sends value as JSON, which keeps its type: gh api -f would
+// send a boolean as a string, which GitHub answers with 200 and does not take
+// as meant (verifyPatchResponse).
+func (p *Processor) updateRepoField(ctx context.Context, fullName, field string, value any) error {
+	payload := map[string]any{field: value}
+	body, err := json.Marshal(payload)
+	if err != nil {
+		return err
+	}
+	out, err := p.runner.RunWithStdin(ctx, body,
+		"api", fmt.Sprintf("repos/%s", fullName),
+		"--method", "PATCH",
+		"--header", "Content-Type: application/json",
+		"--input", "-",
 	)
-	return wrapError(err, fullName, field)
+	if err != nil {
+		return wrapError(err, fullName, field)
+	}
+	return verifyPatchResponse(fullName, field, payload, out)
 }
 
 func (p *Processor) toggleFeature(ctx context.Context, repo, flag string, enable bool) error {
@@ -853,44 +870,23 @@ func (p *Processor) toggleFeature(ctx context.Context, repo, flag string, enable
 	return wrapError(err, repo, flag)
 }
 
-func (p *Processor) applyTopics(ctx context.Context, fullName string, repo *manifest.Repository) error {
-	// Get current topics
-	out, err := p.runner.Run(ctx, "repo", "view", fullName, "--json", "repositoryTopics", "--jq", ".repositoryTopics // [] | .[].name")
+// replaceTopics makes topics the whole list of the repository's topics, as the
+// plan shows it. An empty list removes them all.
+func (p *Processor) replaceTopics(ctx context.Context, fullName string, topics []string) error {
+	if topics == nil {
+		topics = []string{} // null is not an empty list
+	}
+	body, err := json.Marshal(map[string][]string{"names": topics})
 	if err != nil {
-		return wrapError(err, fullName, "topics")
+		return err
 	}
-
-	currentTopics := make(map[string]bool)
-	for t := range strings.SplitSeq(strings.TrimSpace(string(out)), "\n") {
-		if t != "" {
-			currentTopics[t] = true
-		}
-	}
-
-	desiredTopics := make(map[string]bool)
-	for _, t := range repo.Spec.Topics {
-		desiredTopics[t] = true
-	}
-
-	// Remove topics not in desired
-	for t := range currentTopics {
-		if !desiredTopics[t] {
-			if _, err := p.runner.Run(ctx, "repo", "edit", fullName, "--remove-topic", t); err != nil {
-				return wrapError(err, fullName, "remove-topic:"+t)
-			}
-		}
-	}
-
-	// Add topics not in current
-	for t := range desiredTopics {
-		if !currentTopics[t] {
-			if _, err := p.runner.Run(ctx, "repo", "edit", fullName, "--add-topic", t); err != nil {
-				return wrapError(err, fullName, "add-topic:"+t)
-			}
-		}
-	}
-
-	return nil
+	_, err = p.runner.RunWithStdin(ctx, body,
+		"api", fmt.Sprintf("repos/%s/topics", fullName),
+		"--method", "PUT",
+		"--header", "Content-Type: application/json",
+		"--input", "-",
+	)
+	return wrapError(err, fullName, "topics")
 }
 
 func (p *Processor) applyReleaseImmutability(ctx context.Context, owner, name string, enable bool) error {
@@ -1664,8 +1660,9 @@ func derefBool(b *bool) bool {
 // repository returned in the response, and reports every field whose stored
 // value differs from what was sent. Verification is best-effort: if the
 // response cannot be parsed, or a field is absent from it, it is skipped and
-// the next plan will surface any real drift.
-func verifyPatchResponse(fullName string, sent map[string]any, resp []byte) error {
+// the next plan will surface any real drift. target names what was changed in
+// the error.
+func verifyPatchResponse(fullName, target string, sent map[string]any, resp []byte) error {
 	var got map[string]any
 	if err := json.Unmarshal(resp, &got); err != nil {
 		logger.Debug("cannot parse PATCH response, skipping verification", "repo", fullName, "err", err)
@@ -1691,7 +1688,7 @@ func verifyPatchResponse(fullName string, sent map[string]any, resp []byte) erro
 			))
 		}
 	}
-	return wrapError(errors.Join(errs...), fullName, "merge_strategy")
+	return wrapError(errors.Join(errs...), fullName, target)
 }
 
 // archiveRepository retries only GitHub's transient archive mutation failure,

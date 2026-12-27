@@ -35,7 +35,7 @@ func wholeApplies() (applies []wholeApply, recon *manifest.RepositoryReconcile) 
 	recon = &manifest.RepositoryReconcile{Labels: authoritative, BranchProtection: authoritative, Rulesets: authoritative}
 	everything := manifest.RepositorySpec{
 		Description: ptr("new"), Topics: []string{"go", "tool"}, Visibility: ptr("private"),
-		Features:         &manifest.Features{Wiki: bptr(false)},
+		Features:         &manifest.Features{Wiki: bptr(false), PullRequests: &manifest.PullRequests{Enabled: bptr(false)}},
 		MergeStrategy:    &manifest.MergeStrategy{AllowRebaseMerge: bptr(false)},
 		Security:         &manifest.Security{PrivateVulnerabilityReporting: bptr(true)},
 		Labels:           []manifest.Label{{Name: "bug", Color: "ff0000"}, {Name: "new", Color: "00ff00"}},
@@ -180,8 +180,8 @@ func TestNotAppliedReason(t *testing.T) {
 		{"a label, lost", label, "label create", true, `not applied: it is not known whether label "bug" was applied`},
 		{"the create", created, "repo create", false, "not applied: the repository was not created"},
 		{"the create, lost", created, "repo create", true, "not applied: it is not known whether the repository was created"},
-		{"a setting after the create", created, "repo edit o/r --add-topic", false, "not applied: a setting of the new repository failed"},
-		{"a setting after the create, lost", created, "repo edit o/r --add-topic", true, "not applied: it is not known whether a setting of the new repository was applied"},
+		{"a setting after the create", created, "api repos/o/r/topics", false, "not applied: a setting of the new repository failed"},
+		{"a setting after the create, lost", created, "api repos/o/r/topics", true, "not applied: it is not known whether a setting of the new repository was applied"},
 		{"the default labels", labelsDeletion, "api repos/o/r/labels", false, "not applied: the deletion of GitHub's default labels failed"},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
