@@ -167,6 +167,21 @@ func splitDocuments(data []byte) [][]byte {
 	return docs
 }
 
+// CheckRepositories reads a Repository or RepositorySet, the document docIndex
+// (from 0) of the manifest file data, as ParseAll does, and returns the error
+// ParseAll would, without the file's name.
+func CheckRepositories(data []byte, docIndex int) error {
+	docs := splitDocuments(data)
+	if docIndex >= len(docs) {
+		return fmt.Errorf("document %d of the file cannot be found", docIndex+1)
+	}
+	_, err := parseDocument(docs[docIndex], "", docIndex+1, ParseOptions{})
+	if inner := errors.Unwrap(err); inner != nil {
+		return inner
+	}
+	return err
+}
+
 // parseDocument parses a single YAML document within a file.
 // docNum is the 1-based document index, used for error messages.
 func parseDocument(data []byte, path string, docNum int, opt ParseOptions) (*ParseResult, error) {
@@ -529,6 +544,12 @@ func expandDir(srcDir, destPrefix string) ([]FileEntry, error) {
 		return nil
 	})
 	return entries, err
+}
+
+// Merge returns the spec of an entry of the set: the entry's own over the
+// defaults.
+func (d *RepositorySetDefaults) Merge(entry RepositorySpec) RepositorySpec {
+	return mergeSpecs(d, entry)
 }
 
 // mergeSpecs merges defaults with per-repo overrides. Per-repo values take precedence.
@@ -896,11 +917,13 @@ func mergeLabels(base, override []Label) []Label {
 func mergeBranchProtection(base, override []BranchProtection) []BranchProtection {
 	return mergeByKeyWith(base, override,
 		func(bp BranchProtection) string { return bp.Pattern },
-		mergeBranchProtectionEntry,
+		MergeBranchProtection,
 	)
 }
 
-func mergeBranchProtectionEntry(base, override BranchProtection) BranchProtection {
+// MergeBranchProtection returns the branch protection rule of an entry of a
+// set over the defaults' for the same pattern.
+func MergeBranchProtection(base, override BranchProtection) BranchProtection {
 	result := base
 	if override.RequiredReviews != nil {
 		result.RequiredReviews = override.RequiredReviews
@@ -967,11 +990,13 @@ func mergeVariables(base, override []Variable) []Variable {
 func mergeEnvironments(base, override []Environment) []Environment {
 	return mergeByKeyWith(base, override,
 		func(e Environment) string { return strings.ToLower(e.Name) },
-		mergeEnvironmentEntry,
+		MergeEnvironment,
 	)
 }
 
-func mergeEnvironmentEntry(base, override Environment) Environment {
+// MergeEnvironment returns the environment of an entry of a set over the
+// defaults' of the same name.
+func MergeEnvironment(base, override Environment) Environment {
 	result := base
 	result.Name = override.Name
 	if override.WaitTimer != nil {

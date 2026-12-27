@@ -30,9 +30,12 @@ func importInto(t *testing.T, path string, current *repository.CurrentState) Rep
 	}
 	m := FindMatches(parsed, "o/r")
 	input := DiffInput{
-		Repos:         append(m.Repositories, m.RepositorySets...),
-		Imported:      repository.ToManifest(context.Background(), current, manifest.NewResolver(rtRunner{})),
-		ManifestBytes: map[string][]byte{path: data},
+		Repos:           append(m.Repositories, m.RepositorySets...),
+		Imported:        repository.ToManifest(context.Background(), current, manifest.NewResolver(rtRunner{})),
+		ManifestBytes:   map[string][]byte{path: data},
+		Unread:          current.Unread,
+		DisabledActions: disabledActions(current),
+		PlanLeaves:      planLeaves(context.Background(), current, manifest.NewResolver(rtRunner{})),
 	}
 	diff := DiffRepository
 	if len(m.RepositorySets) > 0 {

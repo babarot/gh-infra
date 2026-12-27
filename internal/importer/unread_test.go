@@ -243,7 +243,7 @@ func TestImportIntoRepositorySetKeepsUnread(t *testing.T) {
 			current.Unread = unread
 
 			rp, err := DiffRepositorySet(DiffInput{Repos: parsed.RepositoryDocs, Imported: repository.ToManifest(ctx, current, resolver),
-				ManifestBytes: map[string][]byte{path: data}, Unread: unread})
+				ManifestBytes: map[string][]byte{path: data}, Unread: unread, PlanLeaves: planLeaves(ctx, current, resolver)})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -315,7 +315,7 @@ func TestImportIntoRepositorySetKeepsUnreadOverride(t *testing.T) {
 			unread := map[string]error{key: fmt.Errorf("fetch: %w", gh.ErrNotFound)}
 			current.Unread = unread
 			rp, err := DiffRepositorySet(DiffInput{Repos: parsed.RepositoryDocs, Imported: repository.ToManifest(ctx, current, resolver),
-				ManifestBytes: map[string][]byte{path: data}, Unread: unread})
+				ManifestBytes: map[string][]byte{path: data}, Unread: unread, PlanLeaves: planLeaves(ctx, current, resolver)})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -359,7 +359,7 @@ func TestImportIntoRepositorySetKeepsUnreadEnvironmentPart(t *testing.T) {
 	unread := map[string]error{"environments.production.variables": fmt.Errorf("fetch: %w", gh.ErrNotFound)}
 	current.Unread = unread
 	rp, err := DiffRepositorySet(DiffInput{Repos: parsed.RepositoryDocs, Imported: repository.ToManifest(ctx, current, resolver),
-		ManifestBytes: map[string][]byte{path: data}, Unread: unread})
+		ManifestBytes: map[string][]byte{path: data}, Unread: unread, PlanLeaves: planLeaves(ctx, current, resolver)})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -485,7 +485,7 @@ func TestImportIntoRepositorySetKeepsUnreadBypassActors(t *testing.T) {
 		current.Unread = unread
 		change(current)
 		rp, err := DiffRepositorySet(DiffInput{Repos: parsed.RepositoryDocs, Imported: repository.ToManifest(ctx, current, resolver),
-			ManifestBytes: map[string][]byte{path: data}, Unread: unread})
+			ManifestBytes: map[string][]byte{path: data}, Unread: unread, PlanLeaves: planLeaves(ctx, current, resolver)})
 		if err != nil {
 			t.Fatal(err)
 		}

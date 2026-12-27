@@ -153,7 +153,7 @@ repositories:
           required_reviews: 1       # appended
 ```
 
-An entry can change the defaults' `required_reviews`, but not take it back: `0` still [requires a pull request](../../repository/branch-protection/#requiring-pull-requests).
+An entry can change the defaults' `required_reviews`, but not take it back: `0` still [requires a pull request](../../repository/branch-protection/#requiring-pull-requests). The same goes for `require_status_checks`: an entry can change `strict` and `contexts`, but not drop the checks.
 
 #### Rulesets
 
