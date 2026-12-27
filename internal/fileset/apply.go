@@ -2,11 +2,14 @@ package fileset
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"regexp"
 	"slices"
 	"strings"
 	"time"
 
+	"github.com/babarot/gh-infra/internal/gh"
 	"github.com/babarot/gh-infra/internal/manifest"
 	"github.com/babarot/gh-infra/internal/parallel"
 )
@@ -86,7 +89,11 @@ func (p *Processor) Apply(ctx context.Context, changes []Change, opts ApplyOptio
 		if v := filesToApply[0].Via; v != "" {
 			repoOpts.Via = v
 		}
-		prURL, via, skipped, err := p.applyToRepo(ctx, entry.name, filesToApply, repoOpts, statusFn)
+		q, writes := p.watchingWrites()
+		prURL, via, skipped, err := q.applyToRepo(ctx, entry.name, filesToApply, repoOpts, statusFn)
+		if ctx.Err() != nil && gh.Interrupted(err) {
+			err = interruptedError(repoOpts.Via, writes.Wrote())
+		}
 		elapsed := time.Since(start)
 
 		for _, c := range filesToApply {
@@ -101,6 +108,8 @@ func (p *Processor) Apply(ctx context.Context, changes []Change, opts ApplyOptio
 
 		outcome := StepApplied
 		switch {
+		case errors.Is(err, ErrInterrupted):
+			outcome = StepNotApplied
 		case err != nil:
 			outcome = StepFailed
 		case skipped:
@@ -132,6 +141,39 @@ func (p *Processor) Apply(ctx context.Context, changes []Change, opts ApplyOptio
 	}
 	return results
 }
+
+// ErrInterrupted is the error of files that were not delivered because the run
+// was interrupted before anything was sent.
+var ErrInterrupted = errors.New("interrupted")
+
+// interruptedError is the error of a delivery that an interrupt ended: unknown
+// once a write may have reached GitHub.
+func interruptedError(via string, wrote bool) error {
+	if !wrote {
+		return ErrInterrupted
+	}
+	advice := "GitHub may have made this change; run plan to check"
+	if via == manifest.ViaPullRequest {
+		// plan shows the files until the pull request is merged.
+		advice = "the branch or the pull request may have been made; run apply again to finish it"
+	}
+	return &gh.OutcomeUnknownError{Err: errors.New("interrupted"), Advice: advice}
+}
+
+// watchingWrites returns p with a runner that notes whether a write that shows
+// on GitHub may have reached it. Trees, blobs and commits no branch points to
+// do not show.
+func (p *Processor) watchingWrites() (*Processor, *gh.WriteWatch) {
+	w := gh.WatchWrites(p.runner, func(args []string, stdin bool) bool {
+		return gh.IsWrite(args, stdin) && !unreferencedObject.MatchString(strings.Join(args, " "))
+	})
+	q := *p
+	q.runner = w
+	return &q, w
+}
+
+// unreferencedObject matches the commands that create a Git object alone.
+var unreferencedObject = regexp.MustCompile(`^api repos/[^/ ]+/[^/ ]+/git/(blobs|trees|commits) `)
 
 type ApplyResult struct {
 	Change  Change

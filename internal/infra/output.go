@@ -49,6 +49,10 @@ type Document struct {
 	Warnings      []Message     `json:"warnings"`
 	Errors        []Message     `json:"errors"`
 
+	// Interrupted is set when apply was interrupted: the changes it did not
+	// get to are not_applied.
+	Interrupted bool `json:"interrupted,omitempty"`
+
 	// ChangedSince is set when --changed-since selected what to plan, so
 	// "nothing was planned" can be told from "planned, no changes".
 	ChangedSince *ChangedSince `json:"changed_since,omitempty"`
@@ -75,7 +79,7 @@ type Summary struct {
 	Failed  *int `json:"failed,omitempty"`
 	Skipped *int `json:"skipped,omitempty"`
 	// NotApplied counts the changes not tried because an earlier change to
-	// their repository failed.
+	// their repository failed, or the run was interrupted.
 	NotApplied *int `json:"not_applied,omitempty"`
 }
 
@@ -158,6 +162,10 @@ func (d Document) Write(w io.Writer) error {
 
 // PlanDocument builds the plan document from a plan result.
 func (r *PlanResult) PlanDocument(showDiff bool) Document {
+	return r.document(showDiff, apiUsage(r.runner))
+}
+
+func (r *PlanResult) document(showDiff bool, usage *APIUsage) Document {
 	doc := Document{
 		FormatVersion: documentFormatVersion,
 		Command:       "plan",
@@ -165,7 +173,7 @@ func (r *PlanResult) PlanDocument(showDiff bool) Document {
 		Warnings:      []Message{},
 		Errors:        []Message{},
 		ChangedSince:  r.ChangedSince,
-		API:           apiUsage(r.runner),
+		API:           usage,
 	}
 
 	for _, w := range r.Warnings {
@@ -213,8 +221,14 @@ func (r *PlanResult) PlanDocument(showDiff bool) Document {
 // ApplyDocument builds the apply document: the plan document with the result
 // of each change.
 func (r *PlanResult) ApplyDocument(applied *ApplyOutcome) Document {
-	doc := r.PlanDocument(false)
+	interrupted := applied != nil && applied.Interrupted
+	usage := apiUsage
+	if interrupted {
+		usage = apiCalls
+	}
+	doc := r.document(false, usage(r.runner))
 	doc.Command = "apply"
+	doc.Interrupted = interrupted
 
 	if applied != nil {
 		repoResults := applied.RepoResults

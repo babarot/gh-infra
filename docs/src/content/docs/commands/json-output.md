@@ -72,7 +72,8 @@ With `--output json`, stdout has only the JSON document; the progress, the plan 
 | `warnings` | Deprecations found while parsing, and notes such as a commit that will not be signed. `target` is set when it is about one repository |
 | `errors` | Repositories that could not be planned, with the error. They are left out of `changes` |
 | `changed_since` | Only with `--changed-since`: `ref`, and `selected` / `total`, the number of resources planned and found (each RepositorySet entry counts once, before `--repo`). `selected` is `0` when nothing changed, which tells "nothing was planned" from "planned, no changes" |
-| `api` | GitHub API usage of the run: `calls` (gh processes run, retries included; one call can make several HTTP requests with `--paginate`), `waited_seconds` for rate limits, and `remaining` with `core` (REST) and `graphql`, each `remaining`, `limit` and `reset` (RFC 3339). `remaining` is left out when `gh api rate_limit` is not available |
+| `interrupted` | `apply` only: `true` when the run was [interrupted](../apply/#interrupting) while applying. Left out otherwise |
+| `api` | GitHub API usage of the run: `calls` (gh processes run, retries included; one call can make several HTTP requests with `--paginate`), `waited_seconds` for rate limits, and `remaining` with `core` (REST) and `graphql`, each `remaining`, `limit` and `reset` (RFC 3339). `remaining` is left out when `gh api rate_limit` is not available, and after an interrupt |
 
 ### Change entries
 
@@ -90,8 +91,8 @@ With `--output json`, stdout has only the JSON document; the progress, the plan 
 | `mode` | `before` and `after` file mode, for `File` when the mode changes |
 | `diff` | Unified diff, for `File` with `plan --diff` (up to 500 lines) |
 | `fileset`, `via` | FileSet owner and delivery method (`push` or `pull_request`), for `File` |
-| `status` | `apply` only: `applied`, `failed`, `skipped` (no content change on GitHub), or `not_applied` (not tried, since an [earlier change to the repository failed](../apply/#after-a-failure)) |
-| `error` | `apply` only: the error when `status` is `failed`, or which change failed when it is `not_applied` |
+| `status` | `apply` only: `applied`, `failed`, `skipped` (no content change on GitHub), or `not_applied` (an [earlier change to the repository failed](../apply/#after-a-failure), or the run was [interrupted](../apply/#interrupting) before anything was sent for it) |
+| `error` | `apply` only: the error when `status` is `failed`, or the reason when it is `not_applied`: which change failed, or `not applied: interrupted` |
 | `pr_url` | `apply` only: the pull request for a `File` delivered via `pull_request` |
 
 ## Examples

@@ -2,7 +2,6 @@ package repository
 
 import (
 	"context"
-	"slices"
 	"time"
 
 	"github.com/babarot/gh-infra/internal/gh"
@@ -34,14 +33,14 @@ type newRepositoryRunner struct {
 }
 
 func (r newRepositoryRunner) Run(ctx context.Context, args ...string) ([]byte, error) {
-	if !isWriteCommand(args, false) {
+	if !gh.IsWrite(args, false) {
 		return r.runner.Run(ctx, args...)
 	}
 	return r.retry(ctx, args, func() ([]byte, error) { return r.runner.Run(ctx, args...) })
 }
 
 func (r newRepositoryRunner) RunWithStdin(ctx context.Context, body []byte, args ...string) ([]byte, error) {
-	if !isWriteCommand(args, true) {
+	if !gh.IsWrite(args, true) {
 		return r.runner.RunWithStdin(ctx, body, args...)
 	}
 	return r.retry(ctx, args, func() ([]byte, error) { return r.runner.RunWithStdin(ctx, body, args...) })
@@ -65,27 +64,4 @@ func (r newRepositoryRunner) retry(ctx context.Context, args []string, run func(
 			return nil, err
 		}
 	}
-}
-
-// isWriteCommand reports whether a gh command changes something. gh api
-// sends GET unless a method is given or it has fields or a body (stdin:
-// it is run with --input -); other gh commands write except view and list.
-func isWriteCommand(args []string, stdin bool) bool {
-	if len(args) == 0 {
-		return false
-	}
-	if args[0] != "api" {
-		return len(args) < 2 || !slices.Contains([]string{"view", "list"}, args[1])
-	}
-	for i, a := range args {
-		if (a == "--method" || a == "-X") && i+1 < len(args) {
-			return args[i+1] != "GET"
-		}
-	}
-	if stdin {
-		return true
-	}
-	return slices.ContainsFunc(args, func(a string) bool {
-		return slices.Contains([]string{"-f", "-F", "--field", "--raw-field", "--input"}, a)
-	})
 }

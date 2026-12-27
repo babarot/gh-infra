@@ -43,8 +43,7 @@ func apiUsage(runner gh.Runner) *APIUsage {
 	if !ok {
 		return nil
 	}
-	u := src.Usage()
-	usage := &APIUsage{Calls: u.Calls, WaitedSeconds: int(u.Waited.Round(time.Second) / time.Second)}
+	usage := apiCalls(runner)
 	if core, graphql, ok := src.RateLimits(context.Background()); ok {
 		usage.Remaining = &APIRateLimits{
 			Core:    APIRateLimit{core.Remaining, core.Limit, core.Reset.UTC().Format(time.RFC3339)},
@@ -52,6 +51,17 @@ func apiUsage(runner gh.Runner) *APIUsage {
 		}
 	}
 	return usage
+}
+
+// apiCalls is apiUsage without the remaining rate limits, which take one more
+// gh command: nothing is asked of GitHub once a run is interrupted.
+func apiCalls(runner gh.Runner) *APIUsage {
+	src, ok := runner.(usageSource)
+	if !ok {
+		return nil
+	}
+	u := src.Usage()
+	return &APIUsage{Calls: u.Calls, WaitedSeconds: int(u.Waited.Round(time.Second) / time.Second)}
 }
 
 // printAPIUsage prints one dim line with the usage on stderr, after the

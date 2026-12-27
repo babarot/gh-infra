@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
 	"slices"
 	"strings"
 	"testing"
@@ -196,8 +197,8 @@ func TestDefaultLabelsDeletion_NotApplied(t *testing.T) {
 	}
 }
 
-// A canceled apply reports nothing as not applied: what follows the
-// interrupted command was not held back by its failure.
+// In a canceled apply, what follows the interrupted command is not applied
+// because of the interrupt, not because the command failed.
 func TestApplyRepos_CanceledHoldsNothing(t *testing.T) {
 	ctx, runner := newCancelingRunner(t)
 	result := heldResult(&stepsRunner{}, quietPrinter())
@@ -205,8 +206,18 @@ func TestApplyRepos_CanceledHoldsNothing(t *testing.T) {
 	work := applyWorkOf(result)
 	rows := newApplyRows(nil, work.totals, nil)
 	repos, files := applySteps(ctx, eng, result, work, applyView{rows: rows})
-	if len(repos) != 1 || len(files) != 0 || rows.rows["o/r"].notApplied != 0 {
-		t.Errorf("results = %+v, %+v; want only the interrupted change", repos, files)
+	if len(repos) != 3 || len(files) != 4 || rows.rows["o/r"].notApplied != 5 || rows.rows["o/other"].notApplied != 1 {
+		t.Fatalf("results = %+v, %+v; want one for every change", repos, files)
+	}
+	for _, r := range repos[1:] {
+		if got := fmt.Sprint(r.Err); got != "not applied: interrupted" {
+			t.Errorf("%s: %s", r.Change.Field, got)
+		}
+	}
+	for _, r := range files {
+		if got := fmt.Sprint(r.Err); got != "not applied: interrupted" {
+			t.Errorf("%s in %s: %s", r.Change.Path, r.Change.Target, got)
+		}
 	}
 }
 

@@ -11,31 +11,6 @@ import (
 	"github.com/babarot/gh-infra/internal/gh"
 )
 
-func TestIsWriteCommand(t *testing.T) {
-	for _, tt := range []struct {
-		args  []string
-		stdin bool
-		want  bool
-	}{
-		{[]string{"api", "repos/o/r/branches/main/protection"}, false, false},
-		{[]string{"api", "orgs/o"}, false, false},
-		{[]string{"api", "repos/o/r", "--method", "GET", "-f", "x=1"}, false, false},
-		{[]string{"api", "repos/o/r/actions/permissions", "--method", "PUT", "--input", "-"}, true, true},
-		{[]string{"api", "repos/o/r/labels", "-f", "name=bug"}, false, true},
-		{[]string{"api", "repos/o/r/vulnerability-alerts", "-X", "DELETE"}, false, true},
-		{[]string{"api", "repos/o/r/rulesets", "--input", "-"}, true, true},
-		{[]string{"repo", "edit", "o/r", "--add-topic", "go"}, false, true},
-		{[]string{"repo", "view", "o/r", "--json", "name"}, false, false},
-		{[]string{"label", "create", "bug", "--repo", "o/r"}, false, true},
-		{[]string{"label", "list", "--repo", "o/r"}, false, false},
-		{[]string{"secret", "set", "TOKEN", "--repo", "o/r"}, true, true},
-	} {
-		if got := isWriteCommand(tt.args, tt.stdin); got != tt.want {
-			t.Errorf("isWriteCommand(%q, %v) = %v, want %v", tt.args, tt.stdin, got, tt.want)
-		}
-	}
-}
-
 // notFoundRunner answers the first failures commands with 404, or with
 // GraphQL's answer for a repository it cannot resolve.
 type notFoundRunner struct {

@@ -21,7 +21,7 @@ const (
 	StepApplied StepOutcome = iota
 	StepFailed
 	StepSkipped    // nothing to do on GitHub
-	StepNotApplied // not tried: an earlier change to the repository failed
+	StepNotApplied // not applied: an earlier change to the repository failed, or the run was interrupted
 )
 
 // RefreshTracker reports plan-time refresh progress.

@@ -20,7 +20,8 @@ import (
 // Changes are grouped by repo and applied in parallel across repos.
 // Within a single repo, changes are applied sequentially to maintain ordering,
 // and the ones after a failed change are not tried: the plan's order says that
-// they may count on it (ADR-023). Their results are ErrNotApplied.
+// they may count on it (ADR-023). Their results are ErrNotApplied. Every change
+// has a result, also when ctx is canceled: ErrInterrupted for those not tried.
 func (p *Processor) Apply(ctx context.Context, changes []Change, repos []*manifest.Repository, reporter ProgressReporter) []ApplyResult {
 	if reporter == nil {
 		reporter = noopProgressReporter{}
@@ -45,7 +46,7 @@ func (p *Processor) Apply(ctx context.Context, changes []Change, repos []*manife
 
 		start := time.Now()
 		var results []ApplyResult
-		var canceled error
+		interrupted := 0
 		// created: this run created the repository, so what follows the
 		// create runs against the repository GitHub just made.
 		var created bool
@@ -53,11 +54,11 @@ func (p *Processor) Apply(ctx context.Context, changes []Change, repos []*manife
 		var held error
 		heldCount := 0
 		for _, c := range g.changes {
-			// Once canceled, leave the rest unapplied rather than failing
-			// each of them.
-			if err := ctx.Err(); err != nil {
-				canceled = err
-				break
+			if ctx.Err() != nil {
+				results = append(results, ApplyResult{Change: c, Err: ErrInterrupted})
+				reporter.Step(g.name, StepNotApplied)
+				interrupted++
+				continue
 			}
 			if held != nil {
 				results = append(results, ApplyResult{Change: c, Err: held})
@@ -74,12 +75,20 @@ func (p *Processor) Apply(ctx context.Context, changes []Change, repos []*manife
 			if created {
 				cctx, cp = withNewRepository(ctx), p.forNewRepository()
 			}
+			cp, writes := cp.watchingWrites()
 			result := cp.applyChange(cctx, c, repoMap[c.Name])
+			if ctx.Err() != nil && gh.Interrupted(result.Err) {
+				result = interruptedResult(result, writes.Wrote())
+			}
 			results = append(results, result)
-			if result.Err != nil {
+			switch {
+			case result.NotApplied():
+				reporter.Step(g.name, StepNotApplied)
+				interrupted++
+			case result.Err != nil:
 				reporter.Step(g.name, StepFailed)
 				held = notAppliedAfter(result)
-			} else {
+			default:
 				reporter.Step(g.name, StepApplied)
 			}
 			if isRepositoryCreate(c) {
@@ -97,8 +106,8 @@ func (p *Processor) Apply(ctx context.Context, changes []Change, repos []*manife
 		if heldCount > 0 {
 			errs = append(errs, CountNotApplied(heldCount, "change", held))
 		}
-		if canceled != nil {
-			errs = append(errs, canceled)
+		if interrupted > 0 {
+			errs = append(errs, CountNotApplied(interrupted, "change", ErrInterrupted))
 		}
 
 		if err := errors.Join(errs...); err != nil {
@@ -108,6 +117,17 @@ func (p *Processor) Apply(ctx context.Context, changes []Change, repos []*manife
 		}
 		return results
 	})
+	// The repositories an interrupt came before.
+	for i, g := range groups {
+		if allResults[i] != nil {
+			continue
+		}
+		for _, c := range g.changes {
+			allResults[i] = append(allResults[i], ApplyResult{Change: c, Err: ErrInterrupted})
+			reporter.Step(g.name, StepNotApplied)
+		}
+		reporter.Error(g.name, 0, CountNotApplied(len(g.changes), "change", ErrInterrupted))
+	}
 	reporter.Wait()
 
 	// Flatten in order
@@ -116,6 +136,35 @@ func (p *Processor) Apply(ctx context.Context, changes []Change, repos []*manife
 		results = append(results, r...)
 	}
 	return results
+}
+
+// watchingWrites returns p with a runner that notes whether a write may have
+// reached GitHub.
+func (p *Processor) watchingWrites() (*Processor, *gh.WriteWatch) {
+	w := gh.WatchWrites(p.runner, gh.IsWrite)
+	q := *p
+	q.runner = w
+	return &q, w
+}
+
+// interruptedResult is the result of a change that an interrupt ended while
+// it was applied: not applied when nothing was sent, otherwise unknown. A
+// change can take several commands, so a part of it may have been made.
+func interruptedResult(r ApplyResult, wrote bool) ApplyResult {
+	if !wrote {
+		return ApplyResult{Change: r.Change, Err: ErrInterrupted}
+	}
+	var deletions []LabelDeletion
+	for _, d := range r.LabelDeletions {
+		if gh.Interrupted(d.Err) {
+			if _, ran := errors.AsType[*gh.ExitError](d.Err); !ran {
+				continue // not tried
+			}
+			d.Err = errInterruptedWrite
+		}
+		deletions = append(deletions, d)
+	}
+	return ApplyResult{Change: r.Change, Err: errInterruptedWrite, LabelDeletions: deletions}
 }
 
 func applyStatusTarget(c Change) string {
@@ -183,8 +232,8 @@ type ApplyResult struct {
 	LabelDeletions []LabelDeletion
 }
 
-// NotApplied reports whether the change was not tried because an earlier
-// change to the repository failed.
+// NotApplied reports whether the change was not applied because an earlier
+// change to the repository failed, or the run was interrupted.
 func (r ApplyResult) NotApplied() bool { return errors.Is(r.Err, ErrNotApplied) }
 
 func (p *Processor) applyChange(ctx context.Context, c Change, repo *manifest.Repository) ApplyResult {
@@ -251,12 +300,24 @@ func (p *Processor) applyChange(ctx context.Context, c Change, repo *manifest.Re
 var errRepoNotCreated = errors.New("repository not created")
 
 // ErrNotApplied is matched by the error of a change that was not tried
-// because an earlier change to its repository failed.
+// because an earlier change to its repository failed, or the run was
+// interrupted.
 var ErrNotApplied = errors.New("not applied")
 
 // notAppliedError is ErrNotApplied with the reason. It does not wrap the
 // earlier failure: an unknown outcome of that one is not one of this change.
 type notAppliedError struct{ reason string }
+
+// ErrInterrupted is the ErrNotApplied of a change that was not applied
+// because the run was interrupted.
+var ErrInterrupted error = notAppliedError{"interrupted"}
+
+// errInterruptedWrite is the error of a change that was being applied when the
+// run was interrupted.
+var errInterruptedWrite error = &gh.OutcomeUnknownError{
+	Err:    errors.New("interrupted"),
+	Advice: "GitHub may have made this change, or a part of it; run plan to check",
+}
 
 func (e notAppliedError) Error() string        { return ErrNotApplied.Error() + ": " + e.reason }
 func (e notAppliedError) Is(target error) bool { return target == ErrNotApplied }
