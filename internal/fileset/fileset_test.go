@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -1131,7 +1132,7 @@ func TestPlan_AuthoritativeListErrorSkipsRepo(t *testing.T) {
 }
 
 func TestApplyToEmptyRepo_MultiLineMessageKeepsPathInHeadline(t *testing.T) {
-	mock := &WildcardMockRunner{MockRunner: gh.MockRunner{Responses: map[string][]byte{}, Errors: map[string]error{}}}
+	mock := &gh.MockRunner{}
 	p := NewProcessor(mock, ui.NewStandardPrinterWith(&bytes.Buffer{}, &bytes.Buffer{}))
 	changes := []Change{{Path: ".github/ci.yml", Type: ChangeCreate, Desired: "name: CI"}}
 	opts := ApplyOptions{CommitMessage: "ci: sync CI workflow\n\nSource: <% .Source.URL %>", SourceURL: "https://example.com/pull/1"}
@@ -1140,9 +1141,9 @@ func TestApplyToEmptyRepo_MultiLineMessageKeepsPathInHeadline(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	want := "message=ci: sync CI workflow: .github/ci.yml\n\nSource: https://example.com/pull/1"
-	if len(mock.Called) != 1 || !strings.Contains(strings.Join(mock.Called[0], "\x00"), want) {
-		t.Errorf("expected Contents API call with %q, got %q", want, mock.Called)
+	want := "ci: sync CI workflow: .github/ci.yml\n\nSource: https://example.com/pull/1"
+	if got := sentMessages(t, mock.CalledStdin); !slices.Equal(got, []string{want}) {
+		t.Errorf("messages sent = %q, want %q", got, want)
 	}
 }
 

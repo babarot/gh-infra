@@ -477,22 +477,21 @@ func (p *Processor) putFileViaContentsAPI(ctx context.Context, repo, path, conte
 	encoded := base64.StdEncoding.EncodeToString([]byte(content))
 	endpoint := fmt.Sprintf("repos/%s/contents/%s", repo, path)
 
-	args := []string{
-		"api", endpoint,
-		"--method", "PUT",
-		"-f", fmt.Sprintf("message=%s", message),
-		"-f", fmt.Sprintf("content=%s", encoded),
-	}
+	fields := map[string]string{"message": message, "content": encoded}
 	if sha != "" {
-		args = append(args, "-f", fmt.Sprintf("sha=%s", sha))
+		fields["sha"] = sha
 	}
 	if branch != "" {
-		args = append(args, "-f", fmt.Sprintf("branch=%s", branch))
+		fields["branch"] = branch
+	}
+	// On stdin, since the length of an argument is limited.
+	body, err := json.Marshal(fields)
+	if err != nil {
+		return err
 	}
 
 	// Without the sha of the file it replaces, GitHub refuses it a second time.
-	_, err := p.runner.RunOnce(ctx, nil, args...)
-	if err != nil {
+	if _, err := p.runner.RunOnce(ctx, body, "api", endpoint, "--method", "PUT", "--input", "-"); err != nil {
 		return fmt.Errorf("put %s: %w", path, err)
 	}
 	return nil

@@ -101,6 +101,8 @@ In this case:
 Typical examples:
 
 - `github://` source
+- a path that is no readable file on GitHub: a submodule, a directory, a symlink that leads to no file, or a symlink to a file of 1 MB or more
+- a template that cannot be rendered
 - directory-expanded patch target that cannot be reconstructed
 - a file of an override whose `files` entry has patches, when GitHub matches the content before those patches: `import` does not write the `patches: []` that would drop them
 - inline content of one repository, or a file of a directory source, whose remote content cannot be safely mapped back to the template or has `<%` in it: there is no place for a patch

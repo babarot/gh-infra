@@ -41,6 +41,9 @@ github://<owner>/<repo>/<path>@<ref>
 
 Pin GitHub sources in production.
 
+- Files up to 100 MB; over 1 MB costs one more API call per read, and a text with many changed lines makes `plan` slow
+- A submodule, a symlink that leads to no file, or a symlink to a file of 1 MB or more is an error, also inside a source directory; a symlink to a smaller file is read as that file
+
 ## Templating
 
 gh-infra uses `<% %>`.
