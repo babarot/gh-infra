@@ -80,10 +80,15 @@ func TestRunOnce(t *testing.T) {
 		{name: "rate limit", stderr: "gh: You have exceeded a secondary rate limit. (HTTP 403)", want: resent},
 		{name: "GraphQL rate limit", stderr: "GraphQL: API rate limit exceeded for user ID 1.", want: resent},
 
+		{name: "HTTP/2 connection lost by a read before the write", stderr: `Get "https://api.github.com/users/o": http2: client connection lost`, want: resent},
+		{name: "429", stderr: "HTTP 429: 429 Too Many Requests (" + url + ")", want: resent},
+
 		{name: "validation failed", stdout: `{"message":"Validation Failed","status":"422"}`, stderr: "gh: Validation Failed (HTTP 422)", want: failed},
 		{name: "refused with timeout in the message", stdout: `{"message":"timeout is not a number","status":"422"}`, stderr: "gh: timeout is not a number (HTTP 422)", want: failed},
 		{name: "a label named timeout exists", stderr: "label with name \"timeout\" already exists; use `--force` to update its color and description", want: failed},
 		{name: "a label named EOF exists", stderr: `label with name "a \"EOF\" b" already exists`, want: failed},
+		{name: "a label named HTTP 502 exists", stderr: `label with name "HTTP 502" already exists`, want: failed},
+		{name: "a label named like a rate limit exists", stderr: `label with name "API rate limit exceeded" already exists`, want: failed},
 		{name: "a pull request is open in a repository named timeout", stderr: "a pull request for branch \"x\" into branch \"main\" already exists:\nhttps://github.com/o/http-timeout/pull/12", want: failed},
 		{name: "GraphQL refused a branch named timeout", stderr: "pull request create failed: GraphQL: No commits between main and gh-infra/sync-o-http-timeout (createPullRequest)", want: failed},
 		{name: "GraphQL refused through gh api", stdout: `{"errors":[{"message":"timeout.yml is not a file"}]}`, stderr: "gh: timeout.yml is not a file", want: failed},

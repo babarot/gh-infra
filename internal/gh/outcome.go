@@ -3,7 +3,6 @@ package gh
 import (
 	"errors"
 	"regexp"
-	"strconv"
 )
 
 // ErrOutcomeUnknown says that GitHub may or may not have made a change: the
@@ -30,8 +29,6 @@ func (e *OutcomeUnknownError) Error() string {
 func (e *OutcomeUnknownError) Unwrap() []error { return []error{ErrOutcomeUnknown, e.Err} }
 
 var (
-	statusInOutput = regexp.MustCompile(`\bHTTP (\d{3})\b`)
-
 	// notSentOutput matches the errors of a request that never left: no
 	// connection was made. A GET is one of them, since the commands given to
 	// RunOnce only read before they write.
@@ -43,12 +40,8 @@ var (
 	// lostAnswer matches the other errors that leave GitHub's answer unknown.
 	lostAnswer = regexp.MustCompile(`\bEOF\b|(?i:timeout|timed out|deadline exceeded|connection reset|broken pipe|stream error|\bGOAWAY\b|client connection lost|closed network connection)`)
 
-	// names matches what can hold any of the words above as a name: a
-	// Go-quoted string, such as a label in gh's message, and a URL.
-	names = regexp.MustCompile(`"(?:[^"\\]|\\.)*"|https?://\S+`)
-
-	// answered matches how gh starts a message that GitHub answered with.
-	answered = regexp.MustCompile(`(?m)^gh: |\bGraphQL: `)
+	// notConnected matches the errors of a connection that was not made.
+	notConnected = regexp.MustCompile(`(?i)connection refused|no such host|TLS handshake`)
 
 	// graphQLTimeout is how GraphQL reports its own timeouts. They come with
 	// HTTP 200, or with a 5xx that gh api graphql does not print.
@@ -59,9 +52,8 @@ var (
 // one. gh prints it on stderr. The status read from the body does not count
 // when the answer was lost: a body cut short can hold any text.
 func answeredStatus(e *ExitError) int {
-	if m := statusInOutput.FindStringSubmatch(e.Stderr); m != nil {
-		status, _ := strconv.Atoi(m[1])
-		return status
+	if a, _ := parseAnswer(e.Stderr); a.status > 0 {
+		return a.status
 	}
 	if e.APIError != nil && !answerLost(e.Stderr) {
 		return e.APIError.Status
@@ -76,7 +68,8 @@ func answerLost(stderr string) bool {
 		return true
 	}
 	text := names.ReplaceAllString(stderr, "")
-	return !answered.MatchString(text) && lostAnswer.MatchString(text)
+	_, answered := parseAnswer(stderr)
+	return !answered && lostAnswer.MatchString(text)
 }
 
 // withoutAnswer returns the error of a command whose outcome is unknown. It
