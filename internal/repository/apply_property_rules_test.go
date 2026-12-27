@@ -323,6 +323,20 @@ func TestApplyPropertiesBranchProtectionAndRulesets(t *testing.T) {
 		}}}},
 		{name: "branch protection authoritative", recon: &manifest.RepositoryReconcile{BranchProtection: authoritative},
 			spec: manifest.RepositorySpec{BranchProtection: []manifest.BranchProtection{{Pattern: "main", RequiredReviews: iptr(1)}}}},
+		// gh api replaces "{repo}" in a path, and drops what follows a "#".
+		{name: "branches with a placeholder of gh api or a sign of a URL", state: func(s *fakeState) {
+			s.Branches = append(s.Branches, "{repo}/a", "{repo}/b", "{repo}/c", "fix", "fix#1", "100%")
+			for _, b := range []string{"{repo}/b", "{repo}/c", "fix", "fix#1"} {
+				s.Protections[b] = &fakeProtection{LinearHistory: true}
+			}
+		}, recon: &manifest.RepositoryReconcile{BranchProtection: authoritative},
+			spec: manifest.RepositorySpec{BranchProtection: []manifest.BranchProtection{
+				{Pattern: "{repo}/a", EnforceAdmins: bptr(true)},
+				{Pattern: "{repo}/b", EnforceAdmins: bptr(true)},
+				{Pattern: "fix"},
+				{Pattern: "fix#1", EnforceAdmins: bptr(true)},
+				{Pattern: "100%", EnforceAdmins: bptr(true)},
+			}}},
 		{name: "a new ruleset", spec: manifest.RepositorySpec{Rulesets: []manifest.Ruleset{{
 			Name: "release", Target: ptr("branch"), Enforcement: ptr("evaluate"),
 			BypassActors: []manifest.RulesetBypassActor{

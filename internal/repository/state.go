@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"maps"
-	"net/url"
 	"slices"
 	"sort"
 	"strings"
@@ -687,7 +686,7 @@ func (p *Processor) fetchPages(ctx context.Context, owner, name string, spec *ma
 		}
 	}
 	if spec != nil && spec.Pages.Legacy() && spec.Pages.Source != nil {
-		_, err := p.runner.Run(ctx, "api", fmt.Sprintf("repos/%s/%s/branches/%s", owner, name, url.PathEscape(spec.Pages.Source.Branch)))
+		_, err := p.runner.Run(ctx, "api", fmt.Sprintf("repos/%s/%s/branches/%s", owner, name, gh.EscapeSegment(spec.Pages.Source.Branch)))
 		switch {
 		case err == nil:
 			cur.SourceBranchExists = true
@@ -942,7 +941,7 @@ func (p *Processor) fetchBranchProtection(ctx context.Context, owner, name strin
 
 func (p *Processor) fetchBranchProtectionRule(ctx context.Context, owner, name, branch string) (*CurrentBranchProtection, error) {
 	out, err := p.runner.Run(ctx,
-		"api", fmt.Sprintf("repos/%s/%s/branches/%s/protection", owner, name, branch),
+		"api", fmt.Sprintf("repos/%s/%s/branches/%s/protection", owner, name, gh.EscapePath(branch)),
 	)
 	if err != nil {
 		return nil, err
@@ -1349,7 +1348,7 @@ func (e apiEnvironment) current() *CurrentEnvironment {
 // environmentPath is the API path of an environment; its name is a path
 // segment, so a "/" in it is escaped.
 func environmentPath(owner, name, env string) string {
-	return fmt.Sprintf("repos/%s/%s/environments/%s", owner, name, url.PathEscape(env))
+	return fmt.Sprintf("repos/%s/%s/environments/%s", owner, name, gh.EscapeSegment(env))
 }
 
 // fetchEnvironments reads every environment, and the name patterns of the

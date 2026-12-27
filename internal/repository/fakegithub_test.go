@@ -603,7 +603,10 @@ func (f *fakeGitHub) repoEdit(args []string) ([]byte, bool, error) {
 }
 
 func (f *fakeGitHub) api(body []byte, args []string) ([]byte, bool, error) {
-	path := strings.TrimPrefix(args[0], "/")
+	path, err := gh.MockAPIPath(strings.TrimPrefix(args[0], "/"))
+	if err != nil {
+		return nil, false, err
+	}
 	rest := args[1:]
 	method, ok := fakeFlag(rest, "--method")
 	if !ok {

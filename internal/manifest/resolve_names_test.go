@@ -62,6 +62,30 @@ func TestResolver_NameNotFound(t *testing.T) {
 	}
 }
 
+// gh api would replace the ":owner" of these names. GitHub has no such name,
+// but a manifest can hold one, and its lookup must not find another.
+func TestResolver_NamesInPaths(t *testing.T) {
+	ctx := context.Background()
+	r := &lookupRunner{out: map[string]string{
+		"api orgs/org/teams/a%3Aowner": `{"id":1}`,
+		"api apps/a%3Aowner":           `{"id":2}`,
+		"api users/a%3Aowner":          `{"id":3,"type":"User"}`,
+	}}
+	res := NewResolver(r).For("org")
+	for want, lookup := range map[int]func() (int, error){
+		1: func() (int, error) { return res.resolveTeamID(ctx, "a:owner") },
+		2: func() (int, error) { return res.ResolveAppID(ctx, "a:owner") },
+		3: func() (int, error) { return res.resolveUserID(ctx, "a:owner") },
+	} {
+		if id, err := lookup(); err != nil || id != want {
+			t.Errorf("ID = %d, %v, want %d", id, err, want)
+		}
+	}
+	if a, err := res.resolvePolicyUser(ctx, "a:owner"); err != nil || a.ID != 3 {
+		t.Errorf("policy user = %+v, %v, want 3", a, err)
+	}
+}
+
 // An ID stays the same for the run, so apply sends the one plan compared. A
 // lookup that failed is made again, and an owner has names of its own.
 func TestResolver_KeepsIDs(t *testing.T) {

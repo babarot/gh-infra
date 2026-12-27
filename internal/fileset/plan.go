@@ -408,7 +408,7 @@ func (p *Processor) fetchCurrentFile(ctx context.Context, repo, path string) (*S
 
 // fetchDirectoryContents returns all file paths under a directory in a repo (recursively).
 func (p *Processor) fetchDirectoryContents(ctx context.Context, repo, dirPath string) ([]string, error) {
-	out, err := p.runner.Run(ctx, "api", fmt.Sprintf("repos/%s/contents/%s", repo, dirPath))
+	out, err := p.runner.Run(ctx, "api", gh.ContentsPath(repo, dirPath, ""))
 	if err != nil {
 		return nil, err
 	}

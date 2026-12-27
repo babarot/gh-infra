@@ -109,12 +109,8 @@ func StatFile(ctx context.Context, run RunFunc, repo, path string) error {
 }
 
 func getContents(ctx context.Context, run RunFunc, repo, path, ref string) (contents, error) {
-	endpoint := fmt.Sprintf("repos/%s/contents/%s", repo, path)
-	if ref != "" {
-		endpoint += "?ref=" + ref
-	}
 	var c contents
-	out, err := run(ctx, "api", endpoint)
+	out, err := run(ctx, "api", ContentsPath(repo, path, ref))
 	if err != nil {
 		return c, err
 	}

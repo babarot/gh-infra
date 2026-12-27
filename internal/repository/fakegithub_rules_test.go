@@ -95,7 +95,8 @@ type fakeOrg struct {
 const unknownAppID = 999
 
 func (f *fakeGitHub) apiOrg(path, method string) ([]byte, bool, error) {
-	if method != "GET" {
+	path, err := url.PathUnescape(path)
+	if err != nil || method != "GET" {
 		return nil, false, errUnknown
 	}
 	org := f.s.Org
@@ -146,10 +147,13 @@ func (f *fakeGitHub) apiBranches(sub, method string, body []byte, rest []string)
 		return fakeLines(names), false, nil
 	}
 	branch, ok := strings.CutSuffix(strings.TrimPrefix(sub, "branches/"), "/protection")
+	branch, err := url.PathUnescape(branch)
+	if err != nil {
+		return nil, false, errUnknown
+	}
 	if !ok && method == "GET" {
 		// GET branches/{branch}: whether it exists.
-		branch, err := url.PathUnescape(branch)
-		if err != nil || !slices.Contains(f.s.Branches, branch) {
+		if !slices.Contains(f.s.Branches, branch) {
 			return nil, false, fakeStatus(gh.ErrNotFound, "Branch not found")
 		}
 		return mustJSON(map[string]any{"name": branch}), false, nil

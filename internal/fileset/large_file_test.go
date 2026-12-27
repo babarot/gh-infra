@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"net/url"
 	"os"
 	"slices"
 	"strings"
@@ -56,6 +57,14 @@ func (f *fakeFiles) RunWithStdin(_ context.Context, body []byte, args ...string)
 		if len(a) >= 128*1024 { // MAX_ARG_STRLEN of Linux
 			return nil, errors.New("argument list too long")
 		}
+	}
+	if args[0] == "api" {
+		sent, err := gh.MockAPIPath(args[1])
+		if err != nil {
+			return nil, err
+		}
+		args = slices.Clone(args)
+		args[1] = sent
 	}
 	cmd := strings.Join(args, " ")
 	f.calls = append(f.calls, cmd)
@@ -122,7 +131,11 @@ func (f *fakeFiles) RunWithStdin(_ context.Context, body []byte, args ...string)
 		}
 		return nil, gh.ErrNotFound
 	case strings.HasPrefix(cmd, api+"contents/"):
-		path := strings.TrimPrefix(args[1], "repos/owner/repo/contents/")
+		path, _, _ := strings.Cut(strings.TrimPrefix(args[1], "repos/owner/repo/contents/"), "?")
+		path, err := url.PathUnescape(path)
+		if err != nil {
+			return nil, err
+		}
 		if len(args) > 2 {
 			return []byte(`{}`), write(path, in.Content)
 		}

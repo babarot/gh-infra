@@ -39,6 +39,8 @@ github://<owner>/<repo>/<path>/
 github://<owner>/<repo>/<path>@<ref>
 ```
 
+Write `<path>` and `<ref>` as they are on GitHub, not escaped as in a URL: `my file.md`, not `my%20file.md`.
+
 Pin GitHub sources in production.
 
 - Files up to 100 MB; over 1 MB costs one more API call per read, and a text with many changed lines makes `plan` slow

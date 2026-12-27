@@ -467,9 +467,9 @@ func (p *Processor) checkEnvironments(ctx context.Context, desired *manifest.Rep
 // checkReviewerAccess fails when rv cannot read the repository: GitHub
 // accepts such a reviewer and drops it.
 func (p *Processor) checkReviewerAccess(ctx context.Context, owner, repo string, rv manifest.EnvironmentReviewer) error {
-	path := fmt.Sprintf("repos/%s/%s/collaborators/%s", owner, repo, rv.User)
+	path := fmt.Sprintf("repos/%s/%s/collaborators/%s", owner, repo, gh.EscapeSegment(rv.User))
 	if rv.Team != "" {
-		path = fmt.Sprintf("orgs/%s/teams/%s/repos/%s/%s", owner, rv.Team, owner, repo)
+		path = fmt.Sprintf("orgs/%s/teams/%s/repos/%s/%s", owner, gh.EscapeSegment(rv.Team), owner, repo)
 	}
 	_, err := p.runner.Run(ctx, "api", path)
 	if err == nil {

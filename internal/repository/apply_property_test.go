@@ -233,6 +233,20 @@ func TestApplyProperties(t *testing.T) {
 				{Name: "-Foo", Color: "00ff00"},
 				{Name: "-bar", Color: "0000ff", Description: ptr("--help")},
 			}}},
+		// gh api replaces ":owner" and "{repo}" in a path with values of the
+		// repository of the current directory. The fake has a label by the
+		// name that comes out, which must stay as it is.
+		{name: "label names with a placeholder of gh api, updated and renamed", state: func(s *fakeState) {
+			s.Labels = []fakeLabel{
+				{Name: "type:owner", Color: "ff0000"}, {Name: "typecwdowner", Color: "ff0000"},
+				{Name: "kind:repo-x", Color: "ff0000"}, {Name: "{repo}", Color: "ff0000"}, {Name: "100%#a?b", Color: "ff0000"},
+			}
+		}, spec: manifest.RepositorySpec{Labels: []manifest.Label{
+			{Name: "type:owner", Color: "00ff00"},
+			{Name: "Kind:Repo-x", Color: "00ff00"},
+			{Name: "{repo}", Color: "00ff00"},
+			{Name: "100%#a?b", Color: "00ff00"},
+		}}},
 		{name: "secrets and variables", spec: manifest.RepositorySpec{
 			Secrets:   []manifest.Secret{{Name: "NEW", Value: "s3cret"}},
 			Variables: []manifest.Variable{{Name: "ENV", Value: "dev"}, {Name: "NEW", Value: "x"}},
@@ -258,6 +272,11 @@ func TestApplyProperties(t *testing.T) {
 			s.Pages = propPages()
 		}, spec: manifest.RepositorySpec{Pages: &manifest.Pages{
 			BuildType: ptr("workflow"), CNAME: ptr("docs.example.com"), HTTPSEnforced: bptr(true),
+		}}},
+		{name: "pages from a branch with a placeholder of gh api", state: func(s *fakeState) {
+			s.Branches = []string{"main", "{branch}"}
+		}, spec: manifest.RepositorySpec{Pages: &manifest.Pages{
+			BuildType: ptr("legacy"), Source: &manifest.PagesSource{Branch: "{branch}"},
 		}}},
 		// A site without a custom domain needs no certificate: HTTPS is
 		// enforced at once, on a new site too.
@@ -367,6 +386,17 @@ func TestApplyPropertiesTopicsAtOnce(t *testing.T) {
 	}
 }
 
+// planErrors fails the test on a repository that Plan leaves out: its plan has
+// no changes, as one that has converged.
+type planErrors struct {
+	noopRefreshTracker
+	t *testing.T
+}
+
+func (p planErrors) Error(name string, err error) {
+	p.t.Errorf("plan left %s out: %v", name, err)
+}
+
 // checkApplyProperties plans and applies repo against a fake GitHub in state
 // s, and checks the three properties. It returns the state after the apply.
 func checkApplyProperties(t *testing.T, s fakeState, repo *manifest.Repository, noPlan bool) fakeState {
@@ -376,7 +406,7 @@ func checkApplyProperties(t *testing.T, s fakeState, repo *manifest.Repository, 
 	p := NewProcessor(fake, manifest.NewResolver(fake))
 	before := fake.state()
 
-	changes, targets, err := p.Plan(ctx, []*manifest.Repository{repo}, PlanOptions{}, nil)
+	changes, targets, err := p.Plan(ctx, []*manifest.Repository{repo}, PlanOptions{}, planErrors{t: t})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -416,7 +446,7 @@ func checkApplyProperties(t *testing.T, s fakeState, repo *manifest.Repository, 
 
 	// 1. A second plan has no changes, and applies nothing.
 	writes := len(fake.writes)
-	again, _, err := p.Plan(ctx, []*manifest.Repository{repo}, PlanOptions{}, nil)
+	again, _, err := p.Plan(ctx, []*manifest.Repository{repo}, PlanOptions{}, planErrors{t: t})
 	if err != nil {
 		t.Fatal(err)
 	}

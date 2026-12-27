@@ -432,6 +432,7 @@ if [[ "$args" == *"/contents/"* && "$args" != *"--method"* ]]; then
   file_path="${args##*/contents/}"
   file_path="${file_path%% *}"      # strip trailing flags
   file_path="${file_path%%\?*}"     # strip query params
+  printf -v file_path '%b' "${file_path//%/\\x}" # gh-infra escapes names: %20 → a space
 
   local_file="$(repo_dir "$repo")/contents/${file_path}"
 
