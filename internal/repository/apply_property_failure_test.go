@@ -21,14 +21,18 @@ type changeCounter struct {
 
 func (c *changeCounter) Step(string, StepOutcome) { c.n++ }
 
-// Whichever change of a repository fails, the changes before it are applied,
-// the changes after it are not tried and say so, and once the cause is gone
-// one more apply reaches what the manifest declares. refuseAfter is how many
-// writes of the change GitHub accepts before it refuses the rest.
-func TestApplyPropertiesAfterAFailure(t *testing.T) {
+// wholeApply is a repository in one of the states apply starts from, and a
+// manifest that changes nearly everything in it.
+type wholeApply struct {
+	name string
+	fake func() *fakeGitHub
+	spec manifest.RepositorySpec
+}
+
+func wholeApplies() (applies []wholeApply, recon *manifest.RepositoryReconcile) {
 	ptr, bptr := manifest.Ptr[string], manifest.Ptr[bool]
 	authoritative := manifest.Ptr(manifest.CollectionReconcileAuthoritative)
-	recon := &manifest.RepositoryReconcile{Labels: authoritative, BranchProtection: authoritative, Rulesets: authoritative}
+	recon = &manifest.RepositoryReconcile{Labels: authoritative, BranchProtection: authoritative, Rulesets: authoritative}
 	everything := manifest.RepositorySpec{
 		Description: ptr("new"), Topics: []string{"go", "tool"}, Visibility: ptr("private"),
 		Features:         &manifest.Features{Wiki: bptr(false)},
@@ -49,11 +53,7 @@ func TestApplyPropertiesAfterAFailure(t *testing.T) {
 	pages := everything
 	pages.Pages = &manifest.Pages{BuildType: ptr("legacy"), Source: &manifest.PagesSource{Branch: "main"}}
 
-	for _, tt := range []struct {
-		name string
-		fake func() *fakeGitHub
-		spec manifest.RepositorySpec
-	}{
+	return []wholeApply{
 		{"a repository that exists", func() *fakeGitHub { return newFakeGitHub("o", "r", propRulesState()) }, everything},
 		{"an archived repository", func() *fakeGitHub {
 			s := propRulesState()
@@ -66,7 +66,16 @@ func TestApplyPropertiesAfterAFailure(t *testing.T) {
 			f.s.Org.Plan = "pro"
 			return f
 		}, pages},
-	} {
+	}, recon
+}
+
+// Whichever change of a repository fails, the changes before it are applied,
+// the changes after it are not tried and say so, and once the cause is gone
+// one more apply reaches what the manifest declares. refuseAfter is how many
+// writes of the change GitHub accepts before it refuses the rest.
+func TestApplyPropertiesAfterAFailure(t *testing.T) {
+	applies, recon := wholeApplies()
+	for _, tt := range applies {
 		t.Run(tt.name, func(t *testing.T) {
 			failures := 0
 			for _, refuseAfter := range []int{0, 1} {

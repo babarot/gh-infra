@@ -29,12 +29,14 @@ type ApplyOptions struct {
 type ApplyOutcome struct {
 	RepoResults []repository.ApplyResult
 	FileResults []fileset.ApplyResult
+	Interrupted bool // ctx was canceled before every change was tried and reported
 }
 
 // Apply executes planned changes against GitHub. The outcome is returned
 // even when some changes failed (with an error), so the caller can report
-// each result. Canceling ctx stops it with context.Canceled; what was
-// already applied stays applied.
+// each result. Canceling ctx stops it: the outcome then comes with
+// context.Canceled, and has a result for every change too, those not tried
+// (repository.ErrInterrupted) included.
 func Apply(ctx context.Context, result *PlanResult, opts ApplyOptions) (*ApplyOutcome, error) {
 	eng := result.engine
 	p := eng.printer
@@ -55,13 +57,13 @@ func Apply(ctx context.Context, result *PlanResult, opts ApplyOptions) (*ApplyOu
 	// Apply-time errors are rendered in full detail by printApplyResults
 	// below (per field / per target). Calling tracker.PrintErrors here
 	// would repeat the same message in a separate block.
-	if ctx.Err() != nil {
-		return nil, context.Canceled
-	}
+	interrupted := ctx.Err() != nil
 
 	switch {
 	case view.tracker == nil:
 		// Stream: the progress lines are the result.
+	case view.tracker.Interactive() && interrupted:
+		printInterruptedResults(p, repoResults, fileResults, view.tracker.Unfinished())
 	case view.tracker.Interactive():
 		// The spinner's rows are the result per repository; below them
 		// goes only what needs a hand: failures and pull requests.
@@ -79,24 +81,44 @@ func Apply(ctx context.Context, result *PlanResult, opts ApplyOptions) (*ApplyOu
 	failed += ff
 	notApplied += fn
 
-	summaryMsg := fmt.Sprintf("Apply complete! %d changes applied.", succeeded)
-	if failed > 0 {
-		summaryMsg = fmt.Sprintf("%s %d applied, %d failed", ui.Red.Render("Apply finished with errors:"), succeeded, failed)
-		if notApplied > 0 {
-			summaryMsg += fmt.Sprintf(", %d not applied", notApplied)
+	p.Summary(applySummary(succeeded, failed, notApplied, interrupted))
+	outcome := &ApplyOutcome{RepoResults: repoResults, FileResults: fileResults, Interrupted: interrupted}
+	showNext := opts.PlanCommand != "" && view.tracker != nil && view.tracker.Interactive()
+	if interrupted {
+		printAPIUsage(p, apiCalls(eng.runner))
+		if showNext && failed+notApplied > 0 {
+			p.Message("\nRun " + ui.Bold.Render(opts.PlanCommand) + " to see what is left.")
 		}
+		return outcome, context.Canceled
 	}
-	p.Summary(summaryMsg)
 	printAPIUsage(p, apiUsage(eng.runner))
-	if failed > 0 && opts.PlanCommand != "" && view.tracker != nil && view.tracker.Interactive() {
+	if failed > 0 && showNext {
 		p.Message("\nFix the error above, then run " + ui.Bold.Render(opts.PlanCommand) + " to see what is left.")
 	}
-
-	outcome := &ApplyOutcome{RepoResults: repoResults, FileResults: fileResults}
 	if failed > 0 {
 		return outcome, fmt.Errorf("apply had errors")
 	}
 	return outcome, nil
+}
+
+// applySummary is the last line of an apply. failed counts the changes whose
+// outcome is unknown too.
+func applySummary(succeeded, failed, notApplied int, interrupted bool) string {
+	if failed == 0 && !interrupted {
+		return fmt.Sprintf("Apply complete! %d changes applied.", succeeded)
+	}
+	title := "Apply finished with errors:"
+	if interrupted {
+		title = "Apply interrupted:"
+	}
+	msg := fmt.Sprintf("%s %d applied", ui.Red.Render(title), succeeded)
+	if failed > 0 {
+		msg += fmt.Sprintf(", %d failed", failed)
+	}
+	if notApplied > 0 {
+		msg += fmt.Sprintf(", %d not applied", notApplied)
+	}
+	return msg
 }
 
 // applyWork is what an apply of a plan does, split into its steps, and
@@ -129,6 +151,9 @@ func applyWorkOf(result *PlanResult) applyWork {
 // from being applied, and one in step 2 keeps the archive (ADR-023): each step
 // of the plan may count on the ones before it, as a file meant for a private
 // repository does on the change of visibility.
+//
+// Every change has a result: once ctx is canceled, the steps left report theirs
+// as repository.ErrInterrupted without trying them.
 func applySteps(ctx context.Context, eng *engine, result *PlanResult, work applyWork, view applyView) ([]repository.ApplyResult, []fileset.ApplyResult) {
 	// Step 1: repositories. A FileSet may write to a repository this apply
 	// creates, so they go first.
@@ -140,15 +165,15 @@ func applySteps(ctx context.Context, eng *engine, result *PlanResult, work apply
 	// Step 2: FileSets. Repositories run in parallel, and the FileSets for
 	// one repository one at a time (see applyFileSets).
 	held := repository.HeldRepos(repoResults)
-	var fileResults []fileset.ApplyResult
-	if ctx.Err() == nil {
-		fileResults = applyFileSets(ctx, eng, withVisibilityChanged(work.fileSets, repoResults), held, view)
-	}
+	fileResults := applyFileSets(ctx, eng, withVisibilityChanged(work.fileSets, repoResults), held, view)
 
 	// Step 3: archives. An archived repository is read-only, so archiving
 	// waits for everything else applied to the repository.
-	if ctx.Err() == nil && len(work.archives) > 0 {
+	if len(work.archives) > 0 {
 		holdAfterFiles(held, fileResults)
+		if ctx.Err() != nil {
+			held = nil // each is reported as interrupted
+		}
 		repoResults = append(repoResults, applyArchives(ctx, eng, work.archives, result.TargetRepos, held, view)...)
 	}
 	return repoResults, fileResults
@@ -382,23 +407,45 @@ func applyFileSets(ctx context.Context, eng *engine, work []fileSetWork, held ma
 		index   int
 		results []fileset.ApplyResult
 	}
+	hold := func(changes []fileset.Change, err error) []fileset.ApplyResult {
+		// By the FileSet's own spelling of the repository, which names its
+		// row.
+		view.hold(changes[0].Target, len(changes), "file", err)
+		return notDelivered(changes, err)
+	}
 	perRepo := parallel.Map(ctx, groups, parallel.DefaultConcurrency, func(ctx context.Context, _ int, g *repoFileSets) []indexed {
 		var out []indexed
 		for j, i := range g.indexes {
+			err := held[strings.ToLower(g.name)]
 			if ctx.Err() != nil {
-				break
+				err = repository.ErrInterrupted
 			}
-			if err := held[strings.ToLower(g.name)]; err != nil {
-				// By the FileSet's own spelling of the repository, which
-				// names its row.
-				view.hold(g.changes[j][0].Target, len(g.changes[j]), "file", err)
-				out = append(out, indexed{i, notDelivered(g.changes[j], err)})
+			if err != nil {
+				out = append(out, indexed{i, hold(g.changes[j], err)})
 				continue
 			}
-			out = append(out, indexed{i, eng.file.Apply(ctx, g.changes[j], work[i].opts, view.fileProgress())})
+			results := eng.file.Apply(ctx, g.changes[j], work[i].opts, view.fileProgress())
+			if len(results) == 0 { // interrupted before it began
+				results = hold(g.changes[j], repository.ErrInterrupted)
+			}
+			for k := range results {
+				if errors.Is(results[k].Err, fileset.ErrInterrupted) {
+					results[k].Err = repository.ErrInterrupted
+				}
+			}
+			out = append(out, indexed{i, results})
 		}
 		return out
 	})
+	for k, g := range groups {
+		if perRepo[k] != nil {
+			continue
+		}
+		// An interrupt came before the repository.
+		for j, i := range g.indexes {
+			perRepo[k] = append(perRepo[k], indexed{i, hold(g.changes[j], repository.ErrInterrupted)})
+		}
+	}
 
 	// perRepo is in the order of groups, by repository name, so each
 	// FileSet's results come out by target repository name.
@@ -493,8 +540,8 @@ func fileSetApplyArgs(fs *manifest.FileSet, allChanges []fileset.Change) ([]file
 	return fsChanges, opts
 }
 
-// isNotApplied reports whether err is of a change that was not tried because
-// an earlier change to its repository failed.
+// isNotApplied reports whether err is of a change that was not applied because
+// an earlier change to its repository failed, or the run was interrupted.
 func isNotApplied(err error) bool { return errors.Is(err, repository.ErrNotApplied) }
 
 // countFileResults counts applied and failed file results, and those not tried

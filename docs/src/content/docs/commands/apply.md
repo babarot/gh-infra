@@ -70,7 +70,29 @@ The changes after it are not applied, as after any [failure](#after-a-failure). 
 
 ### Interrupting
 
-Ctrl+C, SIGINT or SIGTERM stops the run. While changes are being applied, `apply` stops starting new ones, so some changes may be applied already. Interrupted before that (while planning or at the prompt), nothing is applied. Either way it prints `Interrupted.` and exits with `130` for SIGINT and Ctrl+C, or `143` for SIGTERM, as a shell reports a process the signal ended (128 plus the signal number). A second Ctrl+C ends the process at once.
+Ctrl+C, SIGINT or SIGTERM stops the run. Interrupted while planning or at the prompt, nothing is applied. Interrupted while changes are being applied, `apply` starts no new ones, sends nothing more to GitHub, and reports every change of the plan before it exits:
+
+```
+  ✗ babarot/my-cli
+      ✓ visibility   updated
+      ✗ description  outcome unknown: GitHub may have made this change, or a part of it; run plan to check (interrupted)
+      ○ topics       not applied: interrupted
+      ○ INTERNAL.md  not applied: interrupted
+
+Apply interrupted: 1 applied, 1 failed, 2 not applied
+
+Interrupted.
+```
+
+- A change that had finished is applied, or failed if GitHub refused it.
+- A change that was being sent has an [unknown outcome](#outcome-unknown), and counts as failed. `apply` does not ask GitHub what became of it: run `plan` to see. For a pull request, run `apply` again: it finds the branch and the pull request, or makes them.
+- A change that nothing was sent for is not applied, and is still in the next `plan`.
+
+Run `apply` again for the rest, with the same flags, as after a [failure](#after-a-failure).
+
+The list above is what CI shows. In a terminal, the changes that were not applied are counted in one line per reason (`○ 2 changes  not applied: interrupted`), and the repositories whose row already shows that everything was applied are left out. [`-o json`](../json-output/) prints its document as well, with `"interrupted": true`.
+
+`apply` exits with `130` for SIGINT and Ctrl+C, or `143` for SIGTERM, as a shell reports a process the signal ended (128 plus the signal number), also when a change failed. A second Ctrl+C ends the process at once, without a report. A signal sent only to the `gh` process that started gh-infra does not reach gh-infra, since `gh` does not pass it on; Ctrl+C in a terminal reaches both.
 
 ## Interactive Diff Viewer
 

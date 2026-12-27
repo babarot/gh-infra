@@ -345,6 +345,8 @@ func (r fileApplyProgress) Step(name string, o fileset.StepOutcome) {
 		r.rows.step(name, ui.StepFailed)
 	case fileset.StepSkipped:
 		r.rows.step(name, ui.StepSkipped)
+	case fileset.StepNotApplied:
+		r.rows.step(name, ui.StepNotApplied)
 	default:
 		r.rows.step(name, ui.StepApplied)
 	}

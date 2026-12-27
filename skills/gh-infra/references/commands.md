@@ -106,7 +106,7 @@ After a failed change, the rest of that repository is not tried: its later setti
 
 A change that fails with `outcome unknown` may have been made: the answer was lost, or GitHub answered 5xx, and `apply` did not send it again. Run `plan`: what it no longer shows was made. For `the pull request may be open`, run `apply` again instead; it finds the pull request or opens it.
 
-Interrupt (Ctrl+C, SIGINT, SIGTERM; also without a terminal, e.g. a canceled CI job): while applying, no new changes start (some changes may be applied); before applying (planning, prompt), nothing is applied. Every command (plan, apply, import, validate) then prints `Interrupted.` and exits 128 + signal: 130 for SIGINT and Ctrl+C, 143 for SIGTERM. A second Ctrl+C kills at once.
+Interrupt (Ctrl+C, SIGINT, SIGTERM; also without a terminal, e.g. a canceled CI job): before applying (planning, prompt), nothing is applied. While applying, no new changes start and every planned change is still reported, with `-o json` too (`interrupted: true`): `applied`; `failed` with `outcome unknown: ... (interrupted)` when it was being sent (run `plan` to check; run `apply` again for a pull request); `not_applied` with `not applied: interrupted` when nothing was sent for it. Run `apply` again for the rest. Every command (plan, apply, import, validate) then prints `Interrupted.` and exits 128 + signal: 130 for SIGINT and Ctrl+C, 143 for SIGTERM. A second Ctrl+C kills at once, without a report. Signal the gh-infra process, not only its parent `gh`, which does not pass signals on.
 
 Interactive diff viewer:
 

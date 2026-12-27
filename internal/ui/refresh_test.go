@@ -931,3 +931,30 @@ func TestRefreshModel_Notice(t *testing.T) {
 		t.Errorf("notice should be cleared:\n%s", view)
 	}
 }
+
+// What an interrupt left without a result is not a success, though nothing
+// failed.
+func TestChangesOutcome_NotApplied(t *testing.T) {
+	m := newRefreshModel([]RefreshTask{{Name: "o/a", Total: 3}})
+	m.heading = RefreshHeading{Title: "Applying 3 changes", Done: "Applied", Failed: "failed", Changes: 3}
+	m = update(t, m, taskStepMsg{name: "o/a", result: StepApplied})
+	m = update(t, m, taskStepMsg{name: "o/a", result: StepNotApplied})
+	m = update(t, m, taskStepMsg{name: "o/a", result: StepNotApplied})
+	m = update(t, m, taskDoneMsg{name: "o/a"})
+	if got := m.headingLine(); !strings.HasPrefix(stripANSIForTest(got), "✗ Applied 1 of 3 changes") || !strings.HasSuffix(got, ", 2 not applied") {
+		t.Errorf("heading = %q", got)
+	}
+}
+
+// The rows an interrupt left without a result are the ones to report another
+// way: neither those that had finished, nor those that finish after it.
+func TestCanceledTasks(t *testing.T) {
+	m := newRefreshModel([]RefreshTask{{Name: "o/done"}, {Name: "o/running"}, {Name: "o/queued"}})
+	m = update(t, m, taskDoneMsg{name: "o/done"})
+	m = update(t, m, taskStatusMsg{name: "o/running", status: "x"})
+	m = update(t, m, interruptMsg{})
+	m = update(t, m, taskDoneMsg{name: "o/running"}) // too late for its row
+	if got := m.canceledTasks(); !slices.Equal(got, []string{"o/running", "o/queued"}) {
+		t.Errorf("canceled tasks = %q", got)
+	}
+}

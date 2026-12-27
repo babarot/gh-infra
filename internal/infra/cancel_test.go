@@ -225,8 +225,11 @@ func TestApply_Canceled(t *testing.T) {
 			engine:      newEngine(runner, nil, discardPrinter()),
 		}
 
-		_, err := Apply(ctx, result, ApplyOptions{Stream: stream})
+		outcome, err := Apply(ctx, result, ApplyOptions{Stream: stream})
 
+		if outcome == nil || len(outcome.RepoResults) != 2 || len(outcome.FileResults) != 1 {
+			t.Errorf("stream=%v: outcome = %+v, want a result for every change", stream, outcome)
+		}
 		if !errors.Is(err, context.Canceled) {
 			t.Errorf("stream=%v: err = %v, want context.Canceled", stream, err)
 		}

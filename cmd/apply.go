@@ -135,14 +135,14 @@ func runApply(ctx context.Context, paths []string, opts applyCommandOptions) err
 		Stream:      ui.OutputMode() == "stream" && !jsonOutput,
 		PlanCommand: infraCommand("plan", paths, opts.FilterRepo, opts.ChangedSince),
 	})
-	if err != nil && interrupted(ctx, err) {
-		// Some changes may be applied already, so this is not a success.
-		return interruptedExit(ctx)
-	}
 	if jsonOutput {
 		if werr := result.ApplyDocument(outcome).Write(os.Stdout); werr != nil {
 			return werr
 		}
+	}
+	if err != nil && interrupted(ctx, err) {
+		// Not a success, even when every change was applied before it.
+		return interruptedExit(ctx)
 	}
 	if err != nil {
 		return err

@@ -23,6 +23,10 @@ const (
 	defaultMaxRetries = 5
 	defaultRetryDelay = 1 * time.Second
 
+	// outputWaitDelay is how long the output of a gh process that has ended is
+	// waited for.
+	outputWaitDelay = 2 * time.Second
+
 	// DefaultConcurrency is how many gh processes run at once by default.
 	DefaultConcurrency = 8
 )
@@ -164,9 +168,10 @@ func (r *GHRunner) runInternal(ctx context.Context, body []byte, args []string, 
 
 	var waited time.Duration // rate limit waits of this call
 	attempt := 1             // tries that did not end in a rate limit
+	var lost error           // the last try whose answer was lost
 	for {
 		if err := r.acquireOpen(ctx, &waited); err != nil {
-			return nil, err
+			return nil, endedAfter(lost, err)
 		}
 		r.usage.call()
 		out, err := r.exec(ctx, body, args, cmdStr)
@@ -187,6 +192,9 @@ func (r *GHRunner) runInternal(ctx context.Context, body []byte, args []string, 
 			return nil, &OutcomeUnknownError{Err: withoutAnswer(err)}
 		}
 		if ctx.Err() != nil {
+			if _, ran := errors.AsType[*ExitError](err); !ran {
+				return nil, endedAfter(lost, err)
+			}
 			return nil, unwrapUnrecoverable(err)
 		}
 
@@ -199,11 +207,24 @@ func (r *GHRunner) runInternal(ctx context.Context, body []byte, args []string, 
 		}
 		delay := defaultRetryDelay << (attempt - 1)
 		logger.Warn("retrying", "attempt", attempt+1, "cmd", cmdStr, "err", err, "delay", delay)
+		if !notSent(err) {
+			lost = err
+		}
 		if err := r.sleep(ctx, delay); err != nil {
-			return nil, err
+			return nil, endedAfter(lost, err)
 		}
 		attempt++
 	}
+}
+
+// endedAfter is the error of a command that ctx ended, with ctxErr, before its
+// next try. It keeps the earlier try whose answer was lost, if any: that one
+// may have reached GitHub.
+func endedAfter(lost, ctxErr error) error {
+	if lost == nil {
+		return ctxErr
+	}
+	return fmt.Errorf("%w (%w)", ctxErr, lost)
 }
 
 // unwrapUnrecoverable removes the retry.Unrecoverable marker that
@@ -228,8 +249,16 @@ func (r *GHRunner) exec(ctx context.Context, body []byte, args []string, cmdStr 
 	var outBuf, errBuf bytes.Buffer
 	cmd.Stdout = &outBuf
 	cmd.Stderr = &errBuf
+	// A process gh started can hold its output open after gh has ended, and
+	// would keep an interrupted run from ending.
+	cmd.WaitDelay = outputWaitDelay
 
 	runErr := cmd.Run()
+	if cmd.ProcessState != nil && cmd.ProcessState.Success() {
+		// gh succeeded and wrote all of its output. The error left is of
+		// WaitDelay, or of ctx when it ended just as gh did.
+		runErr = nil
+	}
 
 	// Trace: log full request/response
 	if logger.IsTrace() {

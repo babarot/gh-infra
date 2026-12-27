@@ -258,6 +258,16 @@ func (m refreshModel) cancelRunning() {
 	}
 }
 
+func (m refreshModel) canceledTasks() []string {
+	var names []string
+	for _, item := range m.items {
+		if item.status == taskCanceled {
+			names = append(names, item.name)
+		}
+	}
+	return names
+}
+
 // markStarted marks item i as started at the first message about it (see
 // refreshItem.started).
 func (m refreshModel) markStarted(i int) {
@@ -651,7 +661,7 @@ func (m refreshModel) changesOutcome() string {
 		line += fmt.Sprintf(", %d skipped", skipped)
 	}
 	icon := Green.Render(IconSuccess)
-	if failed > 0 {
+	if failed+notApplied > 0 {
 		icon = Red.Render(IconError)
 	}
 	return icon + " " + line
@@ -767,6 +777,9 @@ type RefreshTracker struct {
 	// interrupted is set by Interrupt; errors reported afterwards come from
 	// the interrupted work and are not shown.
 	interrupted bool
+	// unfinished are the tasks shown as canceled in the last frame; read it
+	// after done is closed.
+	unfinished []string
 }
 
 // RunRefresh starts a spinner display for the given tasks.
@@ -821,7 +834,10 @@ func RunRefresh(heading RefreshHeading, tasks []RefreshTask) *RefreshTracker {
 
 	go func() {
 		defer close(tracker.done)
-		_, _ = p.Run()
+		last, _ := p.Run()
+		if m, ok := last.(refreshModel); ok {
+			tracker.unfinished = m.canceledTasks()
+		}
 		// FIXME(bubbletea): Drain pending terminal query responses that
 		// bubbletea v2 fails to consume during shutdown, causing escape
 		// sequences to leak into the shell. Remove when upstream is fixed.
@@ -1038,6 +1054,16 @@ func (t *RefreshTracker) Canceled() <-chan struct{} {
 		return nil
 	}
 	return t.canceled
+}
+
+// Unfinished waits for the display to end and returns the tasks its rows show
+// as canceled: how they ended has to be shown another way.
+func (t *RefreshTracker) Unfinished() []string {
+	if t == nil {
+		return nil
+	}
+	<-t.done
+	return t.unfinished
 }
 
 // Wait blocks until all tasks are reported and the display finishes.
