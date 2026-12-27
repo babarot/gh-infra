@@ -606,10 +606,12 @@ func (p *Processor) openPR(ctx context.Context, repo, base, head string, opts Ap
 		return "", &gh.OutcomeUnknownError{Err: unknown.Err, Advice: "the pull request may be open; run apply again to find or open it"}
 	}
 	if err != nil && strings.Contains(err.Error(), "already exists") {
+		// gh would read a branch that starts with a hyphen as a flag before
+		// "--".
 		existing, lookupErr := p.runner.Run(ctx, "pr", "view",
 			"--repo", repo,
-			head,
 			"--json", "url", "--jq", ".url",
+			"--", head,
 		)
 		if lookupErr == nil {
 			return strings.TrimSpace(string(existing)), nil

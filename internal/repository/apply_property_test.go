@@ -217,6 +217,21 @@ func TestApplyProperties(t *testing.T) {
 		}}},
 		{name: "labels authoritative", recon: &manifest.RepositoryReconcile{Labels: manifest.Ptr(manifest.CollectionReconcileAuthoritative)},
 			spec: manifest.RepositorySpec{Labels: []manifest.Label{{Name: "bug", Color: "d73a4a", Description: ptr("a bug")}}}},
+		// gh takes a name that starts with a hyphen for a flag, unless it
+		// comes after "--".
+		{name: "label names that start with a hyphen, created", spec: manifest.RepositorySpec{Labels: []manifest.Label{
+			{Name: "-foo", Color: "ff0000", Description: ptr("-d")},
+			{Name: "--help", Color: "00ff00"},
+			{Name: "-c", Color: "0000ff"},
+			{Name: "--", Color: "ffffff"},
+		}}},
+		{name: "label names that start with a hyphen, updated, renamed and deleted", state: func(s *fakeState) {
+			s.Labels = []fakeLabel{{Name: "-foo", Color: "ff0000"}, {Name: "-bar", Color: "ff0000"}, {Name: "--help", Color: "ff0000"}, {Name: "-R", Color: "ff0000"}}
+		}, recon: &manifest.RepositoryReconcile{Labels: manifest.Ptr(manifest.CollectionReconcileAuthoritative)},
+			spec: manifest.RepositorySpec{Labels: []manifest.Label{
+				{Name: "-Foo", Color: "00ff00"},
+				{Name: "-bar", Color: "0000ff", Description: ptr("--help")},
+			}}},
 		{name: "secrets and variables", spec: manifest.RepositorySpec{
 			Secrets:   []manifest.Secret{{Name: "NEW", Value: "s3cret"}},
 			Variables: []manifest.Variable{{Name: "ENV", Value: "dev"}, {Name: "NEW", Value: "x"}},

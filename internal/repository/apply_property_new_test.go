@@ -58,6 +58,9 @@ func TestApplyPropertiesNewRepository(t *testing.T) {
 			spec: manifest.RepositorySpec{Labels: []manifest.Label{{Name: "bug", Color: "d73a4a"}}}},
 		{name: "an organization without default labels, authoritative", defaultLabels: []fakeLabel{}, recon: &manifest.RepositoryReconcile{Labels: authoritative},
 			spec: manifest.RepositorySpec{Labels: []manifest.Label{{Name: "bug", Color: "d73a4a"}}}},
+		{name: "default labels that start with a hyphen, authoritative", recon: &manifest.RepositoryReconcile{Labels: authoritative},
+			defaultLabels: []fakeLabel{{Name: "--help", Color: "000000"}, {Name: "-foo", Color: "000000"}, {Name: "-bar", Color: "000000"}},
+			spec:          manifest.RepositorySpec{Labels: []manifest.Label{{Name: "-foo", Color: "ff0000"}}}},
 		{name: "an organization's default labels", defaultLabels: orgLabels,
 			spec: manifest.RepositorySpec{Labels: []manifest.Label{{Name: "triage", Color: "111111"}, {Name: "bug", Color: "d73a4a"}}}},
 		{name: "milestones", spec: manifest.RepositorySpec{

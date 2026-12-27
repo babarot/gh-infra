@@ -1216,8 +1216,7 @@ func (p *Processor) applyLabel(ctx context.Context, c Change, repo *manifest.Rep
 	fullName := owner + "/" + name
 
 	if c.Type == ChangeDelete {
-		_, err := p.runner.RunOnce(ctx, nil, "label", "delete", c.Field, "--repo", fullName, "--yes")
-		return wrapError(err, fullName, "label:"+c.Field)
+		return wrapError(p.deleteLabel(ctx, fullName, c.Field), fullName, "label:"+c.Field)
 	}
 
 	// Find label from desired state (required for create/update)
@@ -1234,11 +1233,14 @@ func (p *Processor) applyLabel(ctx context.Context, c Change, repo *manifest.Rep
 
 	switch c.Type {
 	case ChangeCreate:
-		args := []string{"label", "create", c.Field, "--repo", fullName, "--color", label.Color}
+		args := []string{"label", "create", "--repo", fullName, "--color", label.Color}
 		if d := derefStr(label.Description); d != "" {
 			args = append(args, "--description", d)
 		}
-		_, err := p.runner.RunOnce(ctx, nil, args...)
+		// After "--", as in deleteLabel: gh would read a label named "-c" as
+		// --color with the value "--repo", and create a label named after
+		// the repository in the repository of the current directory.
+		_, err := p.runner.RunOnce(ctx, nil, append(args, "--", c.Field)...)
 		// GitHub creates default labels in a new repository, and their
 		// contents are not known at plan time: one with this name is
 		// updated instead, as an existing label would be.
@@ -1263,6 +1265,14 @@ func (p *Processor) applyLabel(ctx context.Context, c Change, repo *manifest.Rep
 	}
 
 	return nil
+}
+
+// deleteLabel deletes the label name. The name comes after "--": before it, gh
+// reads a name that starts with a hyphen as a flag, and for one named "--help"
+// it prints its help and exits with 0, with nothing deleted.
+func (p *Processor) deleteLabel(ctx context.Context, fullName, name string) error {
+	_, err := p.runner.RunOnce(ctx, nil, "label", "delete", "--repo", fullName, "--yes", "--", name)
+	return err
 }
 
 // updateLabel sets label's color, and its description when the manifest sets
