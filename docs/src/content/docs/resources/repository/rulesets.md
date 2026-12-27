@@ -122,6 +122,8 @@ GitHub replaces the whole ruleset on update, so gh-infra reads the current rules
 
 `plan` compares only what the manifest sets, which is what `apply` changes.
 
+`apply` updates the ruleset that `plan` read, by its ID. A changed `target` is an update of that ruleset, not a new one; change `conditions` with it when they name refs (`refs/heads/...` or `refs/tags/...`). If the ruleset was deleted, created again or renamed on GitHub after the plan, the update fails without changing anything; run the plan again.
+
 To remove something, say so in the manifest:
 
 ```yaml

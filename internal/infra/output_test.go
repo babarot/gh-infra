@@ -103,6 +103,21 @@ func TestPlanDocument(t *testing.T) {
 	}
 }
 
+// The ID of the object an update changes is for apply only.
+func TestPlanDocument_LeavesOutTheObjectID(t *testing.T) {
+	change := repository.Change{
+		Type: repository.ChangeUpdate, Resource: manifest.ResourceRuleset + "[main]", Name: "o/a", Field: "ruleset", NewValue: "main", ObjectID: 987654,
+		Details: []repository.Change{{Type: repository.ChangeUpdate, Field: "target", OldValue: "tag", NewValue: "branch"}},
+	}
+	out, err := json.Marshal((&PlanResult{RepoChanges: []repository.Change{change}}).PlanDocument(false))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(out), `"tag"`) || strings.Contains(string(out), "987654") {
+		t.Errorf("document = %s, want the change without its ObjectID", out)
+	}
+}
+
 func TestPlanDocument_ShowDiff(t *testing.T) {
 	doc := testPlanResult().PlanDocument(true)
 	if !strings.Contains(doc.Changes[4].Diff, "+y") {

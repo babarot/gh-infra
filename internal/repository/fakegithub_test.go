@@ -717,7 +717,7 @@ func (f *fakeGitHub) api(body []byte, args []string) ([]byte, bool, error) {
 		}
 		return mustJSON(runs), false, nil
 	case sub == "rulesets" || strings.HasPrefix(sub, "rulesets/"):
-		return f.apiRulesets(sub, method, body)
+		return f.apiRulesets(sub, method, body, rest)
 	case sub == "actions/policies" || strings.HasPrefix(sub, "actions/policies?") || strings.HasPrefix(sub, "actions/policies/"):
 		return f.apiActionsPolicies(sub, method, body)
 	case sub == "labels?per_page=100":

@@ -380,6 +380,28 @@ func TestApplyPropertiesBranchProtectionAndRulesets(t *testing.T) {
 		}}}},
 		{name: "rulesets authoritative", recon: &manifest.RepositoryReconcile{Rulesets: authoritative},
 			spec: manifest.RepositorySpec{Rulesets: []manifest.Ruleset{{Name: "protect-main", Enforcement: ptr("active")}}}},
+		// The list of rulesets has more than one page, and one of the
+		// organization has the name of the repository's.
+		{name: "a ruleset after 30 of the organization", state: func(s *fakeState) {
+			var org []*fakeRuleset
+			for i := range 30 {
+				org = append(org, &fakeRuleset{ID: 100 + i, Name: fmt.Sprintf("org-%d", i), Target: "branch", Enforcement: "active",
+					SourceType: "Organization", BypassActors: []map[string]any{}, Rules: []map[string]any{}})
+			}
+			org[0].Name = "protect-main"
+			last := *org[0]
+			last.ID = 200
+			s.Rulesets = append(append(org, s.Rulesets...), &last)
+		}, spec: manifest.RepositorySpec{Rulesets: []manifest.Ruleset{{
+			Name: "protect-main", Target: ptr("branch"), Enforcement: ptr("evaluate"),
+		}}}},
+		{name: "ruleset target from tag to branch", spec: manifest.RepositorySpec{Rulesets: []manifest.Ruleset{{
+			Name: "tags", Target: ptr("branch"),
+			Conditions: &manifest.RulesetConditions{RefName: &manifest.RulesetRefCondition{Include: []string{"refs/heads/v*"}}},
+		}}}},
+		{name: "ruleset target from branch to tag", state: func(s *fakeState) {
+			s.Rulesets[1].Target = "branch"
+		}, spec: manifest.RepositorySpec{Rulesets: []manifest.Ruleset{{Name: "tags", Target: ptr("tag")}}}},
 		{name: "archive with a ruleset and a protection", spec: manifest.RepositorySpec{
 			Archived:         bptr(true),
 			BranchProtection: []manifest.BranchProtection{{Pattern: "main", RequiredReviews: iptr(2)}},
