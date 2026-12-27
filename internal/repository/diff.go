@@ -1031,6 +1031,7 @@ func diffRulesets(ctx context.Context, name string, desired *manifest.Repository
 				Name:     name,
 				Field:    "ruleset",
 				NewValue: drs.Name,
+				ObjectID: crs.ID,
 				Details:  fieldChanges,
 			})
 		}

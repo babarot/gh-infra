@@ -890,12 +890,9 @@ func TestApplyRuleset_Create(t *testing.T) {
 }
 
 func TestApplyRuleset_Update(t *testing.T) {
-	// Mock returns list of rulesets for ID resolution
-	listResp := `[{"id":42,"name":"protect-main","target":"branch","source_type":"Repository"}]`
 	getResp := `{"id":42,"name":"protect-main","target":"branch","enforcement":"active","node_id":"X","bypass_actors":[],"rules":[{"type":"deletion"}]}`
 	mock := &gh.MockRunner{
 		Responses: map[string][]byte{
-			"api repos/myorg/myrepo/rulesets":    []byte(listResp),
 			"api repos/myorg/myrepo/rulesets/42": []byte(getResp),
 		},
 	}
@@ -919,6 +916,7 @@ func TestApplyRuleset_Update(t *testing.T) {
 			Field:    "enforcement",
 			OldValue: "active",
 			NewValue: "evaluate",
+			ObjectID: 42,
 		},
 	}
 
@@ -959,9 +957,6 @@ func TestApplyRuleset_Update(t *testing.T) {
 
 func TestApplyRuleset_UpdateFailsWhenCurrentCannotBeRead(t *testing.T) {
 	mock := &gh.MockRunner{
-		Responses: map[string][]byte{
-			"api repos/o/r/rulesets": []byte(`[{"id":42,"name":"main","target":"branch","source_type":"Repository"}]`),
-		},
 		Errors: map[string]error{
 			"api repos/o/r/rulesets/42": fmt.Errorf("%w: boom", gh.ErrNotFound),
 		},
@@ -969,7 +964,7 @@ func TestApplyRuleset_UpdateFailsWhenCurrentCannotBeRead(t *testing.T) {
 	proc := NewProcessor(mock, nil)
 	repo := newTestRepo("o", "r")
 	repo.Spec.Rulesets = []manifest.Ruleset{{Name: "main", Enforcement: manifest.Ptr("active")}}
-	results := proc.Apply(context.Background(), []Change{{Type: ChangeUpdate, Resource: "Ruleset[main]", Name: "o/r", Field: "ruleset"}},
+	results := proc.Apply(context.Background(), []Change{{Type: ChangeUpdate, Resource: "Ruleset[main]", Name: "o/r", Field: "ruleset", ObjectID: 42}},
 		[]*manifest.Repository{repo}, noopProgressReporter{})
 	if len(results) != 1 || results[0].Err == nil {
 		t.Fatalf("expected the update to fail, got %+v", results)
@@ -978,16 +973,6 @@ func TestApplyRuleset_UpdateFailsWhenCurrentCannotBeRead(t *testing.T) {
 		if strings.Contains(strings.Join(call, " "), "PUT") {
 			t.Fatal("must not PUT without the current ruleset")
 		}
-	}
-}
-
-func TestResolveRulesetID_NameOnlySkipsOrgRulesets(t *testing.T) {
-	listResp := `[{"id":1,"name":"main","target":"branch","source_type":"Organization"},{"id":2,"name":"main","target":"tag","source_type":"Repository"}]`
-	mock := &gh.MockRunner{Responses: map[string][]byte{"api repos/o/r/rulesets": []byte(listResp)}}
-	proc := NewProcessor(mock, nil)
-	id, err := proc.resolveRulesetID(context.Background(), rulesetLookup{Repo: "o/r", RulesetName: "main"})
-	if err != nil || id != 2 {
-		t.Fatalf("id = %d, err = %v; want the repository tag ruleset 2", id, err)
 	}
 }
 
@@ -1190,50 +1175,6 @@ func TestBuildRulesetPayload_UpdateWithoutParameters(t *testing.T) {
 				t.Fatalf("update rule should not contain parameters: %#v", rules[0])
 			}
 		})
-	}
-}
-
-func TestResolveRulesetID_Ambiguous(t *testing.T) {
-	listResp := `[{"id":1,"name":"dup","target":"branch"},{"id":2,"name":"dup","target":"branch"}]`
-	mock := &gh.MockRunner{
-		Responses: map[string][]byte{
-			"api repos/o/r/rulesets": []byte(listResp),
-		},
-	}
-	proc := NewProcessor(mock, nil)
-
-	_, err := proc.resolveRulesetID(context.Background(), rulesetLookup{
-		Repo:        "o/r",
-		RulesetName: "dup",
-		Target:      "branch",
-	})
-	if err == nil {
-		t.Fatal("expected error for ambiguous rulesets")
-	}
-	if !strings.Contains(err.Error(), "multiple") {
-		t.Errorf("expected 'multiple' in error, got: %v", err)
-	}
-}
-
-func TestResolveRulesetID_NotFound(t *testing.T) {
-	listResp := `[{"id":1,"name":"other","target":"branch"}]`
-	mock := &gh.MockRunner{
-		Responses: map[string][]byte{
-			"api repos/o/r/rulesets": []byte(listResp),
-		},
-	}
-	proc := NewProcessor(mock, nil)
-
-	_, err := proc.resolveRulesetID(context.Background(), rulesetLookup{
-		Repo:        "o/r",
-		RulesetName: "missing",
-		Target:      "branch",
-	})
-	if err == nil {
-		t.Fatal("expected error for missing ruleset")
-	}
-	if !strings.Contains(err.Error(), "not found") {
-		t.Errorf("expected 'not found' in error, got: %v", err)
 	}
 }
 

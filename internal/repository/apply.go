@@ -187,12 +187,6 @@ type ApplyResult struct {
 // change to the repository failed.
 func (r ApplyResult) NotApplied() bool { return errors.Is(r.Err, ErrNotApplied) }
 
-type rulesetLookup struct {
-	Repo        string
-	RulesetName string
-	Target      string
-}
-
 func (p *Processor) applyChange(ctx context.Context, c Change, repo *manifest.Repository) ApplyResult {
 	// Merge strategy children are batched into a single PATCH to avoid
 	// ordering issues (e.g. squash_merge_commit_title requires allow_squash_merge).
@@ -1043,24 +1037,15 @@ func (p *Processor) applyRuleset(ctx context.Context, c Change, repo *manifest.R
 		return wrapError(err, owner+"/"+name, "ruleset:"+rulesetName)
 
 	case ChangeUpdate:
-		var target string
-		if rs.Target != nil {
-			target = *rs.Target
-		}
-		rulesetID, err := p.resolveRulesetID(ctx, rulesetLookup{
-			Repo:        owner + "/" + name,
-			RulesetName: rulesetName,
-			Target:      target,
-		})
-		if err != nil {
-			return err
+		if c.ObjectID == 0 {
+			return fmt.Errorf("ruleset %q update change is missing ruleset ID", rulesetName)
 		}
 		// The PUT replaces the whole ruleset, so build it from the current
 		// one. Never fall back to the manifest alone: that would reset or
 		// drop everything the manifest leaves out.
-		current, err := p.runner.Run(ctx, "api", fmt.Sprintf("repos/%s/%s/rulesets/%d", owner, name, rulesetID))
+		current, err := p.currentRuleset(ctx, owner, name, rulesetName, c.ObjectID)
 		if err != nil {
-			return wrapError(err, owner+"/"+name, "ruleset:"+rulesetName)
+			return err
 		}
 		payload, err := buildRulesetUpdatePayload(ctx, rs, current, p.resolver.For(owner))
 		if err != nil {
@@ -1070,66 +1055,57 @@ func (p *Processor) applyRuleset(ctx context.Context, c Change, repo *manifest.R
 		if err != nil {
 			return fmt.Errorf("marshal ruleset payload: %w", err)
 		}
-		_, err = p.runner.RunWithStdin(ctx, payloadJSON,
+		resp, err := p.runner.RunWithStdin(ctx, payloadJSON,
 			"api",
-			fmt.Sprintf("repos/%s/%s/rulesets/%d", owner, name, rulesetID),
+			fmt.Sprintf("repos/%s/%s/rulesets/%d", owner, name, c.ObjectID),
 			"--method", "PUT",
 			"--header", "Accept: application/vnd.github+json",
 			"--header", "Content-Type: application/json",
 			"--input", "-",
 		)
+		if err == nil {
+			err = verifyRulesetTarget(payload["target"], resp)
+		}
 		return wrapError(err, owner+"/"+name, "ruleset:"+rulesetName)
 	}
 
 	return nil
 }
 
-func (p *Processor) resolveRulesetID(ctx context.Context, lookup rulesetLookup) (int, error) {
-	out, err := p.runner.Run(ctx, "api", fmt.Sprintf("repos/%s/rulesets", lookup.Repo))
+// currentRuleset reads the ruleset an update is about to replace. The one the
+// plan read can be gone or renamed since; the update then fails instead of
+// changing another ruleset or taking the rename back, which the plan does not
+// show.
+func (p *Processor) currentRuleset(ctx context.Context, owner, repo, name string, id int) ([]byte, error) {
+	current, err := p.runner.Run(ctx, "api", fmt.Sprintf("repos/%s/%s/rulesets/%d", owner, repo, id))
+	if errors.Is(err, gh.ErrNotFound) {
+		return nil, fmt.Errorf("ruleset %q (ID %d) not found: it was deleted or created again after the plan read it; run plan again: %w", name, id, err)
+	}
 	if err != nil {
-		return 0, fmt.Errorf("list rulesets for %s: %w", lookup.Repo, err)
+		return nil, wrapError(err, owner+"/"+repo, "ruleset:"+name)
 	}
+	var got struct {
+		Name string `json:"name"`
+	}
+	if err := json.Unmarshal(current, &got); err != nil {
+		return nil, fmt.Errorf("parse current ruleset %q: %w", name, err)
+	}
+	if got.Name != name {
+		return nil, fmt.Errorf("ruleset %q (ID %d) was renamed to %q after the plan read it; run plan again", name, id, got.Name)
+	}
+	return current, nil
+}
 
-	var rulesets []struct {
-		ID         int    `json:"id"`
-		Name       string `json:"name"`
-		Target     string `json:"target"`
-		SourceType string `json:"source_type"`
+// verifyRulesetTarget reports a target that GitHub answered with success but
+// did not save. As in verifyPatchResponse, an answer without it is not checked.
+func verifyRulesetTarget(sent any, resp []byte) error {
+	var got struct {
+		Target string `json:"target"`
 	}
-	if err := json.Unmarshal(out, &rulesets); err != nil {
-		return 0, fmt.Errorf("parse rulesets list for %s: %w", lookup.Repo, err)
+	if err := json.Unmarshal(resp, &got); err != nil || got.Target == "" || got.Target == sent {
+		return nil
 	}
-
-	// An empty Target matches any target. Organization and enterprise
-	// rulesets are listed too, but cannot be updated at the repository level.
-	var matches []int
-	var targets []string
-	for _, rs := range rulesets {
-		if rs.SourceType == "Organization" || rs.SourceType == "Enterprise" {
-			continue
-		}
-		if rs.Name == lookup.RulesetName && (lookup.Target == "" || rs.Target == lookup.Target) {
-			matches = append(matches, rs.ID)
-			targets = append(targets, rs.Target)
-		}
-	}
-
-	desc := fmt.Sprintf("%q", lookup.RulesetName)
-	if lookup.Target != "" {
-		desc += fmt.Sprintf(" (target=%s)", lookup.Target)
-	}
-	switch len(matches) {
-	case 0:
-		return 0, fmt.Errorf("ruleset %s not found in %s", desc, lookup.Repo)
-	case 1:
-		return matches[0], nil
-	default:
-		hint := ""
-		if lookup.Target == "" {
-			hint = fmt.Sprintf(" (targets: %s; set target in the manifest)", strings.Join(targets, ", "))
-		}
-		return 0, fmt.Errorf("multiple rulesets named %s found in %s%s; cannot determine which to update", desc, lookup.Repo, hint)
-	}
+	return fmt.Errorf("applied target=%v but GitHub reports target=%s", sent, got.Target)
 }
 
 func (p *Processor) applySecret(ctx context.Context, c Change, repo *manifest.Repository) error {

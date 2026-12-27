@@ -41,7 +41,7 @@ func TestApplyPropertiesAfterAFailure(t *testing.T) {
 		Variables:        []manifest.Variable{{Name: "ENV", Value: "dev"}},
 		Actions:          &manifest.Actions{Enabled: bptr(true), AllowedActions: ptr("all")},
 		BranchProtection: []manifest.BranchProtection{{Pattern: "main", RequiredReviews: manifest.Ptr(2)}},
-		Rulesets: []manifest.Ruleset{{Name: "new", Target: ptr("branch"), Enforcement: ptr("active"),
+		Rulesets: []manifest.Ruleset{{Name: "tags", Enforcement: ptr("evaluate")}, {Name: "new", Target: ptr("branch"), Enforcement: ptr("active"),
 			Rules: manifest.RulesetRules{Deletion: bptr(true)}, Conditions: &manifest.RulesetConditions{RefName: &manifest.RulesetRefCondition{Include: []string{"refs/heads/x"}}}}},
 	}
 	archived := everything

@@ -20,6 +20,12 @@ type Change struct {
 	OldValue any
 	NewValue any
 
+	// ObjectID is the ID of the GitHub object an update changes, where apply
+	// needs one: the object the plan compared. Apply must not look it up by
+	// name again, or it could change one the plan did not show. It is not
+	// part of the plan's output.
+	ObjectID int
+
 	// Details are display-only plan rendering details. They must not be
 	// interpreted as apply units.
 	Details []Change
