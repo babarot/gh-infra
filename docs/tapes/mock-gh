@@ -9,7 +9,11 @@
 #     view.json                  — gh repo view --json response
 #     commit-settings.json       — merge and pull request settings gh repo view does not
 #                                  return, by their REST names (optional)
-#     contents/{path}            — raw file content (base64-encoded on the fly)
+#     contents/{path}            — raw file content (base64-encoded on the fly). As on
+#                                  GitHub, a file over 1 MB is answered without its
+#                                  content, which the Blobs API has, and only the first
+#                                  1 MiB of it through a symlink. A symlink that leads to
+#                                  no file is answered as one.
 #     pr-number                  — number of the pull request gh-infra opens (default 42)
 #     labels.json                — gh label list --json name,color,description response
 #                                  (also the REST label names apply reads after a create)
@@ -439,9 +443,19 @@ if [[ "$args" == *"/contents/"* && "$args" != *"--method"* ]]; then
   local_file="$(repo_dir "$repo")/contents/${file_path}"
 
   if [[ -f "$local_file" ]]; then
-    content="$(base64 < "$local_file" | tr -d '\n')"
+    size="$(wc -c < "$local_file" | tr -d ' ')"
     sha="$(echo -n "$file_path" | cksum | cut -d' ' -f1)"
-    echo "{\"content\":\"${content}\",\"encoding\":\"base64\",\"sha\":\"${sha}\"}"
+    if [[ -L "$local_file" ]] && (( size >= 1048576 )); then
+      content="$(head -c 1048576 "$local_file" | base64 | tr -d '\n')"
+      echo "{\"type\":\"file\",\"size\":1048576,\"content\":\"${content}\",\"encoding\":\"base64\",\"sha\":\"${sha}\"}"
+    elif (( size >= 1048576 )); then
+      echo "{\"type\":\"file\",\"size\":${size},\"content\":\"\",\"encoding\":\"none\",\"sha\":\"${sha}\"}"
+    else
+      content="$(base64 < "$local_file" | tr -d '\n')"
+      echo "{\"type\":\"file\",\"size\":${size},\"content\":\"${content}\",\"encoding\":\"base64\",\"sha\":\"${sha}\"}"
+    fi
+  elif [[ -L "$local_file" ]]; then
+    echo "{\"type\":\"symlink\",\"size\":0,\"sha\":\"0\",\"target\":\"$(readlink "$local_file")\"}"
   else
     echo '{"message":"Not Found"}' >&2
     exit 1
@@ -452,6 +466,21 @@ fi
 # ---------------------------------------------------------------------------
 # Git Data API (FileSet apply)
 # ---------------------------------------------------------------------------
+
+# GET repos/owner/repo/git/blobs/{sha}: the content of a file over 1 MB
+if [[ "$args" == *"/git/blobs/"* && "$args" != *"--method"* ]]; then
+  delay
+  blob="${args##*/git/blobs/}"
+  contents_dir="$(repo_dir "$repo")/contents"
+  while read -r file; do
+    if [[ "$(echo -n "${file#./}" | cksum | cut -d' ' -f1)" == "$blob" ]]; then
+      echo "{\"size\":$(wc -c < "$contents_dir/$file" | tr -d ' '),\"encoding\":\"base64\",\"content\":\"$(base64 < "$contents_dir/$file" | tr -d '\n')\"}"
+      exit 0
+    fi
+  done < <(cd "$contents_dir" && find . -type f)
+  echo "gh: Not Found (HTTP 404)" >&2
+  exit 1
+fi
 
 # Get HEAD ref
 if [[ "$args" == *"/git/ref/heads/"* ]]; then

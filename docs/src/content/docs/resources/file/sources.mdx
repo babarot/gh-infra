@@ -119,6 +119,14 @@ This creates `.github/workflows/ci.yaml`, `.github/workflows/release.yaml`, and 
 
 Like local directories, `reconcile: authoritative` works with GitHub directory sources to delete orphan files. See [Reconcile](../reconcile/).
 
+### Large files and symlinks
+
+Files up to 100 MB can be read. A file over 1 MB takes one more API call each time it is read, as a source and in every target repository. When a text over 1 MB, from any kind of source, differs from the repository in many lines, `plan` can take long to compute the diff.
+
+A symlink to a file under 1 MB is read as that file. A submodule, a symlink that leads to no file, or a symlink to a file of 1 MB or more has no content to deliver: it is an error of `validate` and `plan`, also when it is inside a source directory.
+
+The same limits hold for the file in a target repository. When it cannot be read, `plan` reports it and leaves the repository out, instead of comparing with an empty file. With `reconcile: create_only`, a submodule or a symlink counts as an existing file.
+
 ### Pinning to a version
 
 By default, `github://` fetches from the default branch. Append `@ref` to pin to a specific tag, branch, or commit:

@@ -2,12 +2,13 @@ package manifest
 
 import (
 	"context"
-	"encoding/base64"
 	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
+
+	"github.com/babarot/gh-infra/internal/gh"
 )
 
 const githubScheme = "github://"
@@ -15,7 +16,6 @@ const githubScheme = "github://"
 // SourceResolver resolves file sources (local files, directories, GitHub URLs).
 type SourceResolver struct {
 	// RunGH executes a gh CLI command and returns stdout.
-	// Set by the caller to avoid importing the gh package.
 	RunGH func(ctx context.Context, args ...string) ([]byte, error)
 
 	skipRemote bool // leave github:// sources unresolved (ParseOptions.SkipRemoteSources)
@@ -179,6 +179,13 @@ func (r *SourceResolver) resolveGitHub(ctx context.Context, source, destPath str
 
 	isDir := strings.HasSuffix(path, "/")
 	path = strings.TrimSuffix(path, "/")
+	if !isDir {
+		entry, err := r.readGitHubFile(ctx, owner, repo, path, ref, destPath)
+		if err != nil {
+			return nil, err
+		}
+		return []FileEntry{entry}, nil
+	}
 
 	endpoint := fmt.Sprintf("repos/%s/%s/contents/%s", owner, repo, path)
 	if ref != "" {
@@ -190,30 +197,16 @@ func (r *SourceResolver) resolveGitHub(ctx context.Context, source, destPath str
 		return nil, fmt.Errorf("fetch %s/%s/%s: %w", owner, repo, path, err)
 	}
 
-	if isDir {
-		return r.resolveGitHubDir(ctx, out, owner, repo, path, ref, destPath)
-	}
-	return r.resolveGitHubFile(out, destPath)
+	return r.resolveGitHubDir(ctx, out, owner, repo, path, ref, destPath)
 }
 
-// resolveGitHubFile parses a single file response from Contents API.
-func (r *SourceResolver) resolveGitHubFile(data []byte, destPath string) ([]FileEntry, error) {
-	var file struct {
-		Content  string `json:"content"`
-		Encoding string `json:"encoding"`
+// readGitHubFile fetches the file at path as the entry for destPath.
+func (r *SourceResolver) readGitHubFile(ctx context.Context, owner, repo, path, ref, destPath string) (FileEntry, error) {
+	file, err := gh.ReadFile(ctx, r.RunGH, owner+"/"+repo, path, ref)
+	if err != nil {
+		return FileEntry{}, fmt.Errorf("fetch %s/%s/%s: %w", owner, repo, path, err)
 	}
-	if err := json.Unmarshal(data, &file); err != nil {
-		return nil, fmt.Errorf("parse file response: %w", err)
-	}
-	content := file.Content
-	if file.Encoding == "base64" {
-		decoded, err := base64.StdEncoding.DecodeString(strings.ReplaceAll(content, "\n", ""))
-		if err != nil {
-			return nil, fmt.Errorf("decode base64: %w", err)
-		}
-		content = string(decoded)
-	}
-	return []FileEntry{{Path: destPath, Content: content}}, nil
+	return FileEntry{Path: destPath, Content: file.Content}, nil
 }
 
 // resolveGitHubDir lists a directory and fetches each file.
@@ -244,20 +237,11 @@ func (r *SourceResolver) resolveGitHubDir(ctx context.Context, data []byte, owne
 			}
 			entries = append(entries, subEntries...)
 		} else {
-			// Fetch file content
-			endpoint := fmt.Sprintf("repos/%s/%s/contents/%s", owner, repo, item.Path)
-			if ref != "" {
-				endpoint += "?ref=" + ref
-			}
-			out, err := r.RunGH(ctx, "api", endpoint)
-			if err != nil {
-				return nil, fmt.Errorf("fetch %s: %w", item.Path, err)
-			}
-			fileEntries, err := r.resolveGitHubFile(out, destPath)
+			entry, err := r.readGitHubFile(ctx, owner, repo, item.Path, ref, destPath)
 			if err != nil {
 				return nil, err
 			}
-			entries = append(entries, fileEntries...)
+			entries = append(entries, entry)
 		}
 	}
 	return entries, nil

@@ -3,7 +3,9 @@ package fileset
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 
@@ -207,7 +209,7 @@ func TestCheckMessages_FilesWithoutChanges(t *testing.T) {
 }
 
 func TestApplyToEmptyRepo_DefaultMessagePerFile(t *testing.T) {
-	mock := &WildcardMockRunner{MockRunner: gh.MockRunner{Responses: map[string][]byte{}, Errors: map[string]error{}}}
+	mock := &gh.MockRunner{}
 	p := NewProcessor(mock, ui.NewStandardPrinterWith(&bytes.Buffer{}, &bytes.Buffer{}))
 	changes := []Change{
 		{Path: ".github/ci.yml", Type: ChangeCreate, Desired: "name: CI", Entry: ".github", EntryIndex: 0},
@@ -216,11 +218,24 @@ func TestApplyToEmptyRepo_DefaultMessagePerFile(t *testing.T) {
 	if err := p.applyToEmptyRepo(context.Background(), "owner/repo", changes, ApplyOptions{}); err != nil {
 		t.Fatal(err)
 	}
-	for i, want := range []string{"message=Add .github/ci.yml", "message=Add .github/lint.yml"} {
-		if i >= len(mock.Called) || !strings.Contains(strings.Join(mock.Called[i], "\x00"), want+"\x00") {
-			t.Errorf("call %d: expected %q, got %q", i, want, mock.Called)
-		}
+	want := []string{"Add .github/ci.yml", "Add .github/lint.yml"}
+	if got := sentMessages(t, mock.CalledStdin); !slices.Equal(got, want) {
+		t.Errorf("messages sent = %q, want %q", got, want)
 	}
+}
+
+// sentMessages returns the commit message in each JSON body sent on stdin.
+func sentMessages(t *testing.T, bodies [][]byte) []string {
+	t.Helper()
+	var messages []string
+	for _, body := range bodies {
+		var in struct{ Message string }
+		if err := json.Unmarshal(body, &in); err != nil {
+			t.Fatalf("body %q: %v", body, err)
+		}
+		messages = append(messages, in.Message)
+	}
+	return messages
 }
 
 // A directory replaced by an override, with reconcile: authoritative, is

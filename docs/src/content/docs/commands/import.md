@@ -148,6 +148,7 @@ The default action depends on the file shape:
 | Files whose remote content cannot be safely written back (see [Template-backed Files](#template-backed-files)) | `patch` where the rows above say `patch`, otherwise `skip` | `patch`, `skip` |
 | The same, where `patch` is not possible either: a file of a directory source, or inline content that one repository receives and without `patches:` | skipped in plan | not shown in viewer |
 | `github://` source | skipped in plan | not shown in viewer |
+| Path that is not a readable file on GitHub (a submodule, a directory, a symlink that leads to no file or to one of 1 MB or more) | skipped in plan | not shown in viewer |
 
 This is especially useful for shared content:
 
@@ -278,7 +279,7 @@ Skipped files are shown in the plan output with a warning icon and the skip reas
 
 ### Repositories That Cannot Be Read
 
-A file that does not exist on GitHub has nothing to import. When a repository, or a file of it, cannot be read for another reason (no permission for the repository or its contents, a server error, a rate limit that resets too late), the repository is reported as an error and left out: none of its settings or files are written, and the other repositories are still imported. The run ends with `Some repositories were skipped due to errors above.` when nothing else changed. An invalid token (401), or a 403 when reading a repository's settings, stops the import before anything is written.
+A file that does not exist on GitHub has nothing to import. When a repository, or a file of it, cannot be read for another reason (no permission for the repository or its contents, a server error, a rate limit that resets too late), the repository is reported as an error and left out: none of its settings or files are written, and the other repositories are still imported. A path that is no readable file on GitHub, such as a submodule, is only skipped with the reason. The run ends with `Some repositories were skipped due to errors above.` when nothing else changed. An invalid token (401), or a 403 when reading a repository's settings, stops the import before anything is written.
 
 A list, the Actions settings or a setting read on its own that cannot be read (a 403, 404 or 422, or a response that does not parse) is not read as none or at its default. `import` leaves it out of the YAML and says so on stderr, after the progress and before the YAML:
 

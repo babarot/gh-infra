@@ -90,6 +90,7 @@ spec:
 - plan diffs the mode too: a content-identical file shows `mode 100644 → 100755`
 - A commit that changes a mode uses the Git Data API and is NOT signed/Verified; it is rejected on branches requiring signed commits. Other commits stay on `createCommitOnBranch` (Verified)
 - `create_only`: the mode is applied only on creation
+- A target path that is a submodule, a directory, a symlink that leads to no file or a symlink to a file of 1 MB or more cannot be compared: plan reports it and leaves the repository out (`create_only` counts all but a directory as existing)
 - Errors: executable file in an empty repository; `executable` on a symlink or submodule path
 
 ## PR Description
