@@ -303,7 +303,8 @@ func (f *fakeGitHub) apiBranchPolicies(env, sub, method string, rest []string) (
 
 // apiCollaborator answers whether a user can read the repository.
 func (f *fakeGitHub) apiCollaborator(login, method string) ([]byte, bool, error) {
-	if method != "GET" {
+	login, err := url.PathUnescape(login)
+	if err != nil || method != "GET" {
 		return nil, false, errUnknown
 	}
 	if strings.EqualFold(login, f.owner) || slices.ContainsFunc(f.s.Collaborators, func(c string) bool { return strings.EqualFold(c, login) }) {
@@ -341,7 +342,10 @@ func (f *fakeGitHub) apiAccount(path, method string) ([]byte, bool, bool, error)
 		}
 		return nil, false, true, fakeStatus(gh.ErrNotFound, "user "+strconv.Itoa(id))
 	case strings.HasPrefix(path, "users/"):
-		login := strings.TrimPrefix(path, "users/")
+		login, err := url.PathUnescape(strings.TrimPrefix(path, "users/"))
+		if err != nil {
+			return nil, false, true, errUnknown
+		}
 		for l, id := range org.Users {
 			if strings.EqualFold(l, login) {
 				return mustJSON(map[string]any{"login": l, "id": id, "type": fakeUserType(l)}), false, true, nil
@@ -364,7 +368,10 @@ func (f *fakeGitHub) apiAccount(path, method string) ([]byte, bool, bool, error)
 		}
 		return mustJSON(resp), false, true, nil
 	case strings.HasPrefix(path, "orgs/"+f.owner+"/teams/") && strings.HasSuffix(path, "/repos/"+f.fullName()):
-		slug := strings.TrimSuffix(strings.TrimPrefix(path, "orgs/"+f.owner+"/teams/"), "/repos/"+f.fullName())
+		slug, err := url.PathUnescape(strings.TrimSuffix(strings.TrimPrefix(path, "orgs/"+f.owner+"/teams/"), "/repos/"+f.fullName()))
+		if err != nil {
+			return nil, false, true, errUnknown
+		}
 		if slices.Contains(f.s.TeamRepos, slug) {
 			return nil, false, true, nil
 		}

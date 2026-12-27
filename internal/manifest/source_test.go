@@ -6,11 +6,14 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net/url"
 	"os"
 	"path/filepath"
 	"reflect"
 	"strings"
 	"testing"
+
+	"github.com/babarot/gh-infra/internal/gh"
 )
 
 func TestParseGitHubSource(t *testing.T) {
@@ -898,6 +901,42 @@ func TestResolveGitHub_LargeFile(t *testing.T) {
 		if err != nil || len(entries) != 1 || entries[0].Content != large {
 			t.Errorf("%s: %d entries, err %v, want the whole file", source, len(entries), err)
 		}
+	}
+}
+
+// A name reaches GitHub as it is written: gh api would replace "{repo}" and
+// drop what follows a "#".
+func TestResolveGitHub_Names(t *testing.T) {
+	files := map[string]string{"{repo}/a:owner.md": "braces", "{repo}/日 #?%20.md": "signs"}
+	r := NewSourceResolver(func(_ context.Context, args ...string) ([]byte, error) {
+		sent, err := gh.MockAPIPath(args[1])
+		if err != nil {
+			return nil, err
+		}
+		u, err := url.Parse(sent)
+		if err != nil {
+			return nil, err
+		}
+		if ref := u.Query().Get("ref"); ref != "feat/{branch}#1+2" {
+			return nil, fmt.Errorf("ref %q", ref)
+		}
+		path := strings.TrimPrefix(u.Path, "repos/o/r/contents/")
+		if path == "{repo}" {
+			return []byte(`[{"path":"{repo}/a:owner.md","type":"file"},{"path":"{repo}/日 #?%20.md","type":"file"}]`), nil
+		}
+		content, ok := files[path]
+		if !ok {
+			return nil, fmt.Errorf("%s: %w", path, gh.ErrNotFound)
+		}
+		return fmt.Appendf(nil, `{"type":"file","encoding":"base64","content":%q}`, base64.StdEncoding.EncodeToString([]byte(content))), nil
+	})
+	entries, err := r.resolveGitHub(context.Background(), "github://o/r/{repo}/@feat/{branch}#1+2", "x")
+	if err != nil || len(entries) != 2 || entries[0].Content != "braces" || entries[1].Content != "signs" || entries[1].Path != "x/日 #?%20.md" {
+		t.Errorf("entries = %+v, err %v", entries, err)
+	}
+	entry, err := r.resolveGitHub(context.Background(), "github://o/r/{repo}/a:owner.md@feat/{branch}#1+2", "x")
+	if err != nil || len(entry) != 1 || entry[0].Content != "braces" {
+		t.Errorf("entry = %+v, err %v", entry, err)
 	}
 }
 

@@ -159,6 +159,9 @@ func (r *GHRunner) RunOnce(ctx context.Context, body []byte, args ...string) ([]
 // runInternal runs a gh command, again after a transient error; with once,
 // only when GitHub cannot have made the change.
 func (r *GHRunner) runInternal(ctx context.Context, body []byte, args []string, once bool) ([]byte, error) {
+	if err := checkPath(args); err != nil {
+		return nil, err
+	}
 	cmdStr := CommandString(args)
 
 	if r.DryRun {

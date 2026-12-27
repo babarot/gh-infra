@@ -230,7 +230,7 @@ func (r *Resolver) ResolveEnvironmentReviewer(ctx context.Context, rv Environmen
 }
 
 func (r *Resolver) resolveUserID(ctx context.Context, login string) (int, error) {
-	out, err := r.runner.Run(ctx, "api", "users/"+login)
+	out, err := r.runner.Run(ctx, "api", "users/"+gh.EscapeSegment(login))
 	if err != nil {
 		return 0, fmt.Errorf("fetch user %q: %w", login, err)
 	}
@@ -269,7 +269,7 @@ func (r *Resolver) ResolveAppID(ctx context.Context, slug string) (int, error) {
 	if id, ok := r.apps.get(slug); ok {
 		return id, nil
 	}
-	out, err := r.runner.Run(ctx, "api", fmt.Sprintf("apps/%s", slug))
+	out, err := r.runner.Run(ctx, "api", "apps/"+gh.EscapeSegment(slug))
 	if errors.Is(err, gh.ErrNotFound) {
 		return 0, fmt.Errorf("%w (GitHub does not show a private app by its slug; write id:<App ID> for one)", ErrNameNotFound)
 	}
@@ -298,7 +298,7 @@ func (r *Resolver) resolveTeamID(ctx context.Context, slug string) (int, error) 
 	if id, ok := r.teams.get(r.ownedKey(slug)); ok {
 		return id, nil
 	}
-	out, err := r.runner.Run(ctx, "api", fmt.Sprintf("orgs/%s/teams/%s", r.owner, slug))
+	out, err := r.runner.Run(ctx, "api", fmt.Sprintf("orgs/%s/teams/%s", r.owner, gh.EscapeSegment(slug)))
 	if errors.Is(err, gh.ErrNotFound) {
 		return 0, fmt.Errorf("%w in %s (no such team, or the token cannot see it)", ErrNameNotFound, r.owner)
 	}

@@ -62,7 +62,8 @@ func (w *WriteWatch) note(write bool, err error) {
 }
 
 // neverSent reports whether err says that the command changed nothing: an
-// interrupt came before gh ran, or GitHub refused the request.
+// interrupt came before gh ran, the runner refused to run it, or GitHub refused
+// the request.
 func neverSent(err error) bool {
 	if err == nil {
 		return false
@@ -71,7 +72,7 @@ func neverSent(err error) bool {
 		status := answeredStatus(e)
 		return status >= 400 && status < 500
 	}
-	return errors.Is(err, context.Canceled)
+	return errors.Is(err, context.Canceled) || errors.Is(err, ErrUnescapedPath)
 }
 
 // IsWrite reports whether a gh command changes something. gh api

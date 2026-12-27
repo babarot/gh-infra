@@ -232,7 +232,7 @@ func (p *Processor) commitViaGitDataAPI(ctx context.Context, repo, branch, headS
 		return err
 	}
 	if _, err := p.runner.RunWithStdin(ctx, body,
-		"api", fmt.Sprintf("repos/%s/git/refs/heads/%s", repo, branch),
+		"api", fmt.Sprintf("repos/%s/git/refs/heads/%s", repo, gh.EscapePath(branch)),
 		"--method", "PATCH",
 		"--input", "-",
 	); err != nil {
@@ -475,7 +475,6 @@ func (p *Processor) applyToEmptyRepo(ctx context.Context, repo string, changes [
 // Pass sha="" for new files. Pass branch="" to use the repository's default branch.
 func (p *Processor) putFileViaContentsAPI(ctx context.Context, repo, path, content, sha, message, branch string) error {
 	encoded := base64.StdEncoding.EncodeToString([]byte(content))
-	endpoint := fmt.Sprintf("repos/%s/contents/%s", repo, path)
 
 	fields := map[string]string{"message": message, "content": encoded}
 	if sha != "" {
@@ -491,7 +490,7 @@ func (p *Processor) putFileViaContentsAPI(ctx context.Context, repo, path, conte
 	}
 
 	// Without the sha of the file it replaces, GitHub refuses it a second time.
-	if _, err := p.runner.RunOnce(ctx, body, "api", endpoint, "--method", "PUT", "--input", "-"); err != nil {
+	if _, err := p.runner.RunOnce(ctx, body, "api", gh.ContentsPath(repo, path, ""), "--method", "PUT", "--input", "-"); err != nil {
 		return fmt.Errorf("put %s: %w", path, err)
 	}
 	return nil
@@ -525,7 +524,7 @@ func (p *Processor) defaultBranch(ctx context.Context, repo string) (string, err
 
 // getRefSHA returns the commit SHA that the given branch currently points to.
 func (p *Processor) getRefSHA(ctx context.Context, repo, branch string) (string, error) {
-	out, err := p.runner.Run(ctx, "api", fmt.Sprintf("repos/%s/git/ref/heads/%s", repo, branch), "--jq", ".object.sha")
+	out, err := p.runner.Run(ctx, "api", fmt.Sprintf("repos/%s/git/ref/heads/%s", repo, gh.EscapePath(branch)), "--jq", ".object.sha")
 	if err != nil {
 		return "", err
 	}
@@ -541,7 +540,7 @@ func (p *Processor) createBranchAt(ctx context.Context, repo, branch, sha string
 	)
 	if err != nil {
 		if strings.Contains(err.Error(), "Reference already exists") {
-			_, err = p.runner.Run(ctx, "api", fmt.Sprintf("repos/%s/git/refs/heads/%s", repo, branch),
+			_, err = p.runner.Run(ctx, "api", fmt.Sprintf("repos/%s/git/refs/heads/%s", repo, gh.EscapePath(branch)),
 				"--method", "PATCH",
 				"-f", fmt.Sprintf("sha=%s", sha),
 				"-F", "force=true",

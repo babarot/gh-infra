@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"net/url"
 	"slices"
 	"strings"
 	"time"
@@ -991,7 +990,7 @@ func (p *Processor) applyBranchProtection(ctx context.Context, c Change, repo *m
 	}
 
 	if c.Type == ChangeDelete {
-		endpoint := fmt.Sprintf("repos/%s/%s/branches/%s/protection", owner, name, pattern)
+		endpoint := fmt.Sprintf("repos/%s/%s/branches/%s/protection", owner, name, gh.EscapePath(pattern))
 		_, err := p.runner.RunOnce(ctx, nil, "api", endpoint, "--method", "DELETE")
 		return wrapError(err, owner+"/"+name, "branch_protection:"+pattern)
 	}
@@ -1012,7 +1011,7 @@ func (p *Processor) applyBranchProtection(ctx context.Context, c Change, repo *m
 }
 
 func (p *Processor) applyBranchProtectionViaAPI(ctx context.Context, owner, name string, bp *manifest.BranchProtection) error {
-	endpoint := fmt.Sprintf("repos/%s/%s/branches/%s/protection", owner, name, bp.Pattern)
+	endpoint := fmt.Sprintf("repos/%s/%s/branches/%s/protection", owner, name, gh.EscapePath(bp.Pattern))
 
 	// The PUT replaces the whole protection, so an update is built from the
 	// current one. Read it here instead of trusting the planned change type:
@@ -1294,7 +1293,7 @@ func (p *Processor) updateLabel(ctx context.Context, fullName string, label *man
 	}
 	_, err = send(ctx, body,
 		"api",
-		fmt.Sprintf("repos/%s/labels/%s", fullName, url.PathEscape(currentName)),
+		fmt.Sprintf("repos/%s/labels/%s", fullName, gh.EscapeSegment(currentName)),
 		"--method", "PATCH",
 		"--header", "Content-Type: application/json",
 		"--input", "-",

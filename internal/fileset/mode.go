@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"net/url"
 	"path"
 	"strings"
 
@@ -64,11 +63,9 @@ func (m *modeLookup) mode(ctx context.Context, filePath string) (string, error) 
 func (m *modeLookup) fetchDir(ctx context.Context, dir string) (map[string]string, error) {
 	treeish := m.commit
 	if dir != "" {
-		segments := strings.Split(dir, "/")
-		for i, s := range segments {
-			segments[i] = url.PathEscape(s)
-		}
-		treeish += ":" + strings.Join(segments, "/")
+		// <commit>:<dir>, with the colon escaped: gh would replace the
+		// ":repo" of a directory named repo.
+		treeish += "%3A" + gh.EscapePath(dir)
 	}
 	out, err := m.p.runner.Run(ctx, "api", fmt.Sprintf("repos/%s/git/trees/%s", m.repo, treeish))
 	if errors.Is(err, gh.ErrNotFound) {

@@ -187,12 +187,7 @@ func (r *SourceResolver) resolveGitHub(ctx context.Context, source, destPath str
 		return []FileEntry{entry}, nil
 	}
 
-	endpoint := fmt.Sprintf("repos/%s/%s/contents/%s", owner, repo, path)
-	if ref != "" {
-		endpoint += "?ref=" + ref
-	}
-
-	out, err := r.RunGH(ctx, "api", endpoint)
+	out, err := r.RunGH(ctx, "api", gh.ContentsPath(owner+"/"+repo, path, ref))
 	if err != nil {
 		return nil, fmt.Errorf("fetch %s/%s/%s: %w", owner, repo, path, err)
 	}

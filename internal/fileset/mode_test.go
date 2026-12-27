@@ -18,7 +18,7 @@ const (
 )
 
 func treeKey(treeish string) string {
-	return "api repos/owner/repo/git/trees/" + treeish
+	return "api repos/owner/repo/git/trees/" + strings.Replace(treeish, ":", "%3A", 1)
 }
 
 // treeJSON builds a Trees API response from name/mode pairs.
