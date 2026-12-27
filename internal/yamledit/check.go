@@ -37,10 +37,10 @@ func checkEdit(before, after []byte, docIndex int, change func(doc any) (any, er
 		return fmt.Errorf("document %d is not where the YAML parser has it", docIndex+1)
 	}
 	for i := range old {
-		if i != docIndex && bytes.Equal(old[i], updated[i]) {
+		if i != docIndex && bytes.Equal(old[i].text, updated[i].text) {
 			continue
 		}
-		want, err := decode(old[i])
+		want, err := decode(old[i].text)
 		if err != nil {
 			return fmt.Errorf("document %d cannot be read", i+1)
 		}
@@ -49,7 +49,7 @@ func checkEdit(before, after []byte, docIndex int, change func(doc any) (any, er
 				return err
 			}
 		}
-		got, err := decode(updated[i])
+		got, err := decode(updated[i].text)
 		if err != nil {
 			return fmt.Errorf("document %d would not be valid YAML", i+1)
 		}
@@ -63,15 +63,38 @@ func checkEdit(before, after []byte, docIndex int, change func(doc any) (any, er
 	return nil
 }
 
+// checkOthers reports whether after has every document but docIndex exactly as
+// before has it, for an edit that replaces bytes in that one.
+func checkOthers(before, after []byte, docIndex int) error {
+	old, updated := documents(before), documents(after)
+	if len(old) != len(updated) {
+		return fmt.Errorf("the file has %d documents and would have %d", len(old), len(updated))
+	}
+	for i := range old {
+		if i != docIndex && !bytes.Equal(old[i].text, updated[i].text) {
+			return fmt.Errorf("document %d would change", i+1)
+		}
+	}
+	return nil
+}
+
+// document is a document of a file, and how many separators are before it.
+type document struct {
+	text       []byte
+	separators int
+}
+
 // documents splits data into its documents exactly as the manifest parser
 // does: blank ones are left out, and one that another follows has no line
 // break at its end, which a block scalar there is read without.
-func documents(data []byte) [][]byte {
-	var docs [][]byte
+func documents(data []byte) []document {
+	var docs []document
+	separators := 0
 	for part := range bytes.SplitSeq(data, []byte("\n---")) {
 		if len(bytes.TrimSpace(part)) > 0 {
-			docs = append(docs, part)
+			docs = append(docs, document{part, separators})
 		}
+		separators++
 	}
 	return docs
 }

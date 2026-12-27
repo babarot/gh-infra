@@ -40,7 +40,7 @@ gh infra import my-org/my-project my-org/my-cli --into=repos/
 - in a RepositorySet entry, `variables` (or `environments`) is also left when GitHub lacks a variable that `defaults` has with an empty value: without the entry's value the manifest would not be valid
 - inline content or a patch that fails is skipped: `skip: the content could not be written to the manifest: <reason>` (or `the patch`)
 - inline content that another entry reads (`content: &name` and `content: *name`) is skipped on both entries: `spec.files[0].content is also read through an alias (*name)`. Edit the shared content by hand, or give the entries their own; an anchor nothing aliases is written as usual
-- usual causes: a GitHub value with a line break or a tab, two `---` lines in a row, a single-quoted string with a blank line in it, an anchor, an alias or a merge key (`<<`). Fix the layout, or write the value by hand (a double-quoted string holds any value: `"line 1\nline 2"`)
+- usual causes: a GitHub value that ends with spaces and a line break, or one that ends with a line break and would be the last of a document that another follows, an anchor, an alias or a merge key (`<<`). Fix the layout, or write the value by hand (a double-quoted string holds any value: `"line 1\nline 2"`)
 
 ## Interactive Viewer
 

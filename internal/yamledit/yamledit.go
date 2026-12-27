@@ -61,10 +61,8 @@ func flowStyle(opts []goyaml.EncodeOption) []goyaml.EncodeOption {
 //
 // The value is replaced in place in the bytes, at the position the parser
 // gives for the node, so the rest of the file stays byte for byte as it was:
-// re-rendering the document (as Set does) would reformat other values, and
-// go-yaml's ReplaceWithNode corrupts literal block scalars
-// (https://github.com/goccy/go-yaml/issues/636). An anchor on the value
-// and a comment after it are kept. A value that cannot be located, that an
+// re-rendering the document (as Set does) would reformat other values. An
+// anchor on the value and a comment after it are kept. A value that cannot be located, that an
 // alias reads too, or that cannot be written so that it reads back as
 // content, is an error.
 func SetLiteral(data []byte, docIndex int, yamlPath string, content string) ([]byte, error) {
@@ -162,6 +160,9 @@ func SetLiteral(data []byte, docIndex int, yamlPath string, content string) ([]b
 	if got, err := readValue([]byte(out), docIndex, ctx.path); err != nil || got != content {
 		return nil, fmt.Errorf("yamledit: %q: cannot write the value so that it reads back the same", yamlPath)
 	}
+	if err := checkOthers(data, []byte(out), docIndex); err != nil {
+		return nil, &EditError{yamlPath, docIndex, err.Error()}
+	}
 	return []byte(out), nil
 }
 
@@ -196,11 +197,11 @@ func (f *aliasFinder) Visit(node ast.Node) ast.Visitor {
 
 // readValue reads the value at path in document docIndex of data.
 func readValue(data []byte, docIndex int, path *goyaml.Path) (any, error) {
-	_, doc, err := parseDocument(data, docIndex)
+	file, at, err := parseDocument(data, docIndex)
 	if err != nil {
 		return nil, err
 	}
-	node, err := path.FilterNode(doc.Body)
+	node, err := path.FilterNode(file.Docs[at].Body)
 	if err != nil || node == nil {
 		return nil, fmt.Errorf("not found")
 	}
@@ -399,9 +400,10 @@ func scalarFor(content string, flow bool) (string, error) {
 	if !utf8.ValidString(content) {
 		return "", fmt.Errorf("content is not valid UTF-8")
 	}
-	// go-yaml drops a tab in a plain scalar when it reads it back,
-	// and writes some control characters unquoted.
-	plain := !flow && !strings.ContainsFunc(content, func(r rune) bool { return r == '\t' || !unicode.IsPrint(r) && r != ' ' })
+	// go-yaml writes control characters unquoted, which YAML does not allow.
+	// A tab is allowed, and quoted too: as it is, it looks like spaces, and
+	// gh-infra v0.26.0 and earlier read the value without it.
+	plain := !flow && !strings.ContainsFunc(content, func(r rune) bool { return !unicode.IsPrint(r) && r != ' ' })
 	if plain {
 		if b, err := goyaml.Marshal(content); err == nil {
 			s := strings.TrimSuffix(string(b), "\n")
@@ -676,11 +678,12 @@ type pathContext struct {
 	targetDoc *ast.DocumentNode
 	path      *goyaml.Path
 	yamlPath  string
-	docIndex  int
+	docIndex  int // as the manifest parser counts
+	fileIndex int // of targetDoc in file.Docs
 }
 
 func newPathContext(data []byte, docIndex int, yamlPath string) (*pathContext, error) {
-	file, targetDoc, err := parseDocument(data, docIndex)
+	file, at, err := parseDocument(data, docIndex)
 	if err != nil {
 		return nil, err
 	}
@@ -690,10 +693,11 @@ func newPathContext(data []byte, docIndex int, yamlPath string) (*pathContext, e
 	}
 	return &pathContext{
 		file:      file,
-		targetDoc: targetDoc,
+		targetDoc: file.Docs[at],
 		path:      path,
 		yamlPath:  yamlPath,
 		docIndex:  docIndex,
+		fileIndex: at,
 	}, nil
 }
 
@@ -702,7 +706,7 @@ func (c *pathContext) tmpFile() *ast.File {
 }
 
 func (c *pathContext) bytes() []byte {
-	c.file.Docs[c.docIndex] = c.targetDoc
+	c.file.Docs[c.fileIndex] = c.targetDoc
 	return []byte(c.file.String())
 }
 
@@ -723,16 +727,44 @@ func newSimplePathContext(data []byte, docIndex int, yamlPath string) (*simplePa
 	return &simplePathContext{pathContext: ctx, segs: segs}, nil
 }
 
-func parseDocument(data []byte, docIndex int) (*ast.File, *ast.DocumentNode, error) {
+// parseDocument parses data and returns where in the file's Docs document
+// docIndex is. The YAML parser counts documents otherwise than the manifest
+// parser: it counts empty ones, and ends one at "..." too. Both split at
+// "---", so the document is found by how many of these are before it. Lines
+// would not do, as the YAML parser counts some CRLF line breaks twice.
+func parseDocument(data []byte, docIndex int) (*ast.File, int, error) {
 	file, err := parser.ParseBytes(data, parser.ParseComments)
 	if err != nil {
-		return nil, nil, fmt.Errorf("yamledit: parse: %w", err)
+		return nil, 0, fmt.Errorf("yamledit: parse: %w", err)
 	}
+	if docs := documents(data); docIndex >= 0 && docIndex < len(docs) {
+		if at := docAfter(file, data, docs[docIndex].separators); at >= 0 {
+			return file, at, nil
+		}
+	}
+	return nil, 0, &EditError{DocIndex: docIndex, Reason: fmt.Sprintf("document %d of the file cannot be found", docIndex+1)}
+}
 
-	if docIndex < 0 || docIndex >= len(file.Docs) || file.Docs[docIndex].Body == nil {
-		return nil, nil, &EditError{DocIndex: docIndex, Reason: fmt.Sprintf("document %d of the file cannot be found", docIndex+1)}
+// docAfter returns where in file.Docs the first document with content after n
+// separators is, or -1. It finds none when the YAML parser does not see the
+// same separators as the manifest parser, which also splits at "----".
+func docAfter(file *ast.File, data []byte, n int) int {
+	seen, found := 0, -1
+	if bytes.HasPrefix(data, []byte("---")) {
+		seen = -1 // it starts the first document, and separates nothing
 	}
-	return file, file.Docs[docIndex], nil
+	for i, d := range file.Docs {
+		if d.Start != nil {
+			seen++
+		}
+		if _, comment := d.Body.(*ast.CommentGroupNode); seen == n && found < 0 && d.Body != nil && !comment {
+			found = i
+		}
+	}
+	if seen != bytes.Count(data, []byte("\n---")) {
+		return -1
+	}
+	return found
 }
 
 func marshalToNode(value any, opts ...goyaml.EncodeOption) (ast.Node, error) {
