@@ -2,6 +2,7 @@ package importer
 
 import (
 	"fmt"
+	"reflect"
 	"slices"
 	"strings"
 
@@ -153,60 +154,73 @@ func compareEnvironmentVariables(prefix string, local, imported []manifest.Varia
 // minimalEnvironments returns the imported environments as an entry writes
 // them over the defaults: an environment the defaults lack is written
 // whole, one they have only with the fields that differ.
-func minimalEnvironments(defaults, imported []manifest.Environment) []manifest.Environment {
-	var result []manifest.Environment
-	for _, ie := range imported {
-		var de *manifest.Environment
-		for i := range defaults {
-			if strings.EqualFold(defaults[i].Name, ie.Name) {
-				de = &defaults[i]
+func minimalEnvironments(defaults, entry, imported []manifest.Environment) []manifest.Environment {
+	find := func(envs []manifest.Environment, name string) *manifest.Environment {
+		for i := range envs {
+			if strings.EqualFold(envs[i].Name, name) {
+				return &envs[i]
 			}
 		}
+		return nil
+	}
+	var result []manifest.Environment
+	for _, ie := range imported {
+		de, ee := find(defaults, ie.Name), find(entry, ie.Name)
 		if de == nil {
 			result = append(result, ie)
 			continue
 		}
-		if e, ok := minimalEnvironment(*de, ie); ok {
+		if e, ok := minimalEnvironment(*de, ee, ie); ok {
 			result = append(result, e)
 		}
 	}
 	return result
 }
 
-// A field the defaults leave out is unmanaged after the merge, so it differs
-// from any value GitHub has.
-func minimalEnvironment(d, i manifest.Environment) (manifest.Environment, bool) {
+// A field neither the defaults nor the entry has is unmanaged after the
+// merge, so it differs from any value GitHub has. own is the entry's
+// environment, nil when it has none.
+func minimalEnvironment(d manifest.Environment, own *manifest.Environment, i manifest.Environment) (manifest.Environment, bool) {
 	e := manifest.Environment{Name: i.Name}
-	changed := d.Name != i.Name
-	if !ptrEqualValue(d.WaitTimer, i.WaitTimer) {
-		e.WaitTimer, changed = i.WaitTimer, true
+	merged, o := d, manifest.Environment{}
+	if own != nil {
+		o = *own
+		merged = manifest.MergeEnvironment(d, o)
 	}
-	if !ptrEqualValue(d.CanAdminsBypass, i.CanAdminsBypass) {
-		e.CanAdminsBypass, changed = i.CanAdminsBypass, true
+	e.WaitTimer = overrideValue(d.WaitTimer, o.WaitTimer, merged.WaitTimer, i.WaitTimer)
+	e.CanAdminsBypass = overrideValue(d.CanAdminsBypass, o.CanAdminsBypass, merged.CanAdminsBypass, i.CanAdminsBypass)
+	e.PreventSelfReview = overrideValue(d.PreventSelfReview, o.PreventSelfReview, merged.PreventSelfReview, i.PreventSelfReview)
+	switch reviewers := reviewersOf(i); {
+	case ptrEqualValue(reviewersOf(merged), reviewers):
+		e.Reviewers, e.ReviewersSet = o.Reviewers, o.ReviewersSet
+	case ptrEqualValue(reviewersOf(d), reviewers):
+	case selfReviewWithoutReviewers(d, i):
+		// With the defaults' prevent_self_review, which an entry cannot
+		// drop, reviewers: [] is invalid: the reviewers are left to the
+		// defaults, and missingDefaultsWarnings says so.
+	default:
+		e.Reviewers, e.ReviewersSet = i.Reviewers, i.HasReviewers()
 	}
-	if !ptrEqualValue(d.PreventSelfReview, i.PreventSelfReview) {
-		e.PreventSelfReview, changed = i.PreventSelfReview, true
+	switch policy := policyOf(i); {
+	case ptrEqualValue(policyOf(merged), policy):
+		e.DeploymentBranchPolicy = o.DeploymentBranchPolicy
+	case !ptrEqualValue(policyOf(d), policy):
+		e.DeploymentBranchPolicy = i.DeploymentBranchPolicy
 	}
-	// With the defaults' prevent_self_review, which an entry cannot drop,
-	// reviewers: [] is invalid: the reviewers are left to the defaults,
-	// and missingDefaultsWarnings says so.
-	if !ptrEqualValue(reviewersOf(d), reviewersOf(i)) && !selfReviewWithoutReviewers(d, i) {
-		e.Reviewers, e.ReviewersSet, changed = i.Reviewers, i.HasReviewers(), true
-	}
-	if !ptrEqualValue(policyOf(d), policyOf(i)) {
-		e.DeploymentBranchPolicy, changed = i.DeploymentBranchPolicy, true
-	}
-	if len(compareVariables(d.Variables, i.Variables)) > 0 {
-		e.Variables, changed = i.Variables, true
+	switch {
+	case len(compareVariables(merged.Variables, i.Variables)) == 0:
+		e.Variables, e.VariablesSet = o.Variables, o.VariablesSet
+	case len(compareVariables(d.Variables, i.Variables)) == 0:
+	case len(i.Variables) == 0:
 		// None on GitHub: [] so the entry does not inherit the defaults'.
-		if len(i.Variables) == 0 {
-			e.Variables, e.VariablesSet = []manifest.Variable{}, true
-		}
+		e.Variables, e.VariablesSet = []manifest.Variable{}, true
+	default:
+		e.Variables, e.VariablesSet = i.Variables, true
 	}
 	if !secretsEqual(d.Secrets, i.Secrets) {
-		e.Secrets, e.SecretsSet, changed = i.Secrets, true, true
+		e.Secrets, e.SecretsSet = i.Secrets, true
 	}
-	return e, changed
+	return e, d.Name != i.Name || !reflect.DeepEqual(e, manifest.Environment{Name: i.Name}) || own != nil && reflect.DeepEqual(e, *own)
 }
 
 // selfReviewWithoutReviewers reports whether the defaults set

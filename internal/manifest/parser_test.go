@@ -2861,11 +2861,11 @@ repositories:
 
 func TestMergeBranchProtectionEntry_StatusChecksKeepDefaultContexts(t *testing.T) {
 	base := BranchProtection{Pattern: "main", RequireStatusChecks: &StatusChecks{Strict: false, Contexts: []string{"ci"}}}
-	got := mergeBranchProtectionEntry(base, BranchProtection{Pattern: "main", RequireStatusChecks: &StatusChecks{Strict: true}})
+	got := MergeBranchProtection(base, BranchProtection{Pattern: "main", RequireStatusChecks: &StatusChecks{Strict: true}})
 	if !got.RequireStatusChecks.Strict || len(got.RequireStatusChecks.Contexts) != 1 || got.RequireStatusChecks.Contexts[0] != "ci" {
 		t.Errorf("status checks = %+v, want strict from the entry and contexts from defaults", got.RequireStatusChecks)
 	}
-	got = mergeBranchProtectionEntry(base, BranchProtection{Pattern: "main", RequireStatusChecks: &StatusChecks{Contexts: []string{"build"}}})
+	got = MergeBranchProtection(base, BranchProtection{Pattern: "main", RequireStatusChecks: &StatusChecks{Contexts: []string{"build"}}})
 	if len(got.RequireStatusChecks.Contexts) != 1 || got.RequireStatusChecks.Contexts[0] != "build" {
 		t.Errorf("contexts = %v, want the entry's", got.RequireStatusChecks.Contexts)
 	}
@@ -3250,5 +3250,37 @@ repositories:
 				t.Errorf("%s: send_secrets_and_variables = %+v, want %v", name, f, wantSecrets)
 			}
 		}
+	}
+}
+
+// CheckRepositories reads the one document as ParseAll does, whatever the
+// others are, and gives the reason without the file.
+func TestCheckRepositories(t *testing.T) {
+	const fileSet = "apiVersion: gh-infra/v1\nkind: FileSet\nmetadata: {owner: o}\nspec:\n  repositories: [r]\n  files: [{path: a, content: x}]\n"
+	const set = "apiVersion: gh-infra/v1\nkind: RepositorySet\nmetadata: {owner: o}\ndefaults:\n  spec: {actions: {enabled: true, allowed_actions: selected, selected_actions: {verified_allowed: true}}}\nrepositories:\n  - name: r\n"
+	const invalid = set + "    spec: {actions: {allowed_actions: all}}\n"
+	for _, tt := range []struct {
+		name, data string
+		index      int
+		wantErr    string
+	}{
+		{name: "valid", data: set},
+		{name: "invalid", data: invalid, wantErr: "r: actions.selected_actions can only be used when"},
+		{name: "after another kind and an empty document", data: fileSet + "---\n# nothing\n---\n" + invalid, index: 2, wantErr: "r: actions.selected_actions"},
+		{name: "another document is invalid", data: set + "---\n" + invalid},
+		{name: "no such document", data: set, index: 3, wantErr: "document 4"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			err := CheckRepositories([]byte(tt.data), tt.index)
+			if tt.wantErr == "" {
+				if err != nil {
+					t.Errorf("error = %v, want none", err)
+				}
+				return
+			}
+			if err == nil || !strings.HasPrefix(err.Error(), tt.wantErr) {
+				t.Errorf("error = %v, want %q", err, tt.wantErr)
+			}
+		})
 	}
 }

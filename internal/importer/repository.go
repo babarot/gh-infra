@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/babarot/gh-infra/internal/manifest"
+	"github.com/babarot/gh-infra/internal/repository"
 	"github.com/babarot/gh-infra/internal/yamledit"
 
 	"github.com/babarot/go-yaml/v2"
@@ -22,6 +23,41 @@ type DiffInput struct {
 	// Unread is what could not be read from GitHub (CurrentState.Unread):
 	// the manifest's value is kept for it.
 	Unread map[string]error
+	// DisabledActions is what GitHub has of Actions while it is disabled,
+	// which Imported leaves out; nil when it is enabled or could not be read.
+	DisabledActions *manifest.Actions
+	// PlanLeaves reports whether plan would leave the repository as it is
+	// for a manifest that has only spec. It compares the rulesets and the
+	// Actions policies, where what a manifest leaves out, or names in
+	// another way than import does, is not a difference.
+	PlanLeaves func(spec manifest.RepositorySpec) bool
+}
+
+// disabledActions returns DiffInput.DisabledActions.
+func disabledActions(current *repository.CurrentState) *manifest.Actions {
+	c := current.Actions
+	if _, unread := current.Unread["actions"]; unread || c.Enabled {
+		return nil
+	}
+	a := &manifest.Actions{
+		Enabled:                manifest.Ptr(false),
+		CanApprovePullRequests: manifest.Ptr(c.CanApprovePullRequests),
+	}
+	if c.WorkflowPermissions != "" {
+		a.WorkflowPermissions = manifest.Ptr(c.WorkflowPermissions)
+	}
+	if c.ForkPRApproval != "" {
+		a.ForkPRApproval = manifest.Ptr(c.ForkPRApproval)
+	}
+	if w := c.ForkPRWorkflows; w != nil {
+		a.ForkPRWorkflows = &manifest.ForkPRWorkflows{
+			RunWorkflowsFromForkPullRequests:  manifest.Ptr(w.RunWorkflowsFromForkPullRequests),
+			SendWriteTokensToWorkflows:        manifest.Ptr(w.SendWriteTokensToWorkflows),
+			SendSecretsAndVariables:           manifest.Ptr(w.SendSecretsAndVariables),
+			RequireApprovalForForkPRWorkflows: manifest.Ptr(w.RequireApprovalForForkPRWorkflows),
+		}
+	}
+	return a
 }
 
 // DiffRepository compares local Repository spec vs GitHub-imported spec,
@@ -156,27 +192,6 @@ func keepMergeMethodsOrder(imported *manifest.Ruleset, local manifest.Ruleset) {
 	imported.Rules.PullRequest = &pr
 }
 
-// rulesetsEqual compares two rulesets the way the manifest means them: a
-// removed rule equals an absent one, and whether bypass_actors was written
-// does not matter when the actors are the same.
-func rulesetsEqual(a, b manifest.Ruleset) bool {
-	return reflect.DeepEqual(normalizeRuleset(a), normalizeRuleset(b))
-}
-
-func normalizeRuleset(rs manifest.Ruleset) manifest.Ruleset {
-	rs.BypassActorsSet = false
-	if len(rs.BypassActors) == 0 {
-		rs.BypassActors = nil
-	}
-	if rs.Rules.PullRequestDisabled() {
-		rs.Rules.PullRequest = nil
-	}
-	if rs.Rules.StatusChecksDisabled() {
-		rs.Rules.RequiredStatusChecks = nil
-	}
-	return rs
-}
-
 // DiffRepositorySet compares a RepositorySet-derived repo, computing the
 // minimal override relative to defaults, and patches $.repositories[N].spec.
 func DiffRepositorySet(input DiffInput) (RepoResult, error) {
@@ -197,30 +212,35 @@ func DiffRepositorySet(input DiffInput) (RepoResult, error) {
 		}
 
 		imported := input.Imported.Spec
+		if imported.Actions == nil {
+			imported.Actions = input.DisabledActions
+		}
 		// Against the merged spec, so that the entry's override is computed
 		// back to what it is for what GitHub does not return.
 		keepLocalOnly(&imported, doc.Resource.Spec, input.Unread)
 
-		newOverride := minimalOverride(defaults, imported)
-
-		// Diff for display: OriginalEntrySpec → newOverride
 		var entrySpec manifest.RepositorySpec
 		if doc.OriginalEntrySpec != nil {
 			entrySpec = *doc.OriginalEntrySpec
 		}
+		leaves := input.PlanLeaves
+		if entrySpec.RulesetsSet && len(entrySpec.Rulesets) == 0 {
+			leaves = leavesOptedOut(leaves, input.Unread)
+		}
+		newOverride := minimalOverride(defaults, entrySpec, imported, leaves)
 		// The override of a list that differs from the defaults is the whole
 		// merged list, so what could not be read is set back to the entry's
 		// own: the entry is left as it is.
 		keepUnread(&newOverride, entrySpec, input.Unread)
 		unfilled := keepFilledVariables(&newOverride, entrySpec, defaults)
-		diffs := compareSpecs(entrySpec, newOverride)
-		diffs = append(diffs, emptyOverrideDiffs(entrySpec, newOverride)...)
-
-		fullName := doc.Resource.Metadata.FullName()
 		// The merged spec put in place of what could not be read has every
 		// default item (or none, with []), so it adds no missing-defaults
 		// warning.
-		warnings := append(unreadWarnings(input.Unread), missingDefaultsWarnings(defaults, imported)...)
+		missing := keepOptOuts(&newOverride, entrySpec, defaults, imported, missingDefaultsWarnings(defaults, imported))
+		diffs := compareOverrides(defaults, entrySpec, newOverride)
+
+		fullName := doc.Resource.Metadata.FullName()
+		warnings := append(unreadWarnings(input.Unread), missing...)
 		warnings = append(warnings, unfilled...)
 		for _, w := range warnings {
 			w.Target = fullName
@@ -248,10 +268,11 @@ func DiffRepositorySet(input DiffInput) (RepoResult, error) {
 			BasePath: yamlPath,
 			Diffs:    diffs,
 			Desired:  newOverride,
+			InSet:    true,
 		}
 		if exists, err := repositorySetEntrySpecExists(data, doc.DocIndex, doc.SetEntryIndex); err == nil && !exists {
 			entryPath := fmt.Sprintf("$.repositories[%d]", doc.SetEntryIndex)
-			if updated, err := mergeNewSpec(data, doc.DocIndex, entryPath, newOverride); err == nil {
+			if updated, err := mergeNewSpec(data, doc.DocIndex, entryPath, newOverride); err == nil && manifest.CheckRepositories(updated, doc.DocIndex) == nil {
 				plan.addEdit(input.ManifestBytes, patchedSpec{data: updated, written: diffs})
 				continue
 			}
@@ -334,10 +355,10 @@ func (p *RepoResult) addEdit(manifests map[string][]byte, e patchedSpec) {
 }
 
 // patchReadable writes the diffs. When they cannot all be written so that
-// the manifest reads back as meant, it writes each setting on its own and
-// leaves out the ones that cannot.
+// the manifest reads back as meant and is valid, it writes each setting on
+// its own and leaves out the ones that cannot.
 func patchReadable(input repositoryPatchInput) patchedSpec {
-	if data, err := patchRepositorySpec(input); err == nil {
+	if data, err := patchValid(input); err == nil {
 		return patchedSpec{data: data, written: input.Diffs}
 	}
 	result := patchedSpec{data: input.Data}
@@ -348,7 +369,7 @@ func patchReadable(input repositoryPatchInput) patchedSpec {
 		for _, diffs := range left {
 			one := input
 			one.Data, one.Diffs = result.data, diffs
-			data, err := patchRepositorySpec(one)
+			data, err := patchValid(one)
 			if err != nil {
 				refused, reasons = append(refused, diffs), append(reasons, err)
 				continue
@@ -357,7 +378,7 @@ func patchReadable(input repositoryPatchInput) patchedSpec {
 			result.written = append(result.written, diffs...)
 		}
 		// What was written can make room for the rest, as when it removed
-		// the alias of a value.
+		// the alias of a value, or a setting that another one rules out.
 		if len(refused) > 0 && len(refused) < len(left) {
 			left = refused
 			continue
@@ -373,6 +394,35 @@ func patchReadable(input repositoryPatchInput) patchedSpec {
 		return result
 	}
 }
+
+// patchValid is patchRepositorySpec, and for a RepositorySet an error too when
+// the manifest parser refuses the result: a setting can be ruled out by
+// another one that the defaults give and an entry cannot drop.
+func patchValid(input repositoryPatchInput) ([]byte, error) {
+	data, err := patchRepositorySpec(input)
+	if err != nil || !input.InSet {
+		return data, err
+	}
+	if err := manifest.CheckRepositories(data, input.DocIndex); err != nil {
+		return nil, invalidError{err: err, target: input.Diffs[0].Target}
+	}
+	return data, nil
+}
+
+// invalidError is why the manifest parser refuses an edited manifest.
+type invalidError struct {
+	err    error
+	target string // owner/repo
+}
+
+func (e invalidError) Error() string {
+	_, name, _ := strings.Cut(e.target, "/")
+	reason := strings.TrimPrefix(e.err.Error(), name+": ")
+	reason, _, _ = strings.Cut(reason, " (") // how to fix it by hand
+	return "the manifest would not be valid: " + reason
+}
+
+func (e invalidError) Unwrap() error { return e.err }
 
 // settingOf is the key of spec a diff belongs to.
 func settingOf(d FieldDiff) string {
@@ -426,7 +476,9 @@ func mergeNewSpec(data []byte, docIndex int, entryPath string, spec manifest.Rep
 		}
 	}
 
-	if len(empty) == 0 {
+	patterns := patternsFromSelectedActions(spec.Actions)
+	noPatterns := patterns != nil && len(patterns) == 0
+	if len(empty) == 0 && !noPatterns {
 		return yamledit.Merge(data, docIndex, entryPath, map[string]any{"spec": spec})
 	}
 	// Merging an empty struct would write "spec: {}" in flow style.
@@ -439,6 +491,12 @@ func mergeNewSpec(data []byte, docIndex int, entryPath string, spec manifest.Rep
 	}
 	if data, err = yamledit.Merge(data, docIndex, entryPath, map[string]any{"spec": spec}); err != nil {
 		return nil, err
+	}
+	if noPatterns {
+		data, err = yamledit.Merge(data, docIndex, entryPath+".spec.actions.selected_actions", map[string]any{"patterns_allowed": []string{}})
+		if err != nil || len(empty) == 0 {
+			return data, err
+		}
 	}
 	return yamledit.Merge(data, docIndex, entryPath+".spec", empty)
 }
@@ -454,12 +512,18 @@ type repositoryPatchInput struct {
 	BasePath string
 	Diffs    []FieldDiff
 	Desired  manifest.RepositorySpec
+	InSet    bool // the spec is a RepositorySet entry's, merged over defaults
 }
 
 func patchRepositorySpec(input repositoryPatchInput) ([]byte, error) {
 	plan := newRepositoryPatchPlan(input.BasePath)
+	plan.inSet = input.InSet
 	for _, diff := range input.Diffs {
 		applyRepositoryDescriptor(plan, diff.Field, input.Desired)
+		// An empty patterns_allowed left behind has no diff of its own.
+		if input.InSet && settingOf(diff) == "actions" && (input.Desired.Actions == nil || input.Desired.Actions.SelectedActions == nil) {
+			plan.deletes = append(plan.deletes, input.BasePath+".actions.selected_actions")
+		}
 	}
 
 	data := input.Data
@@ -532,6 +596,7 @@ type repositoryPatchPlan struct {
 	selectedActionsMerge map[string]any
 	forkPRWorkflowsMerge map[string]any
 	deletes              []string
+	inSet                bool
 }
 
 var repositoryNestedMergeOrder = []string{"features", "merge_strategy", "actions", "security", "pages"}
@@ -967,6 +1032,8 @@ func applyRepositoryDescriptor(plan *repositoryPatchPlan, field string, desired 
 				plan.nestedMerges["features"] = map[string]any{}
 			}
 			plan.nestedMerges["features"]["pull_requests"] = desired.Features.PullRequests
+		} else if path := plan.basePath + ".features.pull_requests"; !slices.Contains(plan.deletes, path) {
+			plan.deletes = append(plan.deletes, path)
 		}
 		return
 	}
@@ -1075,7 +1142,8 @@ func applyBoolDescriptor(plan *repositoryPatchPlan, desc repositoryFieldDescript
 }
 
 func applyStringSliceDescriptor(plan *repositoryPatchPlan, desc repositoryFieldDescriptor, value []string) {
-	if len(value) == 0 {
+	// An entry without the list takes the defaults', so [] is written there.
+	if len(value) == 0 && (value == nil || !plan.inSet) {
 		plan.deletes = append(plan.deletes, plan.pathFor(desc))
 		return
 	}
@@ -1286,6 +1354,12 @@ func patternsFromSelectedActions(a *manifest.Actions) []string {
 // Covers scalar, list, and nested map fields (Phase 2a).
 // Complex fields (branch_protection, rulesets) are handled separately (Phase 2c).
 func compareSpecs(local, imported manifest.RepositorySpec) []FieldDiff {
+	return append(compareSettings(local, imported), compareCollections(local, imported)...)
+}
+
+// compareSettings compares the settings an entry of a set overrides one by
+// one, and topics.
+func compareSettings(local, imported manifest.RepositorySpec) []FieldDiff {
 	var diffs []FieldDiff
 
 	// Scalar fields
@@ -1314,6 +1388,13 @@ func compareSpecs(local, imported manifest.RepositorySpec) []FieldDiff {
 
 	// Nested map: pages
 	diffs = append(diffs, comparePages(local.Pages, imported.Pages)...)
+
+	return diffs
+}
+
+// compareCollections compares the lists of items with a key.
+func compareCollections(local, imported manifest.RepositorySpec) []FieldDiff {
+	var diffs []FieldDiff
 
 	// Branch protection (Phase 2c)
 	diffs = append(diffs, compareBranchProtection(local.BranchProtection, imported.BranchProtection)...)
@@ -2021,22 +2102,6 @@ func compareAutolinks(local, imported []manifest.Autolink) []FieldDiff {
 	return diffs
 }
 
-// minimalAutolinks returns the imported autolinks that are not in defaults
-// as they are, keyed by lowercase prefix as RepositorySet merges them.
-func minimalAutolinks(defaults, imported []manifest.Autolink) []manifest.Autolink {
-	defaultMap := make(map[string]autolinkVal, len(defaults))
-	for _, a := range defaults {
-		defaultMap[strings.ToLower(a.KeyPrefix)] = toAutolinkVal(a)
-	}
-	var result []manifest.Autolink
-	for _, a := range imported {
-		if dv, ok := defaultMap[strings.ToLower(a.KeyPrefix)]; !ok || dv != toAutolinkVal(a) {
-			result = append(result, a)
-		}
-	}
-	return result
-}
-
 func formatLabelSummary(color, description string) string {
 	if description != "" {
 		return fmt.Sprintf("#%s %q", color, description)
@@ -2157,143 +2222,6 @@ func formatRulesetConditions(c *manifest.RulesetConditions) string {
 	return strings.Join(parts, "; ")
 }
 
-// minimalOverride returns the minimal spec override relative to defaults.
-// Fields identical to defaults are zeroed so omitempty drops them.
-func minimalOverride(defaults, imported manifest.RepositorySpec) manifest.RepositorySpec {
-	var override manifest.RepositorySpec
-
-	// Scalar fields
-	if !ptrEqual(defaults.Description, imported.Description) {
-		override.Description = imported.Description
-	}
-	if !ptrEqual(defaults.Homepage, imported.Homepage) {
-		override.Homepage = imported.Homepage
-	}
-	if !ptrEqual(defaults.Visibility, imported.Visibility) {
-		override.Visibility = imported.Visibility
-	}
-	if !boolPtrEqual(defaults.Archived, imported.Archived) {
-		override.Archived = imported.Archived
-	}
-	if !boolPtrEqual(defaults.ReleaseImmutability, imported.ReleaseImmutability) {
-		override.ReleaseImmutability = imported.ReleaseImmutability
-	}
-
-	// Security: key-level comparison (matches mergeSecurity behavior).
-	override.Security = minimalSecurity(defaults.Security, imported.Security)
-
-	// Pages: key-level comparison (matches mergePages behavior).
-	override.Pages = minimalPages(defaults.Pages, imported.Pages)
-
-	// List: topics — override if different
-	if !stringSliceEqual(defaults.Topics, imported.Topics) {
-		override.Topics = imported.Topics
-	}
-
-	// Features: key-level comparison
-	override.Features = minimalFeatures(defaults.Features, imported.Features)
-
-	// MergeStrategy: key-level comparison
-	override.MergeStrategy = minimalMergeStrategy(defaults.MergeStrategy, imported.MergeStrategy)
-
-	// BranchProtection: only include rules that differ from defaults (by pattern, field-level).
-	override.BranchProtection = minimalBranchProtection(defaults.BranchProtection, imported.BranchProtection)
-
-	// Rulesets: only include rulesets that differ from or are absent in defaults.
-	override.Rulesets = minimalRulesets(defaults.Rulesets, imported.Rulesets)
-
-	// Actions policies: only the policies that differ from or are absent in defaults.
-	override.ActionsPolicies = minimalActionsPolicies(defaults.ActionsPolicies, imported.ActionsPolicies)
-
-	// Actions: key-level comparison (matches mergeActions behavior).
-	override.Actions = minimalActions(defaults.Actions, imported.Actions)
-
-	// Variables: override if different
-	if !reflect.DeepEqual(defaults.Variables, imported.Variables) {
-		override.Variables = imported.Variables
-	}
-
-	// Labels: only include labels that differ from or are absent in defaults.
-	override.Labels = minimalLabels(defaults.Labels, imported.Labels)
-
-	// Autolinks: only the ones that differ from or are absent in defaults.
-	override.Autolinks = minimalAutolinks(defaults.Autolinks, imported.Autolinks)
-
-	// Environments: only the ones and the fields that differ from defaults.
-	override.Environments = minimalEnvironments(defaults.Environments, imported.Environments)
-
-	// Milestones: an entry's list replaces the defaults' list, so the whole
-	// list is written when it differs.
-	if len(compareMilestones(defaults.Milestones, imported.Milestones)) > 0 {
-		override.Milestones = imported.Milestones
-	}
-
-	// Secrets: always preserve local override (not from import)
-	// The caller already sets imported.Secrets = local.Secrets,
-	// but for minimalOverride we keep whatever was in the imported spec.
-	if !reflect.DeepEqual(defaults.Secrets, imported.Secrets) {
-		override.Secrets = imported.Secrets
-	}
-
-	// LabelSync: preserve local policy (not from import)
-	if !ptrEqual(defaults.LabelSync, imported.LabelSync) {
-		override.LabelSync = imported.LabelSync
-	}
-
-	// A collection GitHub has none of, while the defaults have some, is
-	// written as [] so the entry does not inherit the defaults.
-	if len(defaults.Topics) > 0 && len(imported.Topics) == 0 {
-		override.Topics, override.TopicsSet = []string{}, true
-	}
-	if len(defaults.BranchProtection) > 0 && len(imported.BranchProtection) == 0 {
-		override.BranchProtection, override.BranchProtectionSet = []manifest.BranchProtection{}, true
-	}
-	if len(defaults.Rulesets) > 0 && len(imported.Rulesets) == 0 {
-		override.Rulesets, override.RulesetsSet = []manifest.Ruleset{}, true
-	}
-	if len(defaults.ActionsPolicies) > 0 && len(imported.ActionsPolicies) == 0 {
-		override.ActionsPolicies, override.ActionsPoliciesSet = []manifest.ActionsPolicy{}, true
-	}
-	if len(defaults.Variables) > 0 && len(imported.Variables) == 0 {
-		override.Variables, override.VariablesSet = []manifest.Variable{}, true
-	}
-	if len(defaults.Labels) > 0 && len(imported.Labels) == 0 {
-		override.Labels, override.LabelsSet = []manifest.Label{}, true
-	}
-	if len(defaults.Autolinks) > 0 && len(imported.Autolinks) == 0 {
-		override.Autolinks, override.AutolinksSet = []manifest.Autolink{}, true
-	}
-	if len(defaults.Milestones) > 0 && len(imported.Milestones) == 0 {
-		override.Milestones, override.MilestonesSet = []manifest.Milestone{}, true
-	}
-	if len(defaults.Environments) > 0 && len(imported.Environments) == 0 {
-		override.Environments, override.EnvironmentsSet = []manifest.Environment{}, true
-	}
-
-	return override
-}
-
-// emptyOverrideDiffs reports the collections the new override writes as []
-// while the entry did not set them: compareSpecs sees both as empty.
-func emptyOverrideDiffs(entry, override manifest.RepositorySpec) []FieldDiff {
-	var diffs []FieldDiff
-	add := func(field string, entrySet, overrideSet bool, overrideLen int) {
-		if overrideSet && overrideLen == 0 && !entrySet {
-			diffs = append(diffs, FieldDiff{Field: field, Old: "(defaults)", New: "[]"})
-		}
-	}
-	add("topics", entry.TopicsSet, override.TopicsSet, len(override.Topics))
-	add("branch_protection", entry.BranchProtectionSet, override.BranchProtectionSet, len(override.BranchProtection))
-	add("rulesets", entry.RulesetsSet, override.RulesetsSet, len(override.Rulesets))
-	add("actions_policies", entry.ActionsPoliciesSet, override.ActionsPoliciesSet, len(override.ActionsPolicies))
-	add("variables", entry.VariablesSet, override.VariablesSet, len(override.Variables))
-	add("labels", entry.LabelsSet, override.LabelsSet, len(override.Labels))
-	add("autolinks", entry.AutolinksSet, override.AutolinksSet, len(override.Autolinks))
-	add("milestones", entry.MilestonesSet, override.MilestonesSet, len(override.Milestones))
-	add("environments", entry.EnvironmentsSet, override.EnvironmentsSet, len(override.Environments))
-	return diffs
-}
-
 // missingDefaultsWarnings names the default items a repository does not have
 // on GitHub. A RepositorySet entry cannot drop single default items, so
 // import cannot write this and plan will add them back.
@@ -2337,6 +2265,12 @@ func missingDefaultsWarnings(defaults, imported manifest.RepositorySpec) []RepoW
 				warnings = append(warnings, RepoWarning{
 					Field:   fmt.Sprintf("branch_protection.%s", ibp.Pattern),
 					Message: "pull requests are not required on GitHub, but the defaults set required_reviews, which an entry cannot drop (plan will require them)",
+				})
+			}
+			if dbp.Pattern == ibp.Pattern && dbp.RequireStatusChecks != nil && ibp.RequireStatusChecks == nil {
+				warnings = append(warnings, RepoWarning{
+					Field:   fmt.Sprintf("branch_protection.%s", ibp.Pattern),
+					Message: "status checks are not required on GitHub, but the defaults set require_status_checks, which an entry cannot drop (plan will require them)",
 				})
 			}
 		}
@@ -2391,352 +2325,12 @@ func labelsEqual(a, b manifest.Label) bool {
 	return a.Name == b.Name && a.Color == b.Color && derefStr(a.Description) == derefStr(b.Description)
 }
 
-// minimalLabels returns only the imported labels that are new or different from defaults.
-func minimalLabels(defaults, imported []manifest.Label) []manifest.Label {
-	if len(imported) == 0 {
-		return nil
-	}
-
-	// Keyed by lowercase name, as RepositorySet merges labels; labelsEqual
-	// still compares the name exactly, so GitHub's casing is written.
-	defaultMap := make(map[string]manifest.Label, len(defaults))
-	for _, l := range defaults {
-		defaultMap[strings.ToLower(l.Name)] = l
-	}
-
-	var result []manifest.Label
-	for _, l := range imported {
-		if dl, ok := defaultMap[strings.ToLower(l.Name)]; !ok || !labelsEqual(dl, l) {
-			result = append(result, l)
-		}
-	}
-	return result
-}
-
-// minimalBranchProtection returns only branch protection rules that are new or
-// have fields different from the default rule with the same pattern.
-func minimalBranchProtection(defaults, imported []manifest.BranchProtection) []manifest.BranchProtection {
-	if len(imported) == 0 {
-		return nil
-	}
-
-	defaultMap := make(map[string]manifest.BranchProtection, len(defaults))
-	for _, bp := range defaults {
-		defaultMap[bp.Pattern] = bp
-	}
-
-	var result []manifest.BranchProtection
-	for _, bp := range imported {
-		dbp, ok := defaultMap[bp.Pattern]
-		if !ok {
-			result = append(result, bp)
-			continue
-		}
-		if !bp.RequiresPullRequest() && dbp.RequiredReviews == nil {
-			// GitHub does not require pull requests, so import has no value
-			// for these. Where only they make the defaults require one, false
-			// takes that back. The defaults' required_reviews cannot be taken
-			// back (missingDefaultsWarnings says so).
-			bp.DismissStaleReviews = falseIfOn(dbp.DismissStaleReviews)
-			bp.RequireCodeOwnerReviews = falseIfOn(dbp.RequireCodeOwnerReviews)
-		}
-		// Same pattern exists in defaults — emit only differing fields. A
-		// pull request field without a value has nothing to write.
-		minimal := manifest.BranchProtection{Pattern: bp.Pattern}
-		any := false
-		if bp.RequiredReviews != nil && !ptrEqualValue(dbp.RequiredReviews, bp.RequiredReviews) {
-			minimal.RequiredReviews = bp.RequiredReviews
-			any = true
-		}
-		if bp.DismissStaleReviews != nil && !boolPtrEqual(dbp.DismissStaleReviews, bp.DismissStaleReviews) {
-			minimal.DismissStaleReviews = bp.DismissStaleReviews
-			any = true
-		}
-		if bp.RequireCodeOwnerReviews != nil && !boolPtrEqual(dbp.RequireCodeOwnerReviews, bp.RequireCodeOwnerReviews) {
-			minimal.RequireCodeOwnerReviews = bp.RequireCodeOwnerReviews
-			any = true
-		}
-		if !reflect.DeepEqual(dbp.RequireStatusChecks, bp.RequireStatusChecks) {
-			minimal.RequireStatusChecks = bp.RequireStatusChecks
-			any = true
-		}
-		if !boolPtrEqual(dbp.EnforceAdmins, bp.EnforceAdmins) {
-			minimal.EnforceAdmins = bp.EnforceAdmins
-			any = true
-		}
-		if !boolPtrEqual(dbp.RestrictPushes, bp.RestrictPushes) {
-			minimal.RestrictPushes = bp.RestrictPushes
-			any = true
-		}
-		if !boolPtrEqual(dbp.AllowForcePushes, bp.AllowForcePushes) {
-			minimal.AllowForcePushes = bp.AllowForcePushes
-			any = true
-		}
-		if !boolPtrEqual(dbp.AllowDeletions, bp.AllowDeletions) {
-			minimal.AllowDeletions = bp.AllowDeletions
-			any = true
-		}
-		if any {
-			result = append(result, minimal)
-		}
-	}
-	return result
-}
-
 // falseIfOn returns false for a setting that is on, and nil otherwise.
 func falseIfOn(b *bool) *bool {
 	if b == nil || !*b {
 		return nil
 	}
 	return manifest.Ptr(false)
-}
-
-// minimalRulesets returns only rulesets that are new or different from defaults.
-func minimalRulesets(defaults, imported []manifest.Ruleset) []manifest.Ruleset {
-	if len(imported) == 0 {
-		return nil
-	}
-
-	defaultMap := make(map[string]manifest.Ruleset, len(defaults))
-	for _, rs := range defaults {
-		defaultMap[rs.Name] = rs
-	}
-
-	var result []manifest.Ruleset
-	for _, rs := range imported {
-		if drs, ok := defaultMap[rs.Name]; !ok || !rulesetsEqual(drs, rs) {
-			result = append(result, rs)
-		}
-	}
-	return result
-}
-
-// minimalActions returns only action fields that differ from defaults.
-func minimalActions(defaults, imported *manifest.Actions) *manifest.Actions {
-	if imported == nil {
-		return nil
-	}
-	d := derefActions(defaults)
-	i := *imported
-	var a manifest.Actions
-	any := false
-	if !boolPtrEqual(d.Enabled, i.Enabled) {
-		a.Enabled = i.Enabled
-		any = true
-	}
-	if !ptrEqual(d.AllowedActions, i.AllowedActions) {
-		a.AllowedActions = i.AllowedActions
-		any = true
-	}
-	if !boolPtrEqual(d.SHAPinningRequired, i.SHAPinningRequired) {
-		a.SHAPinningRequired = i.SHAPinningRequired
-		any = true
-	}
-	if !ptrEqual(d.WorkflowPermissions, i.WorkflowPermissions) {
-		a.WorkflowPermissions = i.WorkflowPermissions
-		any = true
-	}
-	if !boolPtrEqual(d.CanApprovePullRequests, i.CanApprovePullRequests) {
-		a.CanApprovePullRequests = i.CanApprovePullRequests
-		any = true
-	}
-	if !reflect.DeepEqual(d.SelectedActions, i.SelectedActions) {
-		a.SelectedActions = i.SelectedActions
-		any = true
-	}
-	if !ptrEqual(d.ForkPRApproval, i.ForkPRApproval) {
-		a.ForkPRApproval = i.ForkPRApproval
-		any = true
-	}
-	// A public repository has none: nothing can be written for it.
-	if i.ForkPRWorkflows != nil && !reflect.DeepEqual(d.ForkPRWorkflows, i.ForkPRWorkflows) {
-		a.ForkPRWorkflows = i.ForkPRWorkflows
-		any = true
-	}
-	if !any {
-		return nil
-	}
-	return &a
-}
-
-func minimalFeatures(defaults, imported *manifest.Features) *manifest.Features {
-	if imported == nil {
-		return nil
-	}
-	d := derefFeatures(defaults)
-	i := *imported
-	var f manifest.Features
-	any := false
-	if !boolPtrEqual(d.Issues, i.Issues) {
-		f.Issues = i.Issues
-		any = true
-	}
-	if !boolPtrEqual(d.Projects, i.Projects) {
-		f.Projects = i.Projects
-		any = true
-	}
-	if !boolPtrEqual(d.Wiki, i.Wiki) {
-		f.Wiki = i.Wiki
-		any = true
-	}
-	if !boolPtrEqual(d.Discussions, i.Discussions) {
-		f.Discussions = i.Discussions
-		any = true
-	}
-	if !pullRequestsEqual(d.PullRequests, i.PullRequests) {
-		f.PullRequests = i.PullRequests
-		any = true
-	}
-	if !any {
-		return nil
-	}
-	return &f
-}
-
-// minimalPages returns the Pages fields that differ from the defaults'. A
-// site GitHub does not have cannot be written over the defaults' (an entry
-// cannot drop it); missingDefaultsWarnings says so.
-func minimalPages(defaults, imported *manifest.Pages) *manifest.Pages {
-	if imported == nil {
-		return nil
-	}
-	if defaults == nil {
-		return imported
-	}
-	var p manifest.Pages
-	any := false
-	if !ptrEqual(defaults.BuildType, imported.BuildType) {
-		p.BuildType = imported.BuildType
-		any = true
-	}
-	if pagesSourceString(defaults.Source) != pagesSourceString(imported.Source) {
-		p.Source = imported.Source
-		any = true
-	}
-	if !ptrEqual(defaults.CNAME, imported.CNAME) {
-		p.CNAME = imported.CNAME
-		if p.CNAME == nil {
-			// The defaults' domain is not on GitHub: "" removes it.
-			p.CNAME = manifest.Ptr("")
-		}
-		any = true
-	}
-	if !boolPtrEqual(defaults.HTTPSEnforced, imported.HTTPSEnforced) {
-		p.HTTPSEnforced = imported.HTTPSEnforced
-		any = true
-	}
-	if !any {
-		return nil
-	}
-	return &p
-}
-
-func minimalSecurity(defaults, imported *manifest.Security) *manifest.Security {
-	if imported == nil {
-		return nil
-	}
-	d := derefSecurity(defaults)
-	i := *imported
-	var s manifest.Security
-	any := false
-	if !boolPtrEqual(d.VulnerabilityAlerts, i.VulnerabilityAlerts) {
-		s.VulnerabilityAlerts = i.VulnerabilityAlerts
-		any = true
-	}
-	if !boolPtrEqual(d.AutomatedSecurityFixes, i.AutomatedSecurityFixes) {
-		s.AutomatedSecurityFixes = i.AutomatedSecurityFixes
-		any = true
-	}
-	if !boolPtrEqual(d.PrivateVulnerabilityReporting, i.PrivateVulnerabilityReporting) {
-		s.PrivateVulnerabilityReporting = i.PrivateVulnerabilityReporting
-		any = true
-	}
-	if v := offeredOrOff(d.SecretScanning, i.SecretScanning); !boolPtrEqual(d.SecretScanning, v) {
-		s.SecretScanning = v
-		any = true
-	}
-	if v := offeredOrOff(d.SecretScanningPushProtection, i.SecretScanningPushProtection); !boolPtrEqual(d.SecretScanningPushProtection, v) {
-		s.SecretScanningPushProtection = v
-		any = true
-	}
-	if !any {
-		return nil
-	}
-	return &s
-}
-
-// offeredOrOff is imported, a secret scanning setting, or false when GitHub
-// does not offer it on the repository (nil) and the defaults set it: off, so
-// an entry overrides defaults that enable it.
-func offeredOrOff(defaults, imported *bool) *bool {
-	if imported == nil && defaults != nil {
-		return manifest.Ptr(false)
-	}
-	return imported
-}
-
-func pullRequestsEqual(a, b *manifest.PullRequests) bool {
-	if a == nil && b == nil {
-		return true
-	}
-	if a == nil || b == nil {
-		return false
-	}
-	return boolPtrEqual(a.Enabled, b.Enabled) && ptrEqual(a.Creation, b.Creation)
-}
-
-func minimalMergeStrategy(defaults, imported *manifest.MergeStrategy) *manifest.MergeStrategy {
-	if imported == nil {
-		return nil
-	}
-	d := derefMergeStrategy(defaults)
-	i := *imported
-	var m manifest.MergeStrategy
-	any := false
-	if !boolPtrEqual(d.AllowMergeCommit, i.AllowMergeCommit) {
-		m.AllowMergeCommit = i.AllowMergeCommit
-		any = true
-	}
-	if !boolPtrEqual(d.AllowSquashMerge, i.AllowSquashMerge) {
-		m.AllowSquashMerge = i.AllowSquashMerge
-		any = true
-	}
-	if !boolPtrEqual(d.AllowRebaseMerge, i.AllowRebaseMerge) {
-		m.AllowRebaseMerge = i.AllowRebaseMerge
-		any = true
-	}
-	if !boolPtrEqual(d.AllowAutoMerge, i.AllowAutoMerge) {
-		m.AllowAutoMerge = i.AllowAutoMerge
-		any = true
-	}
-	if !boolPtrEqual(d.AllowUpdateBranch, i.AllowUpdateBranch) {
-		m.AllowUpdateBranch = i.AllowUpdateBranch
-		any = true
-	}
-	if !boolPtrEqual(d.AutoDeleteHeadBranches, i.AutoDeleteHeadBranches) {
-		m.AutoDeleteHeadBranches = i.AutoDeleteHeadBranches
-		any = true
-	}
-	if !ptrEqual(d.SquashMergeCommitTitle, i.SquashMergeCommitTitle) {
-		m.SquashMergeCommitTitle = i.SquashMergeCommitTitle
-		any = true
-	}
-	if !ptrEqual(d.SquashMergeCommitMessage, i.SquashMergeCommitMessage) {
-		m.SquashMergeCommitMessage = i.SquashMergeCommitMessage
-		any = true
-	}
-	if !ptrEqual(d.MergeCommitTitle, i.MergeCommitTitle) {
-		m.MergeCommitTitle = i.MergeCommitTitle
-		any = true
-	}
-	if !ptrEqual(d.MergeCommitMessage, i.MergeCommitMessage) {
-		m.MergeCommitMessage = i.MergeCommitMessage
-		any = true
-	}
-	if !any {
-		return nil
-	}
-	return &m
 }
 
 // --- helpers ---

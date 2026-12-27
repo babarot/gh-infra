@@ -47,7 +47,7 @@ func TestMinimalAutolinks(t *testing.T) {
 	defaults := []manifest.Autolink{autolink("A-", "https://a/<num>", nil), autolink("B-", "https://b/<num>", nil)}
 	imported := []manifest.Autolink{autolink("a-", "https://a/<num>", manifest.Ptr(true)), autolink("B-", "https://new/<num>", nil), autolink("C-", "https://c/<num>", nil)}
 	var prefixes []string
-	for _, a := range minimalAutolinks(defaults, imported) {
+	for _, a := range minimalOverride(manifest.RepositorySpec{Autolinks: defaults}, manifest.RepositorySpec{}, manifest.RepositorySpec{Autolinks: imported}, nil).Autolinks {
 		prefixes = append(prefixes, a.KeyPrefix)
 	}
 	// a- differs from A- only in case, which the entry must write to keep.

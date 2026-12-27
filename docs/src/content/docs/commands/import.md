@@ -227,7 +227,19 @@ For implementation details and exact safety rules, see [Import Into Manifests](.
 
 #### RepositorySet entries
 
-For a `RepositorySet` entry, import writes only what differs from `defaults.spec`. When the repository has none of a collection that the defaults have (`labels`, `rulesets`, `branch_protection`, `variables`, `topics`, `milestones`, `environments`), import writes it as `[]` so the entry does not inherit the defaults:
+For a `RepositorySet` entry, import compares the entry merged over `defaults.spec` with GitHub, and writes only what differs. A setting that the defaults turn on and GitHub has off is written as `false`, and an empty text as `""`. A value of the entry that is out of date is removed when the defaults already give what GitHub has. The plan shows the merged values, before and after:
+
+```
+  ~ my-org/my-cli (repos/set.yaml)                          will be updated
+      ~ description    A CLI → ""
+      ~ features.wiki  true  → false
+```
+
+An entry that already gives what GitHub has is left as it is, even where it repeats the defaults.
+
+Rulesets, Actions policies and labels are compared as `plan` compares them: only what the manifest writes. When the defaults declare a ruleset and someone adds a rule to it on GitHub that the defaults do not mention, `plan` shows no change, and import does not write the rule. It stays on GitHub, and `apply` does not remove it. To have it in the manifest, add it by hand: to the ruleset in the defaults, or, for this repository only, as a full copy of the ruleset with the rule in the entry (an entry [replaces the whole ruleset](../../resources/repository-set/defaults/#rulesets)).
+
+When the repository has none of a collection that the defaults have (`labels`, `rulesets`, `branch_protection`, `variables`, `topics`, `milestones`, `environments`), import writes it as `[]` so the entry does not inherit the defaults:
 
 ```
   ~ my-org/my-cli
@@ -241,7 +253,17 @@ An entry cannot drop single default items. When the repository has only some of 
       ⚠ labels      in defaults but not on GitHub: kind/docs (an entry cannot drop default items, so plan will create them)
 ```
 
-The same goes for a branch that does not require pull requests while the defaults set `required_reviews` for it: any value of `required_reviews` [requires them](../../resources/repository/branch-protection/#requiring-pull-requests), so an entry cannot take it back, and import shows a warning for `branch_protection.<pattern>`. When only `dismiss_stale_reviews: true` or `require_code_owner_reviews: true` of the defaults requires them, import writes `false` in the entry.
+The same goes for a branch that does not require pull requests while the defaults set `required_reviews` for it: any value of `required_reviews` [requires them](../../resources/repository/branch-protection/#requiring-pull-requests), so an entry cannot take it back, and import shows a warning for `branch_protection.<pattern>`. When only `dismiss_stale_reviews: true` or `require_code_owner_reviews: true` of the defaults requires them, import writes `false` in the entry. In the same way, an entry cannot drop these settings of the defaults, and import shows a warning:
+
+| The defaults set | GitHub has |
+|---|---|
+| `require_status_checks` of a branch | a protected branch that requires no status checks |
+| `pages` | no site |
+| `actions.selected_actions` | `allowed_actions` other than `selected` |
+| `actions.fork_pr_approval` | a private repository |
+| `actions.fork_pr_workflows` | a public repository |
+
+An entry's `[]` is removed when GitHub has what the defaults give (`[] → (defaults)`). It stays, with a warning, when GitHub has some items but not all of the defaults'.
 
 ### What Gets Skipped
 
@@ -290,6 +312,7 @@ Write such a setting by hand. Until then, the next import shows the warning agai
 - a `---` line directly after another, with nothing between them
 - a single-quoted string with a blank line in it, anywhere in the file
 - settings under an anchor (`spec: &name`), a value or inline content that an alias (`*name`) reads, or a setting that a merge key (`<<: *name`) gives
+- in a `RepositorySet`, a setting that the manifest would not be valid with, because of another one in the `defaults` that an entry cannot drop
 - a variable that the `defaults` of a `RepositorySet` leave empty and GitHub does not have: the entry has to keep its value for the manifest to be valid
 
 A change to inline content or to `patches:` that cannot be written is skipped, with its reason in the plan. When the change can also be written to a local source file, it is skipped by default and `Tab` selects `write`. The command still ends with exit code 0.
