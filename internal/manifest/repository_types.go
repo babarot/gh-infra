@@ -64,6 +64,10 @@ const (
 	RulesetTargetBranch = "branch"
 	RulesetTargetTag    = "tag"
 
+	// BypassModePullRequest lets an actor bypass a ruleset only through a
+	// pull request.
+	BypassModePullRequest = "pull_request"
+
 	// Squash merge commit title options.
 	SquashMergeCommitTitlePRTitle         = "PR_TITLE"
 	SquashMergeCommitTitleCommitOrPRTitle = "COMMIT_OR_PR_TITLE"
@@ -501,7 +505,7 @@ type RulesetBypassActor struct {
 }
 
 type RulesetConditions struct {
-	RefName *RulesetRefCondition `yaml:"ref_name,omitempty"`
+	RefName *RulesetRefCondition `yaml:"ref_name,omitempty" validate:"required"`
 }
 
 type RulesetRefCondition struct {

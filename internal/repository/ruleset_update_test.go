@@ -144,7 +144,11 @@ func TestApplyRulesetUpdate_TargetNotSaved(t *testing.T) {
 			ctx := context.Background()
 			r := &rulesetRunner{fakeGitHub: newFakeGitHub("o", "r", propRulesState()), put: tt.put}
 			p := NewProcessor(r, manifest.NewResolver(r))
-			changes, targets, err := p.Plan(ctx, rulesetRepo(manifest.Ruleset{Name: "protect-main", Target: manifest.Ptr("tag")}), PlanOptions{}, nil)
+			changes, targets, err := p.Plan(ctx, rulesetRepo(manifest.Ruleset{
+				Name: "protect-main", Target: manifest.Ptr("tag"),
+				Conditions: &manifest.RulesetConditions{RefName: &manifest.RulesetRefCondition{Include: []string{"refs/tags/v*"}}},
+				Rules:      manifest.RulesetRules{PullRequest: &manifest.RulesetPullRequest{Disabled: true}},
+			}), PlanOptions{}, nil)
 			if err != nil {
 				t.Fatal(err)
 			}
