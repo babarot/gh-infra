@@ -54,7 +54,7 @@ func (r newRepositoryRunner) RunOnce(ctx context.Context, body []byte, args ...s
 func (r newRepositoryRunner) retry(ctx context.Context, args []string, run func() ([]byte, error)) ([]byte, error) {
 	for attempt := 0; ; attempt++ {
 		out, err := run()
-		// gh repo edit resolves the repository through GraphQL first, which
+		// gh repo archive resolves the repository through GraphQL first, which
 		// says "Could not resolve to a Repository" rather than 404.
 		if err == nil || !gh.IsRepoNotFound(err) || attempt >= len(newRepositoryRetryDelays) {
 			return out, err

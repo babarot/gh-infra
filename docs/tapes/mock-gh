@@ -196,13 +196,6 @@ if [[ "$args" == *"repo view"*"--json"*"defaultBranchRef"* ]]; then
   exit 0
 fi
 
-# gh repo view owner/repo --json repositoryTopics --jq (used during topic apply)
-if [[ "$args" == *"repo view"*"repositoryTopics"* ]]; then
-  delay
-  echo ''
-  exit 0
-fi
-
 # ---------------------------------------------------------------------------
 # Repository REST API
 # ---------------------------------------------------------------------------

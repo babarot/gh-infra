@@ -17,7 +17,7 @@ Key characteristics:
 - No state file. GitHub is the source of truth.
 - `apply` does what `plan` shows and nothing else; what GitHub would reject fails at `validate`/`plan`, and unreadable settings fail the repository instead of being compared as absent. A change that fails with `outcome unknown` may have been made: run `plan` to check. An interrupted `apply` still reports every planned change.
 - Selective management. Omitted fields are left untouched.
-- One `apply` converges: the next `plan` is empty, except what the plan notes (for a repository without commits: branch protection and Pages).
+- One `apply` converges: the next `plan` is empty, except what the plan notes (for a repository without commits: branch protection and Pages). GitHub can return the old value of a setting for several seconds after changing it (seen for `features.pull_requests`): if a `plan` right after `apply` shows such a change again, run it once more a little later.
 - Four resource kinds: `Repository`, `RepositorySet`, `File`, `FileSet`.
 - Supports both bootstrap import and reverse import into existing manifests.
 

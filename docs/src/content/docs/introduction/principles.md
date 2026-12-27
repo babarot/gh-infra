@@ -32,6 +32,7 @@ One `apply` reaches what the manifest declares, so the next `plan` is empty. Whe
 
 - A repository that does not exist is created with its rulesets, Actions policies, secrets, variables, labels, autolinks and milestones in the same run, and with authoritative label reconcile without GitHub's default labels it does not declare. Its branch protection and Pages, which need a branch, are left to the next plan, and the plan notes it. The same goes for a repository that exists and has no commits yet. See [Creating Repositories](../../resources/repository/#creating-repositories).
 - A FileSet with `via: pull_request` changes nothing until its pull request is merged, so the next plan shows the same file changes until then. This is by design: the pull request is the review.
+- GitHub can return the old value of a setting for several seconds after changing it (seen for `features.pull_requests`). A `plan` run right after `apply` may then show the change again; run it once more a little later.
 - gh-infra does not change a repository that is already archived, except to unarchive it. GitHub makes an archived repository read-only; a few of its APIs still accept writes, but gh-infra does not rely on them. Changes to an archived repository without `archived: false`, FileSet changes included, make `plan` report the repository as an error and leave it out, so the other repositories are still planned and applied.
 
 ## How the rules are checked

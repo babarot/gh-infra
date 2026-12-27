@@ -89,7 +89,7 @@ func TestApply_NothingAfterAFailedCreate(t *testing.T) {
 // left to the next apply, which finds a repository that exists.
 func TestApply_NothingAfterAFailedSettingOfTheCreate(t *testing.T) {
 	repo, changes := newRepoChanges()
-	runner := &failRunner{fail: []string{"repo edit o/r --add-topic"}, msg: "boom"}
+	runner := &failRunner{fail: []string{"api repos/o/r/topics"}, msg: "boom"}
 	results := NewProcessor(runner, nil).Apply(context.Background(), changes, []*manifest.Repository{repo}, nil)
 
 	if results[0].Err == nil || errors.Is(results[0].Err, errRepoNotCreated) {

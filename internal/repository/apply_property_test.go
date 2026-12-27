@@ -3,6 +3,7 @@ package repository
 import (
 	"context"
 	"fmt"
+	"slices"
 	"sort"
 	"strings"
 	"testing"
@@ -317,6 +318,51 @@ func TestApplyProperties(t *testing.T) {
 				Reconcile: tt.recon,
 				Spec:      tt.spec,
 			}, tt.noPlan)
+		})
+	}
+}
+
+// Topics are replaced as a whole in one write: the list ends as the plan shows
+// it whatever was added on GitHub since, and stays as it was when GitHub
+// refuses the write.
+func TestApplyPropertiesTopicsAtOnce(t *testing.T) {
+	for _, tt := range []struct {
+		name   string
+		refuse bool
+		want   []string
+	}{
+		{"one added after plan", false, []string{"go", "tool", "zed"}},
+		{"refused", true, []string{"go", "cli", "added"}},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			ctx := context.Background()
+			fake := newFakeGitHub("o", "r", propState())
+			p := NewProcessor(fake, manifest.NewResolver(fake))
+			repos := []*manifest.Repository{{Metadata: manifest.RepositoryMetadata{Owner: "o", Name: "r"},
+				Spec: manifest.RepositorySpec{Topics: []string{"zed", "go", "tool"}}}}
+			changes, targets, err := p.Plan(ctx, repos, PlanOptions{}, nil)
+			if err != nil || len(changes) != 1 {
+				t.Fatalf("plan = %s, %v, want the topics", formatChanges(changes), err)
+			}
+
+			fake.s.Repo.Topics = append(fake.s.Repo.Topics, "added")
+			fake.onRefuse = func() {}
+			fake.refuse = func(string) bool { return tt.refuse }
+			res := p.Apply(ctx, changes, targets, nil)
+			if (res[0].Err != nil) != tt.refuse {
+				t.Fatalf("err = %v, want one: %v", res[0].Err, tt.refuse)
+			}
+			if got := fake.state().Repo.Topics; !slices.Equal(got, tt.want) {
+				t.Errorf("topics = %q, want %q", got, tt.want)
+			}
+			if !tt.refuse && len(fake.writes) != 1 {
+				t.Errorf("writes = %q, want one", fake.writes)
+			}
+			fake.refuse = nil
+			again, _, err := p.Plan(ctx, repos, PlanOptions{}, nil)
+			if err != nil || (len(again) > 0) != tt.refuse {
+				t.Errorf("the next plan = %s, %v", formatChanges(again), err)
+			}
 		})
 	}
 }
