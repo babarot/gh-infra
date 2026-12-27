@@ -17,11 +17,12 @@ bypass_actors:
   - app: github-actions        # GitHub App (by slug)
     bypass_mode: always
   - org-admin: true            # Organization administrators
+    bypass_mode: always
   - custom-role: reviewer      # Enterprise Cloud custom role (by name)
     bypass_mode: pull_request
 ```
 
-Exactly one type field must be specified per entry. `bypass_mode` is required for all except `org-admin`.
+Exactly one type field must be specified per entry. `bypass_mode` is required for all of them.
 
 ### How Each Type Resolves
 
@@ -53,7 +54,7 @@ These IDs are not officially documented by GitHub but are stable across GitHub.c
 
 Resolved via `GET /orgs/{org}/teams/{slug}` → `.id`.
 
-- Requires `read:org` scope (included in default `gh auth` scopes)
+- Requires `read:org` scope (included in default `gh auth` scopes), or the organization permission Members (read) of a fine-grained or GitHub App token, for `plan` as well as `apply`
 - Only available for organization-owned repositories
 - Works for nested (child) teams
 
@@ -75,7 +76,7 @@ GitHub.com returns `null` (0 in Go) for OrganizationAdmin actor_id, while GHES r
 
 Resolved via `GET /orgs/{org}/custom-repository-roles` → matched by name → `.id`.
 
-Only available on GitHub Enterprise Cloud organizations with custom repository roles configured.
+Only available on GitHub Enterprise Cloud organizations with custom repository roles configured. A fine-grained or GitHub App token needs the organization permission Custom repository roles (read), for `plan` as well as `apply`.
 
 ## Status Check App
 
@@ -107,11 +108,16 @@ For most users, omitting `app` is sufficient. Specify it only when you need to e
 
 ## Resolution Caching
 
-Within a single `plan`, `apply`, or `import` execution, resolved IDs are cached. If multiple rulesets reference the same team or app slug, only one API call is made.
+Within a single `plan`, `apply`, or `import` execution, the ID of a team, app or custom role is kept once it is resolved, and is not looked up again. A lookup that failed is not kept.
+
+`apply` sends the IDs its plan resolved. If a team is deleted between the two and another one gets its name, the new team is not let through; if GitHub refuses the ID of a deleted team, the change fails.
 
 ## Error Handling
 
-If name resolution fails (e.g., team slug not found, app slug invalid), the `plan` or `apply` command stops with an error before making any changes. This ensures you never accidentally apply a ruleset with incorrect actor references.
+`plan` resolves the names of every ruleset in the manifest, those to create included, before it compares anything. `apply` plans first, so it makes no change with a name that did not resolve.
+
+- GitHub does not have the name (404 for a team or an app, or a custom role missing from the organization's list): the whole command stops, as for other mistakes in a manifest. GitHub answers 404 for a team the token cannot see too, and for a private app; write `id:<App ID>` for a private app.
+- The name could not be looked up (the token lacks a permission, or GitHub does not answer): the repository is reported and left out, the others go on, and the command exits with `1`.
 
 ## Reverse Resolution on Import
 

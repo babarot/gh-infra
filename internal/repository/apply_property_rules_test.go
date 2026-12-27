@@ -402,6 +402,23 @@ func TestApplyPropertiesBranchProtectionAndRulesets(t *testing.T) {
 		{name: "ruleset target from branch to tag", state: func(s *fakeState) {
 			s.Rulesets[1].Target = "branch"
 		}, spec: manifest.RepositorySpec{Rulesets: []manifest.Ruleset{{Name: "tags", Target: ptr("tag")}}}},
+		{name: "ruleset target from branch to tag without what a tag does not take", spec: manifest.RepositorySpec{Rulesets: []manifest.Ruleset{{
+			Name: "protect-main", Target: ptr("tag"),
+			Conditions: &manifest.RulesetConditions{RefName: &manifest.RulesetRefCondition{Include: []string{"refs/tags/v*"}}},
+			Rules:      manifest.RulesetRules{PullRequest: &manifest.RulesetPullRequest{Disabled: true}},
+		}}}},
+		{name: "a new tag ruleset with what it shares with a branch one", spec: manifest.RepositorySpec{Rulesets: []manifest.Ruleset{{
+			Name: "v", Target: ptr("tag"), Enforcement: ptr("active"),
+			BypassActors: []manifest.RulesetBypassActor{{Team: "platform", BypassMode: "exempt"}},
+			Conditions:   &manifest.RulesetConditions{RefName: &manifest.RulesetRefCondition{Include: []string{"~ALL"}, Exclude: []string{"refs/tags/tmp"}}},
+			Rules: manifest.RulesetRules{RequiredSignatures: bptr(true), RequiredLinearHistory: bptr(true),
+				RequiredStatusChecks: &manifest.RulesetStatusChecks{Contexts: []manifest.RulesetStatusCheck{{Context: "ci", App: "ci"}}}},
+		}}}},
+		{name: "only the app of a ruleset status check", spec: manifest.RepositorySpec{Rulesets: []manifest.Ruleset{{
+			Name: "protect-main", Rules: manifest.RulesetRules{RequiredStatusChecks: &manifest.RulesetStatusChecks{
+				Contexts: []manifest.RulesetStatusCheck{{Context: "ci", App: "bot"}},
+			}},
+		}}}},
 		{name: "archive with a ruleset and a protection", spec: manifest.RepositorySpec{
 			Archived:         bptr(true),
 			BranchProtection: []manifest.BranchProtection{{Pattern: "main", RequiredReviews: iptr(2)}},

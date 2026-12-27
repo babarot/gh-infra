@@ -2,6 +2,7 @@ package repository
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strings"
 
@@ -65,7 +66,7 @@ func (p *Processor) Plan(ctx context.Context, repos []*manifest.Repository, opts
 	}
 
 	results := parallel.Map(ctx, targets, parallel.DefaultConcurrency, func(ctx context.Context, idx int, r *manifest.Repository) repoResult {
-		// Names in rulesets belong to this repository's organization.
+		// Names in the manifest belong to this repository's organization.
 		diffOpts := DiffOptions{ForceSecrets: opts.ForceSecrets, Resolver: p.resolver.For(r.Metadata.Owner)}
 		logger.Debug("fetch start", "repo", r.Metadata.FullName())
 		fullName := r.Metadata.FullName()
@@ -85,6 +86,14 @@ func (p *Processor) Plan(ctx context.Context, repos []*manifest.Repository, opts
 			logger.Error("dependency validation failed", "repo", fullName, "err", err)
 			tracker.Error(fullName, err)
 			return repoResult{index: idx, repo: r, err: err, fatal: true}
+		}
+
+		// A name in a ruleset that GitHub does not have is a mistake in the
+		// manifest; one that cannot be looked up only leaves the repository out.
+		if err := checkRulesetNames(ctx, r, diffOpts.Resolver); err != nil {
+			logger.Error("ruleset check failed", "repo", fullName, "err", err)
+			tracker.Error(fullName, err)
+			return repoResult{index: idx, repo: r, err: err, fatal: errors.Is(err, manifest.ErrNameNotFound)}
 		}
 
 		changes := Diff(ctx, r, current, diffOpts)

@@ -83,6 +83,8 @@ func TestSpecValues(t *testing.T) {
 		many = append(many, "t"+string(rune('a'+i)))
 	}
 	twenty = many[:20]
+	rs := func(fields string) string { return "rulesets:\n  - name: x\n" + indent(fields, 4) }
+	refs := func(ref string) string { return "conditions: {ref_name: {include: ['" + ref + "']}}" }
 	list := func(topics []string) string { return "topics: [" + strings.Join(topics, ", ") + "]" }
 
 	for _, tt := range []struct{ name, spec, want string }{
@@ -120,6 +122,26 @@ func TestSpecValues(t *testing.T) {
 		{"required_reviews 6", reviews("6"), ""},
 		{"required_reviews 7", reviews("7"), ".branch_protection[0].required_reviews must be between 0 and 6"},
 		{"required_reviews -3", reviews("-3"), "required_reviews"},
+
+		{"ruleset conditions", rs(refs("refs/heads/main")), ""},
+		{"ruleset conditions without ref_name", rs("conditions: {}"), ".rulesets[x].conditions has no ref_name"},
+		{"ruleset conditions with an empty ref_name", rs("conditions: {ref_name: {}}"), ".conditions.ref_name.include must not be empty"},
+		{"ruleset org-admin false", rs("bypass_actors: [{org-admin: false, bypass_mode: always}]"), ".bypass_actors[0].org-admin must be true"},
+		{"ruleset org-admin", rs("bypass_actors: [{org-admin: true, bypass_mode: exempt}]"), ""},
+		{"ruleset ref not a full one", rs(refs("main")), `.conditions.ref_name.include: "main" must start with refs/heads/ or refs/tags/`},
+		{"ruleset ref excluded, not a full one", rs("conditions: {ref_name: {include: [~ALL], exclude: [main]}}"), `.conditions.ref_name.exclude: "main" must start with`},
+		{"ruleset tag ref, no target", rs(refs("refs/tags/v*")), ""},
+		{"branch ruleset ref not a full one", rs("target: branch\n" + refs("main")), `"main" must be a full ref; write "refs/heads/main"`},
+		{"branch ruleset with a tag ref", rs("target: branch\n" + refs("refs/tags/v1")), `"refs/tags/v1" does not start with refs/heads/`},
+		{"branch ruleset with all branches", rs("target: branch\n" + refs("~ALL")), ""},
+		{"branch ruleset bypassed by pull request", rs("target: branch\nbypass_actors: [{role: admin, bypass_mode: pull_request}]"), ""},
+		{"tag ruleset with a branch ref", rs("target: tag\n" + refs("refs/heads/main")), `"refs/heads/main" does not start with refs/tags/`},
+		{"tag ruleset with a branch ref excluded", rs("target: tag\nconditions: {ref_name: {include: [~ALL], exclude: [refs/heads/main]}}"), ".conditions.ref_name.exclude"},
+		{"tag ruleset with the default branch", rs("target: tag\n" + refs("~DEFAULT_BRANCH")), ""},
+		{"tag ruleset with pull_request", rs("target: tag\nrules: {pull_request: {required_approving_review_count: 1}}"), ".rules.pull_request is only supported for branch rulesets"},
+		{"tag ruleset with pull_request off", rs("target: tag\nrules: {pull_request: false}"), ""},
+		{"tag ruleset with status checks", rs("target: tag\nrules: {required_status_checks: {contexts: [{context: ci}]}, required_signatures: true}"), ""},
+		{"tag ruleset bypassed by pull request", rs("target: tag\nbypass_actors: [{role: admin, bypass_mode: pull_request}]"), ".bypass_actors[0].bypass_mode: pull_request is only supported for branch rulesets"},
 
 		{"variable", "variables:\n  - {name: _A1, value: v}", ""},
 		{"variable with GITHUB inside", "variables:\n  - {name: MY_GITHUB_X, value: v}", ""},

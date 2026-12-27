@@ -172,6 +172,9 @@ func validateSpecValues(spec string, s *RepositorySpec) error {
 
 // validateRuleset checks one ruleset. at names it by index and by name.
 func validateRuleset(at, named string, rs Ruleset) error {
+	if rs.Conditions != nil && rs.Conditions.RefName == nil {
+		return fmt.Errorf("%s.conditions has no ref_name; list the refs in conditions.ref_name.include, or leave conditions out", named)
+	}
 	if err := ValidateStruct(at, &rs); err != nil {
 		return err
 	}
@@ -199,6 +202,9 @@ func validateRuleset(at, named string, rs Ruleset) error {
 		if count > 1 {
 			return fmt.Errorf("%s.bypass_actors[%d] must specify exactly one of: role, team, app, org-admin, or custom-role", named, j)
 		}
+		if ba.OrgAdmin != nil && !*ba.OrgAdmin {
+			return fmt.Errorf("%s.bypass_actors[%d].org-admin must be true; to not let organization admins bypass, remove the entry", named, j)
+		}
 		if err := ValidateStruct(fmt.Sprintf("%s.bypass_actors[%d]", at, j), &ba); err != nil {
 			return err
 		}
@@ -220,6 +226,15 @@ func validateRuleset(at, named string, rs Ruleset) error {
 		if rs.Target != nil && *rs.Target == RulesetTargetTag {
 			return fmt.Errorf("%s.rules.update.allows_fetch_and_merge is only supported for branch rulesets", named)
 		}
+	}
+	// Left out, the target is known only to plan (it keeps the current one),
+	// which checks the ruleset against it.
+	var target string
+	if rs.Target != nil {
+		target = *rs.Target
+	}
+	if err := rs.CheckTarget(target); err != nil {
+		return fmt.Errorf("%s.%w", named, err)
 	}
 	return nil
 }
