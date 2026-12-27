@@ -1,30 +1,9 @@
 package infra
 
-import (
-	"os"
-	"path/filepath"
-	"strings"
-)
+import "github.com/babarot/gh-infra/internal/manifest"
 
-// tildePath returns path with the user's home directory prefix replaced by "~".
-// When the home directory cannot be determined or path is not under it, the
-// original path is returned unchanged. Callers should use this only for
-// display; filesystem operations must use the original path.
+// tildePath returns path as it is shown to the user, with the home directory
+// as "~" (see manifest.DisplayPath).
 func tildePath(path string) string {
-	home, err := os.UserHomeDir()
-	if err != nil || home == "" {
-		return path
-	}
-	abs, err := filepath.Abs(path)
-	if err != nil {
-		abs = path
-	}
-	if abs == home {
-		return "~"
-	}
-	prefix := home + string(filepath.Separator)
-	if strings.HasPrefix(abs, prefix) {
-		return "~" + string(filepath.Separator) + abs[len(prefix):]
-	}
-	return path
+	return manifest.DisplayPath(path)
 }

@@ -36,7 +36,7 @@ A file expanded from a directory source (`path: policy, source: ./policy/`) has 
 
 Inline and patch write-back targets are the entry as written in the manifest (`spec.files[i]`, or the repository's `overrides[i]`), not positions after directory expansion.
 
-An override cannot remove the patches of the `files` entry it overrides; when GitHub matches the content before those patches, the file is hard-skipped.
+`import` does not write the `patches: []` that drops the patches of the `files` entry an override applies to; when GitHub matches the content before those patches, the file is hard-skipped.
 
 ## Practical Rule
 

@@ -130,7 +130,12 @@ spec:
 		"repos/b.yaml":             repo("b"),
 		"repos/ci.yaml":            sprintf(fileSet, "a", ".github/ci.yml", "../templates/ci.yml"),
 		"repos/hooks.yaml":         sprintf(fileSet, "b", ".hooks", "../templates/hooks/"),
-		"repos/remote.yaml":        sprintf(fileSet, "c", "x.txt", "github://org/src/x.txt") + "      patches:\n        - ../patches/x.patch\n",
+		"repos/remote.yaml":        sprintf(fileSet, "name: c\n      overrides:\n        - path: x.txt\n          source: github://org/src/empty\n          patches: []", "x.txt", "github://org/src/x.txt") + "      patches:\n        - ../patches/x.patch\n",
+		"repos/inline.yaml":        strings.Replace(sprintf(fileSet, "d", "i.txt", "x"), "source: x", "content: |\n        a\n      patches:\n        - ../patches/inline.patch", 1),
+		"repos/override.yaml":      sprintf(fileSet, "name: e\n      overrides:\n        - path: o.txt\n          patches: [../patches/override.patch]", "o.txt", "../templates/o.txt"),
+		"templates/o.txt":          "o",
+		"patches/inline.patch":     "--- a/i.txt\n+++ b/i.txt\n@@ -1 +1 @@\n-a\n+b\n",
+		"patches/override.patch":   "--- a/o.txt\n+++ b/o.txt\n",
 		"templates/ci.yml":         "ci",
 		"templates/hooks/pre":      "pre",
 		"patches/x.patch":          "--- a/x.txt\n+++ b/x.txt\n",
@@ -170,6 +175,8 @@ spec:
 		{"template file", func() { writeFile(t, filepath.Join(dir, "templates/ci.yml"), "ci2") }, "fileset:a"},
 		{"file added to source dir", func() { writeFile(t, filepath.Join(dir, "templates/hooks/post"), "post") }, "fileset:b"},
 		{"patch file", func() { writeFile(t, filepath.Join(dir, "patches/x.patch"), "--- a/x.txt\n+++ b/x.txt\n\n") }, ""},
+		{"patch file of inline content", func() { writeFile(t, filepath.Join(dir, "patches/inline.patch"), "--- a/i.txt\n") }, "fileset:d"},
+		{"patch file of an override", func() { writeFile(t, filepath.Join(dir, "patches/override.patch"), "--- a/o.txt\n") }, "fileset:e"},
 		{"unrelated file", func() { writeFile(t, filepath.Join(dir, "templates/unused/file.md"), "u2") }, ""},
 	} {
 		t.Run(tt.name, func(t *testing.T) {

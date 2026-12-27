@@ -2,6 +2,8 @@
 
 ## Source Types
 
+Each entry of `files` needs exactly one of `content` and `source`. Neither (also `content:` with no value) is an error; write `content: ""` for an empty file. In `overrides` both can be left out.
+
 Inline content:
 
 ```yaml
@@ -26,6 +28,8 @@ files:
   - path: .github/workflows
     source: ./templates/workflows/
 ```
+
+A directory without files is an error.
 
 GitHub source:
 

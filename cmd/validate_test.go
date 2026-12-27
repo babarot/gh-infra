@@ -6,6 +6,9 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/babarot/gh-infra/internal/gh"
+	"github.com/babarot/gh-infra/internal/infra"
 )
 
 const prFileSetYAML = `apiVersion: gh-infra/v1
@@ -171,5 +174,67 @@ func TestRunValidate_RejectsRepositoryDeclaredTwiceAcrossPaths(t *testing.T) {
 
 	if err == nil || !strings.Contains(err.Error(), "org/r is declared twice") {
 		t.Fatalf("expected a duplicate repository error, got %v", err)
+	}
+}
+
+// What a manifest says about its files that would not take effect as written
+// stops validate and plan with the same error, which names the manifest, the
+// FileSet and the file.
+func TestValidateAndPlan_SameFileErrors(t *testing.T) {
+	const one = "--- a/a.txt\n+++ b/a.txt\n@@ -1 +1 @@\n-a\n+b\n"
+	files := map[string]string{
+		"text.patch":  "not a patch\n",
+		"two.patch":   one + strings.ReplaceAll(one, "a.txt", "b.txt"),
+		"other.patch": strings.Replace(one, "-a\n", "-z\n", 1),
+		"one.patch":   one,
+		"empty.txt":   "",
+	}
+	for name, tt := range map[string]struct{ override, entry, want string }{
+		"not a patch":      {"", "content: a\n      patches: [text.patch]", "patch a.txt for org/repo: patches[0]: has no change to apply"},
+		"two files":        {"", "content: a\n      patches: [one.patch, two.patch]", "patch a.txt for org/repo: patches[1]: changes 2 files (b/a.txt, b/b.txt)"},
+		"does not match":   {"", "content: a\n      patches: [other.patch]", "patch a.txt for org/repo: patches[0]: patch context does not match"},
+		"override patch":   {"patches: [text.patch]", "content: a", "patch a.txt for org/repo: patches[0]: has no change to apply"},
+		"emptied, patched": {"source: empty.txt", "content: a\n      patches: [one.patch]", "patch a.txt for org/repo: patches[0]: patch context does not match"},
+		"content template": {"", "content: \"<% .Repo.Nme %>\"", "template a.txt for org/repo"},
+		"no content":       {"", "description: x", "spec.files[0] (a.txt): content or source is required"},
+		"override typo":    {"reconcile: create-only", "content: a", "spec.repositories[0].overrides[0] (a.txt): invalid reconcile"},
+		"empty directory":  {"", "source: ./empty/", "a.txt: source ./empty/ has no files"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			dir := t.TempDir()
+			t.Setenv("HOME", dir)
+			if err := os.Mkdir(filepath.Join(dir, "empty"), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			repo := "repo"
+			if tt.override != "" {
+				repo = "name: repo\n      overrides:\n        - path: a.txt\n          " + tt.override
+			}
+			files["fs.yaml"] = "kind: FileSet\nmetadata: {owner: org, name: shared}\nspec:\n  repositories:\n    - " + repo + "\n  files:\n    - path: a.txt\n      " + tt.entry + "\n"
+			for file, content := range files {
+				if err := os.WriteFile(filepath.Join(dir, file), []byte(content), 0o644); err != nil {
+					t.Fatal(err)
+				}
+			}
+
+			validated := runValidate(context.Background(), []string{dir}, false)
+			mock := &gh.MockRunner{}
+			_, planned := infra.Plan(context.Background(), infra.PlanOptions{Paths: []string{dir}, DryRun: true, Output: infra.OutputJSON, Runner: mock})
+
+			if validated == nil || planned == nil || validated.Error() != planned.Error() {
+				t.Fatalf("validate: %v\nplan:     %v", validated, planned)
+			}
+			for _, want := range []string{"fs.yaml: FileSet \"org/shared\": ", tt.want} {
+				if !strings.Contains(validated.Error(), want) {
+					t.Errorf("err = %v, want %q", validated, want)
+				}
+			}
+			if strings.Contains(tt.want, " for org/repo") && !strings.HasPrefix(validated.Error(), "~/fs.yaml: ") {
+				t.Errorf("err = %v, want the manifest path shortened", validated)
+			}
+			if len(mock.Called) > 0 {
+				t.Errorf("plan called gh: %v", mock.Called)
+			}
+		})
 	}
 }

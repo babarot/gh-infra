@@ -12,7 +12,9 @@ files:
 
 ## Rules
 
-- Each patch entry can be a file path or inline diff content
+- Each patch entry can be a file path or inline diff content, for `content` and `source` entries and in `overrides`
+- Errors of `validate` and `plan`: a patch that does not match the content, one without a hunk (not a diff, rename or mode only), one with changes to more than one file (split it, one per entry), a patch file that does not exist
+- In an override, `patches: []` drops the base patches; an override with content of its own inherits them otherwise
 - Prefer file paths; they preserve tabs and are easier to review
 - Patches apply after template expansion
 - Multiple patches apply in order

@@ -11,6 +11,8 @@ type FileSet struct {
 	Kind       string          `yaml:"kind"`
 	Metadata   FileSetMetadata `yaml:"metadata"`
 	Spec       FileSetSpec     `yaml:"spec"`
+
+	SourcePath string `yaml:"-"` // the manifest it was parsed from, to name in errors
 }
 
 type FileSetMetadata struct {

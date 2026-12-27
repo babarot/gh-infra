@@ -102,7 +102,7 @@ Typical examples:
 
 - `github://` source
 - directory-expanded patch target that cannot be reconstructed
-- a file of an override whose `files` entry has patches, when GitHub matches the content before those patches: the override cannot remove them
+- a file of an override whose `files` entry has patches, when GitHub matches the content before those patches: `import` does not write the `patches: []` that would drop them
 - inline content of one repository, or a file of a directory source, whose remote content cannot be safely mapped back to the template or has `<%` in it: there is no place for a patch
 - inline content, or a patch, that the manifest would not hold correctly (see below), when no other write mode is left
 

@@ -58,7 +58,7 @@ patches:
   - ./patches/frontend-gitignore.patch
 ```
 
-Paths are resolved relative to the YAML file's location. This is the recommended approach because:
+Paths are resolved relative to the YAML file's location, whether the entry has `content` or `source`, and in `overrides` too. This is the recommended approach because:
 
 - Tabs and whitespace are preserved exactly as written
 - You can generate patches with `diff -u` and use them directly
@@ -139,6 +139,33 @@ The `@@ -start,count +start,count @@` hunk header must accurately reflect the nu
 
 ## Error Handling
 
+`validate` and `plan` apply the patches and stop with the same error when one cannot be applied, or would not do what it says.
+
+### No change to apply
+
+A patch without a hunk, such as text that is not a diff, an empty file, or a git patch that only renames the file or changes its mode:
+
+```
+patches[0]: has no change to apply.
+  Hint: a patch is a unified diff: a --- line, a +++ line, and hunks
+  that start with @@ -l,n +l,n @@
+```
+
+Fix: correct the patch, or remove it. To change a file's mode, use [`executable`](../delivery/#file-modes).
+
+### Changes to several files
+
+A patch is applied to the file of its entry, so one with changes to several files is an error:
+
+```
+patches[0]: changes 2 files (b/ci.yml, b/release.yml), but a patch is
+  applied to the file of its entry only.
+  Hint: keep the changes of that file, and move the others to the
+  patches of their own entries
+```
+
+Fix: split the patch, one file each.
+
 ### Hunk header mismatch
 
 If the line counts in `@@ ... @@` don't match the actual hunk lines:
@@ -193,6 +220,8 @@ spec:
 - `web-app`: uses overridden source with the base `default-extra-ignores.patch`
 - `mobile-app`: uses base source with the overridden `mobile-gitignore.patch`
 - All other repos: use base source with `default-extra-ignores.patch`
+
+An override with `patches: []` drops the base patches for its repository, with or without a `content` or `source` of its own. An override with different content usually needs it, unless the base patches fit that content too.
 
 ## When to Use Patches vs a Separate File
 
