@@ -184,6 +184,8 @@ func TestImportFiles_ChangesOnlyTheImportedRepository(t *testing.T) {
 		"override of vars":              "  repositories:\n    - name: r\n      overrides:\n        - path: f\n          vars: {v: r}\n    - s\n  files:\n    - path: f\n%s",
 		"override of another file":      "  repositories:\n    - name: r\n      overrides:\n        - path: g\n          content: mine\n    - s\n  files:\n    - path: g\n      content: G\n    - path: f\n%s",
 		"override with patches":         "  repositories:\n    - name: r\n      overrides:\n        - path: f\n    " + strings.ReplaceAll(patch, "\n      ", "\n          ") + "    - s\n  files:\n    - path: f\n%s",
+		"override that empties":         "  repositories:\n    - name: r\n      overrides:\n        - path: f\n          content: \"\"\n    - s\n  files:\n    - path: f\n%s",
+		"override without patches":      "  repositories:\n    - name: r\n      overrides:\n        - path: f\n%[2]s          patches: []\n    - s\n  files:\n    - path: f\n      content: P0\n" + patch,
 		"override in another FileSet":   "  repositories: [r]\n  files:\n    - path: f\n%[1]s---\n" + fileSetHead + "  repositories:\n    - name: s\n      overrides:\n        - path: h\n%[2]s  files:\n    - path: h\n      content: H\n",
 		"the same entry in another one": "  repositories: [r]\n  files:\n    - path: f\n%[1]s---\n" + fileSetHead + "  repositories: [s]\n  files:\n    - path: f\n%[1]s",
 	}
@@ -272,5 +274,60 @@ func TestImportFiles_ChangesOnlyTheImportedRepository(t *testing.T) {
 				}
 			}
 		}
+	}
+}
+
+// The content of an override that empties a file is the override's own:
+// writing it, even when the user picks that, leaves the entry of files and
+// the repositories that receive it as they are.
+func TestImportFiles_IntoAnEmptyOverride(t *testing.T) {
+	inline := func(c Change) WriteMode {
+		if !c.SupportsMode(WriteInline) {
+			t.Errorf("%s cannot be written: %s", c.Path, c.Reason)
+		}
+		return WriteInline
+	}
+	for name, base := range map[string]string{
+		"inline": "      content: |\n        base\n",
+		"source": "      source: ./src\n",
+	} {
+		for modeName, choose := range map[string]func(Change) WriteMode{"default": nil, "write": inline} {
+			t.Run(name+"/"+modeName, func(t *testing.T) {
+				dir := t.TempDir()
+				doc := fileSetHead + "  repositories:\n    - name: r\n      overrides:\n        - path: f\n          content: \"\"\n    - s\n  files:\n    - path: f\n" + base
+				for file, content := range map[string]string{"m.yaml": doc, "src": "base\n"} {
+					if err := os.WriteFile(filepath.Join(dir, file), []byte(content), 0o644); err != nil {
+						t.Fatal(err)
+					}
+				}
+
+				importFiles(t, dir, "o/r", contentsRunner{"o/r/f": "new\n"}, choose)
+
+				want := map[string]string{"o/r/f": "new", "o/s/f": "base"}
+				if got := delivered(t, parseDir(t, dir)); !maps.Equal(got, want) {
+					t.Errorf("delivered = %q, want %q", got, want)
+				}
+			})
+		}
+	}
+}
+
+// A file emptied on GitHub is written as an empty file, not as a file whose
+// content is left out.
+func TestImportFiles_EmptiedOnGitHub(t *testing.T) {
+	for name, doc := range map[string]string{
+		"entry":    "  repositories: [r]\n  files:\n    - path: f\n      content: |\n        x\n",
+		"override": "  repositories:\n    - name: r\n      overrides:\n        - path: f\n          content: |\n            x\n  files:\n    - path: f\n      content: base\n",
+	} {
+		t.Run(name, func(t *testing.T) {
+			dir := t.TempDir()
+			if err := os.WriteFile(filepath.Join(dir, "m.yaml"), []byte(fileSetHead+doc), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			importFiles(t, dir, "o/r", contentsRunner{"o/r/f": ""}, nil)
+			if got := delivered(t, parseDir(t, dir))["o/r/f"]; got != "" {
+				t.Errorf("delivered = %q, want an empty file", got)
+			}
+		})
 	}
 }

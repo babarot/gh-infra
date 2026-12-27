@@ -495,7 +495,7 @@ func TestParseFileSet_OverrideErrors(t *testing.T) {
 	}{
 		{"no entry", "        - path: polcy\n          description: x", "override polcy for repo matches no entry in files"},
 		{"listed twice", "        - path: policy\n          description: x\n        - path: policy\n          source: ./alt/", "override policy for repo is listed twice"},
-		{"empty directory", "        - path: policy\n          source: ./empty/", "override policy for repo: source ./empty/ has no files"},
+		{"empty directory", "        - path: policy\n          source: ./empty/", "resolve overrides for repo: policy: source ./empty/ has no files"},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			_, err := parseOverride(t, tt.overrides, fileOpts())

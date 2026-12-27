@@ -101,7 +101,7 @@ func (p *Processor) Plan(ctx context.Context, fileSets []*manifest.FileSet, filt
 		// Checked first against every file of the FileSet, so a template
 		// error is reported even if the files cannot be fetched, and again
 		// below against the files the commit would change.
-		if err := CheckPaths(u.fileSet, u.target); err != nil {
+		if err := CheckFiles(u.fileSet, u.target); err != nil {
 			tracker.Error(fullName, err)
 			return unitResult{err: err}
 		}

@@ -41,6 +41,8 @@ spec:
 - If override omits `executable`, base `executable` is inherited
 - If override omits `description`, base `description` is inherited
 - If override omits `content` and `source`, the base content/source is inherited, so `path` + `description` alone changes only that repo's PR description
+- Written empty is not omitted: `content: ""` or an empty source file empties the file for that repo, `patches: []` drops the base patches
+- Override fields are validated like those of `files` (`reconcile` values, not both `content` and `source`)
 - An override whose `path` matches no entry, or two overrides with the same `path` for one repo, fail `validate`/`plan`/`apply`
 - Two FileSets (or a FileSet and a `File`) that leave one file in one repo different (content, a delete under `reconcile: authoritative` against a write, or `executable`) leave that repo out of `plan`/`apply` like an unreadable repo (error naming both manifests, other repos still planned, exit 1 with `could not plan`); give the repo its own content with an override in one of them instead. The same content from both is allowed. A `create_only` file counts with its content even when the file exists; a file written inside another FileSet's `authoritative` directory counts as deleted by it even before it exists. Not checked by `validate` (paths are known only after expansion)
 - Directory entry (`path: policy, source: ./policy/`): an override with `path: policy` and no `content`/`source` sets its fields on every file (each keeps its content); with `source: ./other/` (trailing `/`) it replaces the whole directory for that repo (files only the original has are not delivered; deleted from the repo only with `reconcile: authoritative`)

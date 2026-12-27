@@ -60,6 +60,7 @@ The combination of `owner` and `name` identifies the target repository (`babarot
 |---|---|---|
 | `files` | *(required)* | List of files to manage — see [File Sources](./sources/) |
 | `files[].path` | *(required)* | Where the file goes, from the root of the repository. It cannot start or end with `/`, or have an empty, `.`, `..` or `.git` component (`dir/a.txt`, not `./dir/a.txt`). With a directory source it is the directory the files go to, and `.` is the root |
+| `files[].content`, `files[].source` | *(one is required)* | The content of the file: inline, or read from a file, a directory or GitHub. `content: ""` is an empty file — see [File Sources](./sources/) |
 | `files[].patches` | *(none)* | List of unified diff patches (file paths or inline) applied after template expansion — see [Patches](./patches/). |
 | `files[].reconcile` | `additive` | Per-entry reconcile mode: `additive` (add/update), `authoritative` (add/update/delete), or `create_only` (create if missing, never update) — see [Reconcile](./reconcile/). |
 | `files[].moved_from` | *(none)* | The file's previous path. When it exists, it is deleted in the same commit or pull request that writes `path` — see [Moving a file](./reconcile/#moving-a-file). |

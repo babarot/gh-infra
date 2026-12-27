@@ -108,7 +108,7 @@ func contentYAMLPath(doc *manifest.FileDocument, repoIndex int, file manifest.Fi
 	entry := entryYAMLPath(file, repoIndex)
 	if file.Origin.Override {
 		for _, o := range doc.Resource.Spec.Repositories[repoIndex].Overrides {
-			if o.Origin.Index != file.Origin.Index || o.Content != "" {
+			if o.Origin.Index != file.Origin.Index || o.HasContent() {
 				continue
 			}
 			for _, f := range doc.Resource.Spec.Files {

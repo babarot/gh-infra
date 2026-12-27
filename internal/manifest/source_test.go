@@ -756,7 +756,9 @@ func TestParseAll_LocalDeps(t *testing.T) {
 	}
 	write("t/ci.yml", "ci")
 	write("t/hooks/pre", "pre")
-	write("p/fix.patch", "--- a/ci.yml\n+++ b/ci.yml\n")
+	for _, name := range []string{"fix", "inline", "override"} {
+		write("p/"+name+".patch", "--- a/ci.yml\n+++ b/ci.yml\n")
+	}
 	write("fs.yaml", `apiVersion: gh-infra/v1
 kind: FileSet
 metadata:
@@ -767,6 +769,9 @@ spec:
       overrides:
         - path: .hooks
           source: t/hooks/
+        - path: ci.yml
+          patches:
+            - p/override.patch
   files:
     - path: ci.yml
       source: t/ci.yml
@@ -776,6 +781,10 @@ spec:
       source: github://org/src/remote.txt
     - path: inline.txt
       content: x
+      patches:
+        - p/inline.patch
+    - path: .hooks
+      source: t/hooks/
 ---
 apiVersion: gh-infra/v1
 kind: File
@@ -804,7 +813,8 @@ spec:
 		t.Fatalf("expected 2 file documents, got %d", len(parsed.FileDocs))
 	}
 	want := [][]string{
-		{filepath.Join(dir, "t/ci.yml"), filepath.Join(dir, "p/fix.patch"), filepath.Join(dir, "t/hooks")},
+		{filepath.Join(dir, "t/ci.yml"), filepath.Join(dir, "p/fix.patch"), filepath.Join(dir, "p/inline.patch"), filepath.Join(dir, "t/hooks"),
+			filepath.Join(dir, "t/hooks"), filepath.Join(dir, "p/override.patch")},
 		{filepath.Join(dir, "t/ci.yml")},
 	}
 	for i, d := range parsed.FileDocs {

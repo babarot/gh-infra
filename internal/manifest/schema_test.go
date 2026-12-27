@@ -359,6 +359,7 @@ func TestSchema_Rejects(t *testing.T) {
 		"pull_request rule true":           repo("  rulesets: [{name: r, rules: {pull_request: true}}]\n"),
 		"bypass actor without bypass_mode": repo("  rulesets: [{name: r, bypass_actors: [{role: admin}], rules: {}}]\n"),
 		"unknown kind of FileSet field":    "kind: FileSet\nmetadata: {owner: o}\nspec: {repositories: [a], files: [{path: a, content: a}], via: email}\n",
+		"unknown reconcile of an override": "kind: FileSet\nmetadata: {owner: o}\nspec: {repositories: [{name: a, overrides: [{path: a, reconcile: create-only}]}], files: [{path: a, content: a}]}\n",
 	}
 	for name, doc := range tests {
 		t.Run(name, func(t *testing.T) {

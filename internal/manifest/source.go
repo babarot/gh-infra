@@ -30,15 +30,15 @@ func NewSourceResolver(runGH func(ctx context.Context, args ...string) ([]byte, 
 func (r *SourceResolver) ResolveFiles(ctx context.Context, files []FileEntry, yamlDir string) ([]FileEntry, error) {
 	var resolved []FileEntry
 	for _, entry := range files {
-		if entry.Source == "" || entry.Content != "" {
-			resolved = append(resolved, entry)
-			continue
-		}
-
 		// Resolve patch file paths to their contents before propagating
 		patches, err := resolvePatches(entry.Patches, yamlDir)
 		if err != nil {
 			return nil, fmt.Errorf("resolve patches for %s: %w", entry.Path, err)
+		}
+		if entry.Source == "" {
+			entry.Patches = patches
+			resolved = append(resolved, entry)
+			continue
 		}
 
 		if strings.HasPrefix(entry.Source, githubScheme) {
@@ -49,6 +49,9 @@ func (r *SourceResolver) ResolveFiles(ctx context.Context, files []FileEntry, ya
 			entries, err := r.resolveGitHub(ctx, entry.Source, entry.Path)
 			if err != nil {
 				return nil, fmt.Errorf("resolve %s: %w", entry.Source, err)
+			}
+			if len(entries) == 0 {
+				return nil, fmt.Errorf("%s: source %s has no files", entry.Path, entry.Source)
 			}
 			// Preserve metadata from the original entry
 			isDir := len(entries) > 1 || strings.HasSuffix(entry.Source, "/")
@@ -74,6 +77,9 @@ func (r *SourceResolver) ResolveFiles(ctx context.Context, files []FileEntry, ya
 			entries, err := resolveLocal(entry.Source, entry.Path, yamlDir)
 			if err != nil {
 				return nil, fmt.Errorf("resolve %s: %w", entry.Source, err)
+			}
+			if len(entries) == 0 {
+				return nil, fmt.Errorf("%s: source %s has no files", entry.Path, entry.Source)
 			}
 			// Preserve metadata from the original entry
 			isDir := len(entries) > 1 || strings.HasSuffix(entry.Source, "/")
@@ -261,7 +267,7 @@ func (r *SourceResolver) resolveGitHubDir(ctx context.Context, data []byte, owne
 // inline strings (containing newlines) are kept as-is.
 func resolvePatches(patches []string, yamlDir string) ([]string, error) {
 	if len(patches) == 0 {
-		return nil, nil
+		return patches, nil // [] in an override drops the patches of the entry
 	}
 	resolved := make([]string, 0, len(patches))
 	for i, p := range patches {

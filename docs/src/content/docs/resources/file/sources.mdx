@@ -8,6 +8,14 @@ import { FileTree } from '@astrojs/starlight/components';
 
 Each file entry specifies **where the content comes from** via `content` (inline) or `source` (external). There are four source types.
 
+An entry of `files` needs exactly one of the two. For an empty file, write `content: ""`; an entry with neither is an error of `validate` and `plan`, so that a forgotten `source` does not empty the file in the repository:
+
+```yaml
+files:
+  - path: .gitkeep
+    content: ""
+```
+
 ## Inline Content
 
 Write the file content directly in YAML. Best for short files like CODEOWNERS or security policies.
@@ -43,7 +51,7 @@ files:
 
 ## Local Directory
 
-Sync an entire directory. A trailing slash on the source indicates a directory. All files under it are expanded with paths relative to `path`.
+Sync an entire directory. A trailing slash on the source indicates a directory. All files under it are expanded with paths relative to `path`. A directory without files is an error.
 
 ```yaml
 files:

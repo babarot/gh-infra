@@ -117,16 +117,24 @@ func copyVars(m map[string]string) map[string]string {
 	return cp
 }
 
-// CheckPaths checks the paths of the files the FileSet writes to target, and
-// the old paths of moved ones, with their templates rendered.
-func CheckPaths(fs *manifest.FileSet, target manifest.FileSetRepository) error {
+// CheckFiles renders the files the FileSet writes to target as plan does,
+// without reading the repository, and checks the paths, so that validate and
+// plan stop with the same error.
+func CheckFiles(fs *manifest.FileSet, target manifest.FileSetRepository) error {
+	if err := checkFiles(fs, target); err != nil {
+		return fmt.Errorf("%s: FileSet %q: %w", manifest.DisplayPath(fs.SourcePath), fs.Identity(), err)
+	}
+	return nil
+}
+
+func checkFiles(fs *manifest.FileSet, target manifest.FileSetRepository) error {
 	repo := fs.RepoFullName(target.Name)
 	files, err := fs.FilesFor(target)
 	if err != nil {
 		return fmt.Errorf("%s: %w", repo, err)
 	}
 	for _, file := range files {
-		file, err := renderPaths(file, repo)
+		file, err := RenderFile(file, repo)
 		if err != nil {
 			return err
 		}
