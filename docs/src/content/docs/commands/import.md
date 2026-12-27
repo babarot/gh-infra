@@ -304,14 +304,13 @@ Before `import --into` writes a manifest, it reads the edited file back and chec
 ```console
   ~ owner/repo (repos/owner/repo.yaml)  will be updated
       ~ description  old → new
-      ⚠ variables    could not be written (document 1 would not be valid YAML); left as in the manifest
+      ⚠ variables    could not be written (spec.variables[0].value would be read as another value); left as in the manifest
 ```
 
 Write such a setting by hand. Until then, the next import shows the warning again, and `plan` shows the difference. The usual causes are:
 
-- a value on GitHub with a line break or a tab in it
-- a `---` line directly after another, with nothing between them
-- a single-quoted string with a blank line in it, anywhere in the file
+- a value on GitHub that ends with spaces and a line break
+- a value on GitHub that ends with a line break, when it would be the last one of a document and another document follows
 - settings under an anchor (`spec: &name`), a value or inline content that an alias (`*name`) reads, or a setting that a merge key (`<<: *name`) gives
 - in a `RepositorySet`, a setting that the manifest would not be valid with, because of another one in the `defaults` that an entry cannot drop
 - a variable that the `defaults` of a `RepositorySet` leave empty and GitHub does not have: the entry has to keep its value for the manifest to be valid

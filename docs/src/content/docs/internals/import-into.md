@@ -128,7 +128,7 @@ An edit of a manifest is made in memory and read back before it is used. The res
 
 Otherwise the edit is dropped, with a reason that names where the result differs. The repository settings are first written together. When that is refused, each key of `spec` is written on its own, and the ones that are refused become warnings in the plan. A write mode of a file whose edit is refused is no longer offered. A change that loses its default mode falls back to `skip`, never to another mode, since writing a shared source affects other repositories.
 
-Inline content is replaced in the bytes of the file, so only the new content is read back. Content with an anchor that an alias reads is not edited, since the edit would change what is read there too.
+Inline content is replaced in the bytes of the file, so only the new content is read back, and every other document must be byte for byte as it was. Content with an anchor that an alias reads is not edited, since the edit would change what is read there too.
 
 All of this happens before the plan is printed. When the changes are applied, every edit is made before the first file is written, so an edit that fails then leaves all files as they were.
 
