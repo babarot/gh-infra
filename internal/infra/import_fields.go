@@ -12,12 +12,19 @@ import (
 	"github.com/babarot/gh-infra/internal/manifest"
 )
 
+// notExported are the spec fields import never writes: GitHub does not return
+// the values of secrets, and label_sync is no setting of the repository.
+var notExported = []string{"secrets", "label_sync"}
+
 func validateImportFields(fields []string) ([]string, error) {
 	fields = slices.Clone(fields)
 	for i, field := range fields {
 		field = strings.TrimSpace(field)
 		if !hasImportField(reflect.TypeFor[manifest.RepositorySpec](), strings.Split(field, ".")) {
 			return nil, fmt.Errorf("unknown import field %q", field)
+		}
+		if slices.Contains(notExported, field) {
+			return nil, fmt.Errorf("import does not export %q, so it cannot be selected", field)
 		}
 		if strings.HasPrefix(field, "pages.source.") {
 			// Omitting path would default it to "/", changing the folder
@@ -46,6 +53,19 @@ func hasImportField(t reflect.Type, path []string) bool {
 		}
 	}
 	return false
+}
+
+// selectUnread returns the keys of unread (see CurrentState.Unread) that hold
+// a selected field or are part of one. All are kept when none is selected.
+func selectUnread(unread, fields []string) []string {
+	if len(fields) == 0 {
+		return unread
+	}
+	return slices.DeleteFunc(slices.Clone(unread), func(key string) bool {
+		return !slices.ContainsFunc(fields, func(field string) bool {
+			return key == field || strings.HasPrefix(key, field+".") || strings.HasPrefix(field, key+".")
+		})
+	})
 }
 
 // Filter the exported YAML rather than round-tripping its values through maps:

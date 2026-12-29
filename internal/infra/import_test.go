@@ -93,7 +93,17 @@ func TestImportSelectedFields(t *testing.T) {
 			t.Errorf("unexpected field %q:\n%s", key, stdout)
 		}
 	}
+	if strings.Contains(stderr, "could not be read") {
+		t.Errorf("warned about a field that is not selected:\n%s", stderr)
+	}
+
+	_, stderr = captureOutput(t, func() {
+		runErr = Import(context.Background(), &labelsForbidden{}, []string{"o/a"}, []string{"labels"})
+	})
+	if runErr != nil {
+		t.Fatal(runErr)
+	}
 	if !strings.Contains(stderr, "labels could not be read and are left out") {
-		t.Errorf("lost existing warning:\n%s", stderr)
+		t.Errorf("no warning about the selected field:\n%s", stderr)
 	}
 }

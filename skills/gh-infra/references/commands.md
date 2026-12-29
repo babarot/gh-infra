@@ -16,7 +16,7 @@ gh infra import <owner/repo> --into=<path>
 gh infra import --into=<path> --auto-approve   # no prompt (CI, agents)
 ```
 
-Use plain `import` to bootstrap manifests. `--fields actions.enabled,actions.sha_pinning_required,security.vulnerability_alerts` exports only those `spec` paths. A parent includes its whole block. Collections and `pages.source` are selected whole. Absent values stay omitted. Required companions are not added: `actions.sha_pinning_required` without `actions.enabled` fails `validate`. Output only; cannot be combined with `--into`.
+Use plain `import` to bootstrap manifests. `--fields actions.enabled,actions.sha_pinning_required,security.vulnerability_alerts` exports only those `spec` paths. A parent includes its whole block. Collections and `pages.source` are selected whole. Absent values stay omitted. `secrets` and `label_sync` are never exported and are rejected. Required companions are not added, and `validate` fails without them: `actions.enabled` with any other `actions` field, `actions.allowed_actions` with `actions.selected_actions`, `pages.build_type` with `pages.source` (legacy sites). Output only; cannot be combined with `--into`.
 
 Use `--into` to pull live GitHub state back into existing manifests and local file sources. This is not the normal day-to-day workflow; use it when local YAML drifted behind GitHub and you want to reconcile local artifacts.
 

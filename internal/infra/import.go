@@ -83,7 +83,7 @@ func Import(ctx context.Context, runner gh.Runner, args, fields []string) error 
 		} else {
 			tracker.Done(fullName)
 		}
-		return fetchResult{name: fullName, data: data, unread: importer.UnreadKeys(current.Unread), err: err}
+		return fetchResult{name: fullName, data: data, unread: selectUnread(importer.UnreadKeys(current.Unread), fields), err: err}
 	})
 	tracker.Wait()
 	// Errors of interrupted work are not reported.
