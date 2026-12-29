@@ -53,7 +53,13 @@ By default, the output is a complete `Repository` YAML manifest reflecting the c
 gh infra import babarot/my-project --fields actions.enabled,actions.sha_pinning_required,security.vulnerability_alerts
 ```
 
-Paths are relative to `spec`. A parent includes its whole block, e.g. `actions`. Collections (`labels`, `topics`, …) and `pages.source` are selected whole. Values missing from the export are omitted; `apiVersion`, `kind` and `metadata` are always kept. Unknown paths fail before any repository is fetched. The flag filters output only, not API requests. Required companion fields are not added for you: `actions.sha_pinning_required` without `actions.enabled` exports a manifest that `validate` rejects.
+Paths are relative to `spec`. A parent includes its whole block, e.g. `actions`. Collections (`labels`, `topics`, …) and `pages.source` are selected whole. Values missing from the export are omitted; `apiVersion`, `kind` and `metadata` are always kept. Unknown paths, and fields `import` never exports (`secrets`, `label_sync`), fail before any repository is fetched. The flag does not reduce the API requests, but only selected settings that could not be read are warned about.
+
+Required companion fields are not added for you, and `validate` rejects a manifest that lacks them. Select these together:
+
+- `actions.enabled` with any other `actions` field
+- `actions.allowed_actions` with `actions.selected_actions`
+- `pages.build_type` with `pages.source`, for a site built from a branch (`build_type: legacy`)
 
 ## `--into`: Pull GitHub State into Local Manifests
 

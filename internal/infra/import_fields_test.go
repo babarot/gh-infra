@@ -1,6 +1,7 @@
 package infra
 
 import (
+	"slices"
 	"strings"
 	"testing"
 
@@ -15,9 +16,29 @@ func TestValidateImportFields(t *testing.T) {
 			t.Errorf("%q: %v", field, err)
 		}
 	}
-	for _, field := range []string{"", " ", "actions.", ".actions", "actions..enabled", "unknown", "labels.name", "description.name", "actions.typo", "LabelsSet", "metadata.owner", "-", "pages.source.branch", "pages.source.path"} {
+	for _, field := range []string{"", " ", "actions.", ".actions", "actions..enabled", "unknown", "labels.name", "description.name", "actions.typo", "LabelsSet", "metadata.owner", "-", "pages.source.branch", "pages.source.path", "secrets", "label_sync"} {
 		if _, err := validateImportFields([]string{field}); err == nil {
 			t.Errorf("accepted %q", field)
+		}
+	}
+}
+
+func TestSelectUnread(t *testing.T) {
+	unread := []string{"actions", "environments.prod.variables", "labels", "security.vulnerability_alerts"}
+	for _, tt := range []struct {
+		fields, want []string
+	}{
+		{nil, unread},
+		{[]string{"description"}, nil},
+		{[]string{"labels"}, []string{"labels"}},
+		{[]string{"label"}, nil},
+		{[]string{"actions.enabled"}, []string{"actions"}},
+		{[]string{"environments"}, []string{"environments.prod.variables"}},
+		{[]string{"security"}, []string{"security.vulnerability_alerts"}},
+		{[]string{"security.secret_scanning"}, nil},
+	} {
+		if got := selectUnread(unread, tt.fields); !slices.Equal(got, tt.want) {
+			t.Errorf("selectUnread(%v) = %v, want %v", tt.fields, got, tt.want)
 		}
 	}
 }
