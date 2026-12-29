@@ -58,6 +58,33 @@ jobs:
           else
             echo "::notice::main is at $main, not $GITHUB_SHA; leaving tagpr to the newer run"
           fi
+      # GoReleaser publishes the release before it pushes to the tap and the NUR
+      # repository, and a published release is immutable, so a token that has
+      # expired by then leaves the release half done. Checked here, on each
+      # push to main, it stops the run before anything is tagged. The request
+      # is the first one of a git push, which GitHub answers with 200 only to a
+      # token that can write to the repository; it changes nothing
+      - name: Check that the publishing tokens can push
+        if: steps.head.outputs.latest == 'true'
+        env:
+          TAP_GITHUB_TOKEN: ${{ secrets.TAP_GITHUB_TOKEN }}
+          NUR_GITHUB_TOKEN: ${{ secrets.NUR_GITHUB_TOKEN }}
+        run: |
+          failed=0
+          check() { # secret name, its value, repository
+            status=$(printf 'user = "x-access-token:%s"\n' "$2" |
+              curl -sS -K - --retry 3 --max-time 20 -o /dev/null -w '%{http_code}' \
+                "https://github.com/$3.git/info/refs?service=git-receive-pack") || true
+            if [ "$status" = 200 ]; then
+              echo "$1 can push to $3"
+            else
+              echo "::error::$1 cannot push to $3 (HTTP $status); it may have expired. Set a new token, then re-run this job"
+              failed=1
+            fi
+          }
+          check TAP_GITHUB_TOKEN "$TAP_GITHUB_TOKEN" babarot/homebrew-tap
+          check NUR_GITHUB_TOKEN "$NUR_GITHUB_TOKEN" babarot/nur-packages
+          exit "$failed"
       - name: Run tagpr
         if: steps.head.outputs.latest == 'true'
         uses: Songmu/tagpr@047aec4b6c0ce166f52958b5a97f5a3d927fd65b # v1.22.0
