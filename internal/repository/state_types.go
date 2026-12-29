@@ -217,6 +217,7 @@ type CurrentRulesetPullRequest struct {
 
 type CurrentRulesetStatusChecks struct {
 	StrictRequiredStatusChecksPolicy bool
+	DoNotEnforceOnCreate             bool
 	Contexts                         []CurrentRulesetStatusCheck
 }
 

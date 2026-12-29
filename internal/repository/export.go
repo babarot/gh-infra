@@ -129,6 +129,7 @@ func ToManifest(ctx context.Context, r *CurrentState, resolver *manifest.Resolve
 		if rs.Rules.RequiredStatusChecks != nil {
 			sc := &manifest.RulesetStatusChecks{
 				StrictRequiredStatusChecksPolicy: manifest.Ptr(rs.Rules.RequiredStatusChecks.StrictRequiredStatusChecksPolicy),
+				DoNotEnforceOnCreate:             manifest.Ptr(rs.Rules.RequiredStatusChecks.DoNotEnforceOnCreate),
 			}
 			for _, c := range rs.Rules.RequiredStatusChecks.Contexts {
 				if resolver != nil {

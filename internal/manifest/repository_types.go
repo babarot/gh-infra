@@ -639,8 +639,13 @@ func (p RulesetPullRequest) WithDefaults() RulesetPullRequest {
 // RulesetStatusChecks is the required_status_checks rule. It is either an
 // object, or `false` to remove the rule from an existing ruleset.
 type RulesetStatusChecks struct {
-	StrictRequiredStatusChecksPolicy *bool                `yaml:"strict_required_status_checks_policy,omitempty"`
-	Contexts                         []RulesetStatusCheck `yaml:"contexts"`
+	StrictRequiredStatusChecksPolicy *bool `yaml:"strict_required_status_checks_policy,omitempty"`
+	// DoNotEnforceOnCreate lets a branch or tag be created even when its
+	// commit has not passed the required checks. Unlike the other parameters,
+	// GitHub does not require it: left out, a new rule gets false and an
+	// existing rule keeps its own.
+	DoNotEnforceOnCreate *bool                `yaml:"do_not_enforce_on_create,omitempty"`
+	Contexts             []RulesetStatusCheck `yaml:"contexts"`
 
 	Disabled bool `yaml:"-"` // set by `required_status_checks: false`
 }

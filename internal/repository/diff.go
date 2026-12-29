@@ -1016,6 +1016,12 @@ func diffRulesets(ctx context.Context, name string, desired *manifest.Repository
 						OldValue: csc.StrictRequiredStatusChecksPolicy, NewValue: *sc.StrictRequiredStatusChecksPolicy,
 					})
 				}
+				if sc.DoNotEnforceOnCreate != nil && *sc.DoNotEnforceOnCreate != csc.DoNotEnforceOnCreate {
+					fieldChanges = append(fieldChanges, Change{
+						Type: ChangeUpdate, Field: "rules.required_status_checks.do_not_enforce_on_create",
+						OldValue: csc.DoNotEnforceOnCreate, NewValue: *sc.DoNotEnforceOnCreate,
+					})
+				}
 				if sc.Contexts != nil && !rulesetStatusChecksEqual(ctx, sc.Contexts, csc.Contexts, resolver) {
 					fieldChanges = append(fieldChanges, Change{
 						Type: ChangeUpdate, Field: "rules.required_status_checks.contexts",

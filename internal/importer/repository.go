@@ -143,6 +143,7 @@ func preserveUnreturnedRulesetParams(local, imported []manifest.Ruleset) []manif
 		}
 		keepRemovalForms(&result[i], lrs)
 		keepMergeMethodsOrder(&result[i], lrs)
+		keepOnCreateLeftOut(&result[i], lrs)
 		if lrs.Rules.Update == nil || lrs.Rules.Update.AllowsFetchAndMerge == nil {
 			continue
 		}
@@ -190,6 +191,22 @@ func keepMergeMethodsOrder(imported *manifest.Ruleset, local manifest.Ruleset) {
 	pr := *imported.Rules.PullRequest
 	pr.AllowedMergeMethods = lm
 	imported.Rules.PullRequest = &pr
+}
+
+// keepOnCreateLeftOut leaves do_not_enforce_on_create out when the manifest
+// does and GitHub has it off, its default; without this import would add it
+// to a manifest that already matches GitHub.
+func keepOnCreateLeftOut(imported *manifest.Ruleset, local manifest.Ruleset) {
+	if !local.Rules.StatusChecksEnabled() || !imported.Rules.StatusChecksEnabled() {
+		return
+	}
+	onCreate := imported.Rules.RequiredStatusChecks.DoNotEnforceOnCreate
+	if local.Rules.RequiredStatusChecks.DoNotEnforceOnCreate != nil || onCreate == nil || *onCreate {
+		return
+	}
+	sc := *imported.Rules.RequiredStatusChecks
+	sc.DoNotEnforceOnCreate = nil
+	imported.Rules.RequiredStatusChecks = &sc
 }
 
 // DiffRepositorySet compares a RepositorySet-derived repo, computing the

@@ -112,6 +112,9 @@ func ruleIntents(ctx context.Context, rs *manifest.Ruleset, resolver *manifest.R
 		if sc.StrictRequiredStatusChecksPolicy != nil {
 			params["strict_required_status_checks_policy"] = *sc.StrictRequiredStatusChecksPolicy
 		}
+		if sc.DoNotEnforceOnCreate != nil {
+			params["do_not_enforce_on_create"] = *sc.DoNotEnforceOnCreate
+		}
 		intents["required_status_checks"] = ruleIntent{params: params}
 	}
 
