@@ -1,5 +1,10 @@
 # Changelog
 
+## [v0.27.1](https://github.com/babarot/gh-infra/compare/v0.27.0...v0.27.1) - 2026-12-29
+
+### Bug fixes
+- Fix releases not reaching Homebrew and Nix when a token has expired by @babarot in https://github.com/babarot/gh-infra/pull/446
+
 ## [v0.27.0](https://github.com/babarot/gh-infra/compare/v0.26.1...v0.27.0) - 2026-12-29
 
 ### New Features
