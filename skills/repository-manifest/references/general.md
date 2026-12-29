@@ -69,6 +69,11 @@ spec:
     squash_merge_commit_message: COMMIT_MESSAGES
 ```
 
+Validation traps (checked at `plan`, not `validate`):
+- Title + message pairs GitHub accepts. Merge: `MERGE_MESSAGE`+`PR_TITLE`, `PR_TITLE`+`PR_BODY`, `PR_TITLE`+`BLANK`. Squash: `COMMIT_OR_PR_TITLE`+`COMMIT_MESSAGES`, `PR_TITLE`+`PR_BODY`, `PR_TITLE`+`COMMIT_MESSAGES`, `PR_TITLE`+`BLANK`.
+- Only one half set → checked with the repository's current other half; a new repository starts with `MERGE_MESSAGE`+`PR_TITLE` and `COMMIT_OR_PR_TITLE`+`COMMIT_MESSAGES`, so `merge_commit_title: PR_TITLE` alone fails there.
+- The title and message of a method that is off (`allow_merge_commit: false`, `allow_squash_merge: false`) cannot be changed → plan fails; the values it already has are fine.
+
 ## Release Immutability
 
 ```yaml

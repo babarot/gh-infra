@@ -121,6 +121,17 @@ spec:
 | `squash_merge_commit_title` | string | Title format for squash merges |
 | `squash_merge_commit_message` | string | Message format for squash merges |
 
+GitHub accepts only some combinations of a title and a message, and `plan` fails for the others:
+
+| | Title | Message |
+|---|---|---|
+| Merge commits | `MERGE_MESSAGE` | `PR_TITLE` |
+| Merge commits | `PR_TITLE` | `PR_BODY` or `BLANK` |
+| Squash merges | `COMMIT_OR_PR_TITLE` | `COMMIT_MESSAGES` |
+| Squash merges | `PR_TITLE` | `PR_BODY`, `COMMIT_MESSAGES` or `BLANK` |
+
+When the manifest sets only one of the two, the other is the repository's current value; a repository that does not exist yet has the first combination of each. The title and message of a merge method that is off cannot be changed, so `plan` fails for that as well.
+
 ## Release Immutability
 
 Prevent releases and their assets from being modified or deleted after publishing:

@@ -31,6 +31,7 @@ spec:
 - If `vulnerability_alerts: true` is set in the same manifest, the plan succeeds and `apply` enables alerts before fixes (ordering is guaranteed).
 - If `vulnerability_alerts` is omitted from the manifest, gh-infra falls back to the repository's current GitHub state (omission means "leave as-is"). The plan succeeds only when alerts are already enabled on GitHub.
 - If `vulnerability_alerts: false` is set explicitly, the plan fails with a clear error.
+- For a repository that the run creates, whether alerts start enabled is not known (an owner can have them enabled for new repositories), so set `vulnerability_alerts: true` as well; leaving it out fails the plan.
 
 `secret_scanning_push_protection` requires `secret_scanning` to be effectively enabled. GitHub does not reject a request that breaks this: it does not save push protection while secret scanning is off, and disabling secret scanning also disables push protection. gh-infra checks it the same way, at `plan` time:
 

@@ -91,6 +91,35 @@ func TestApplyPropertiesNewRepository(t *testing.T) {
 		{name: "branch protection waits for a branch",
 			spec:  manifest.RepositorySpec{BranchProtection: []manifest.BranchProtection{{Pattern: "main", RequiredReviews: iptr(1)}}},
 			waits: true},
+		{name: "every setting the create sends in one PATCH", spec: manifest.RepositorySpec{
+			Homepage: ptr("https://example.com"),
+			Features: &manifest.Features{Projects: bptr(false), Discussions: bptr(true), PullRequests: &manifest.PullRequests{
+				Enabled: bptr(true), Creation: ptr(manifest.PullRequestCreationCollaboratorsOnly),
+			}},
+			MergeStrategy: &manifest.MergeStrategy{
+				AllowMergeCommit: bptr(true), AllowSquashMerge: bptr(true), AllowRebaseMerge: bptr(false),
+				AllowAutoMerge: bptr(true), AllowUpdateBranch: bptr(true), AutoDeleteHeadBranches: bptr(true),
+				MergeCommitTitle: ptr("PR_TITLE"), MergeCommitMessage: ptr("BLANK"),
+				SquashMergeCommitTitle: ptr("PR_TITLE"), SquashMergeCommitMessage: ptr("PR_BODY"),
+			},
+		}},
+		// The half left out is GitHub's default, which it goes with.
+		{name: "one half of a commit message pair", spec: manifest.RepositorySpec{
+			MergeStrategy: &manifest.MergeStrategy{SquashMergeCommitTitle: ptr("PR_TITLE")},
+		}},
+		// As import writes a repository that has a method off.
+		{name: "a merge method off, with the default title and message", spec: manifest.RepositorySpec{
+			MergeStrategy: &manifest.MergeStrategy{
+				AllowMergeCommit: bptr(false), MergeCommitTitle: ptr("MERGE_MESSAGE"), MergeCommitMessage: ptr("PR_TITLE"),
+			},
+		}},
+		{name: "Dependabot security updates with alerts", spec: manifest.RepositorySpec{
+			Security: &manifest.Security{VulnerabilityAlerts: bptr(true), AutomatedSecurityFixes: bptr(true)},
+		}},
+		{name: "pages from a branch waits for it", spec: manifest.RepositorySpec{
+			Visibility: ptr("public"),
+			Pages:      &manifest.Pages{BuildType: ptr("legacy"), Source: &manifest.PagesSource{Branch: "main"}},
+		}, waits: true},
 		// Push protection requires secret scanning: the create enables
 		// scanning first.
 		{name: "secret scanning", spec: manifest.RepositorySpec{
@@ -206,6 +235,112 @@ func TestApplyPropertiesNewRepository(t *testing.T) {
 				}
 			})
 		}
+	}
+}
+
+// What GitHub would refuse of a repository to create fails the plan, with the
+// words it has for a repository that exists as GitHub makes one, and nothing is
+// created.
+func TestPlan_NewRepositoryRefused(t *testing.T) {
+	ptr := manifest.Ptr[string]
+	bptr := manifest.Ptr[bool]
+	const alerts = "security.automated_security_fixes: true requires security.vulnerability_alerts to be enabled"
+	for _, tt := range []struct {
+		name string
+		spec manifest.RepositorySpec
+		want string
+	}{
+		// Whether the owner turns the alerts on is not known.
+		{"security updates, alerts left out", manifest.RepositorySpec{Security: &manifest.Security{AutomatedSecurityFixes: bptr(true)}}, alerts},
+		{"security updates, alerts off", manifest.RepositorySpec{Security: &manifest.Security{AutomatedSecurityFixes: bptr(true), VulnerabilityAlerts: bptr(false)}}, alerts},
+		{"a merge pair", manifest.RepositorySpec{MergeStrategy: &manifest.MergeStrategy{MergeCommitTitle: ptr("MERGE_MESSAGE"), MergeCommitMessage: ptr("BLANK")}},
+			`merge_strategy.merge_commit: invalid combination title="MERGE_MESSAGE" message="BLANK"`},
+		{"a squash pair", manifest.RepositorySpec{MergeStrategy: &manifest.MergeStrategy{SquashMergeCommitTitle: ptr("COMMIT_OR_PR_TITLE"), SquashMergeCommitMessage: ptr("BLANK")}},
+			`merge_strategy.squash_merge_commit: invalid combination title="COMMIT_OR_PR_TITLE" message="BLANK"`},
+		{"a merge title that does not go with the default message", manifest.RepositorySpec{MergeStrategy: &manifest.MergeStrategy{MergeCommitTitle: ptr("PR_TITLE")}},
+			`merge_strategy.merge_commit: invalid combination title="PR_TITLE" message="PR_TITLE"`},
+		{"a squash message that does not go with the default title", manifest.RepositorySpec{MergeStrategy: &manifest.MergeStrategy{SquashMergeCommitMessage: ptr("PR_BODY")}},
+			`merge_strategy.squash_merge_commit: invalid combination title="COMMIT_OR_PR_TITLE" message="PR_BODY"`},
+		{"another title and message of a method that is off", manifest.RepositorySpec{MergeStrategy: &manifest.MergeStrategy{
+			AllowMergeCommit: bptr(false), MergeCommitTitle: ptr("PR_TITLE"), MergeCommitMessage: ptr("BLANK"),
+		}}, "merge_strategy.merge_commit_title/message cannot be changed while merge_strategy.allow_merge_commit is false"},
+		{"another squash title of a method that is off", manifest.RepositorySpec{MergeStrategy: &manifest.MergeStrategy{
+			AllowSquashMerge: bptr(false), SquashMergeCommitTitle: ptr("PR_TITLE"),
+		}}, "merge_strategy.squash_merge_commit_title/message cannot be changed while merge_strategy.allow_squash_merge is false"},
+		{"pages without a build type", manifest.RepositorySpec{Pages: &manifest.Pages{CNAME: ptr("docs.example.com")}},
+			"pages: GitHub Pages is not enabled on o/r; set pages.build_type to enable it"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			ctx := context.Background()
+			fake := newMissingFakeGitHub("o", "r", githubDefaultLabels)
+			p := NewProcessor(fake, manifest.NewResolver(fake))
+			repos := []*manifest.Repository{{Metadata: manifest.RepositoryMetadata{Owner: "o", Name: "r"}, Spec: tt.spec}}
+
+			changes, _, err := p.Plan(ctx, repos, PlanOptions{}, nil)
+			if err == nil {
+				t.Fatalf("plan = %s, want an error", formatChanges(changes))
+			}
+			if !strings.Contains(err.Error(), tt.want) {
+				t.Errorf("plan error = %v, want %q", err, tt.want)
+			}
+			if len(fake.writes) > 0 {
+				t.Errorf("writes = %q, want none", fake.writes)
+			}
+
+			if _, err := fake.RunOnce(ctx, nil, "repo", "create", "o/r", "--private"); err != nil {
+				t.Fatal(err)
+			}
+			if _, _, existing := p.Plan(ctx, repos, PlanOptions{}, nil); existing == nil || existing.Error() != err.Error() {
+				t.Errorf("once the repository exists, the plan error = %v, want the same: %v", existing, err)
+			}
+		})
+	}
+}
+
+// A setting GitHub answers 200 to and does not save fails the create, and what
+// comes after it is not applied: the next plan shows the setting and the rest.
+func TestCreateSettingNotSaved(t *testing.T) {
+	ctx := context.Background()
+	fake := newMissingFakeGitHub("o", "r", nil)
+	fake.s.NoAutoMerge = true
+	p := NewProcessor(fake, manifest.NewResolver(fake))
+	repos := []*manifest.Repository{{
+		Metadata: manifest.RepositoryMetadata{Owner: "o", Name: "r"},
+		Spec: manifest.RepositorySpec{
+			Homepage: manifest.Ptr("https://example.com"), Topics: []string{"go"},
+			MergeStrategy: &manifest.MergeStrategy{AllowAutoMerge: manifest.Ptr(true)},
+			Labels:        []manifest.Label{{Name: "feature", Color: "00ff00"}},
+		},
+	}}
+	changes, targets, err := p.Plan(ctx, repos, PlanOptions{}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	results := p.Apply(ctx, changes, targets, nil)
+	if len(results) != 2 {
+		t.Fatalf("results = %+v, want the create and the label", results)
+	}
+	const want = "update o/r settings: applied allow_auto_merge=true but GitHub reports allow_auto_merge=false (setting may not be supported for this repository configuration)"
+	if err := results[0].Err; err == nil || err.Error() != want {
+		t.Errorf("create: err = %v, want %s", err, want)
+	}
+	if err := results[1].Err; err == nil || err.Error() != "not applied: a setting of the new repository failed" {
+		t.Errorf("label: err = %v, want not applied", err)
+	}
+	if len(fake.writes) != 2 {
+		t.Errorf("writes = %q, want the create and its settings only", fake.writes)
+	}
+
+	next, _, err := p.Plan(ctx, repos, PlanOptions{}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var fields []string
+	for _, c := range next {
+		fields = append(fields, c.Field)
+	}
+	if want := []string{"topics", "merge_strategy", "feature"}; !slices.Equal(fields, want) {
+		t.Errorf("the next plan changes %q, want %q", fields, want)
 	}
 }
 

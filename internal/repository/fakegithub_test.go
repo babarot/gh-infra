@@ -100,7 +100,10 @@ type fakeState struct {
 	SecretScanning               bool
 	SecretScanningPushProtection bool
 	NoSecretScanning             bool
-	NotAdmin                     bool
+	// NoAutoMerge: GitHub answers 200 to allow_auto_merge and leaves it off,
+	// as it does on some private repositories (#154).
+	NoAutoMerge bool
+	NotAdmin    bool
 	// AppToken is a token with the Administration permission whose
 	// permissions.admin GitHub reports as false: a GitHub App installation
 	// token.
@@ -526,6 +529,7 @@ func (f *fakeGitHub) repoCmd(args []string) ([]byte, bool, error) {
 			Labels:                       slices.Clone(f.defaultLabels),
 			Org:                          f.s.Org, // the owner's, not the repository's
 			NoSecretScanning:             f.s.NoSecretScanning,
+			NoAutoMerge:                  f.s.NoAutoMerge,
 		}
 		f.s = newFakeGitHub(f.owner, f.name, f.s).s
 		if f.defaultLabelsAfter > 0 && len(f.s.Labels) > 0 {
@@ -674,8 +678,9 @@ func (f *fakeGitHub) api(body []byte, args []string) ([]byte, bool, error) {
 		if method == "GET" && f.s.NotAdmin {
 			return nil, false, fakeStatus(gh.ErrNotFound, "Not Found")
 		}
+		// Seen 2026-12, on a new repository too.
 		if method == "PUT" && !f.s.VulnerabilityAlerts {
-			return nil, false, fakeStatus(gh.ErrValidation, "vulnerability alerts are disabled")
+			return nil, false, fakeStatus(gh.ErrValidation, "Vulnerability alerts must be enabled to configure automated security fixes.")
 		}
 		return f.toggle(method, &f.s.AutomatedSecurityFixes, func() []byte {
 			return mustJSON(map[string]any{"enabled": f.s.AutomatedSecurityFixes, "paused": false})
@@ -839,15 +844,6 @@ func (f *fakeGitHub) apiRepo(method string, body []byte, rest []string) ([]byte,
 		if len(fields) == 0 {
 			return nil, false, errUnknown
 		}
-		// GitHub rejects one half of a merge or squash commit title and
-		// message pair without the other (fillMergeCommitCompanions).
-		for _, pair := range mergeCommitPairs {
-			_, t := fields[pair[0]]
-			_, m := fields[pair[1]]
-			if t != m {
-				return nil, false, fakeStatus(gh.ErrValidation, pair[0]+" and "+pair[1]+" must be sent together")
-			}
-		}
 		if sa, ok := fields["security_and_analysis"]; ok {
 			if len(fields) > 1 {
 				return nil, false, errUnknown
@@ -884,10 +880,54 @@ func (f *fakeGitHub) apiRepo(method string, body []byte, rest []string) ([]byte,
 			}
 			return nil, false, errUnknown
 		}
+		if err := checkMergeSettings(*r, next); err != nil {
+			return nil, false, err
+		}
+		if f.s.NoAutoMerge {
+			next.AllowAutoMerge = false
+		}
 		*r = next
 		return mustJSON(*r), true, nil
 	}
 	return nil, false, errUnknown
+}
+
+// checkMergeSettings refuses what GitHub refuses of a PATCH that makes next of
+// cur (seen 2026-12, on a new private repository of a user): the pair of a
+// title and a message is checked as it would be saved, so one half alone is
+// checked with the other half's current value; a method that is off takes no
+// other title or message than it has; and one method has to stay on. Not seen:
+// one half alone as the first PATCH after the create, and a title or message
+// changed in the PATCH that turns its method on; the fake takes both.
+func checkMergeSettings(cur, next fakeRepo) error {
+	if !next.AllowMergeCommit && !next.AllowSquashMerge && !next.AllowRebaseMerge {
+		return fakeStatus(gh.ErrValidation, "no_merge_method")
+	}
+	type pair struct{ title, message string }
+	for _, m := range []struct {
+		on              bool
+		cur, next       pair
+		valid           []pair
+		offErr, pairErr string
+	}{
+		{next.AllowMergeCommit,
+			pair{cur.MergeCommitTitle, cur.MergeCommitMessage}, pair{next.MergeCommitTitle, next.MergeCommitMessage},
+			[]pair{{"PR_TITLE", "PR_BODY"}, {"PR_TITLE", "BLANK"}, {"MERGE_MESSAGE", "PR_TITLE"}},
+			"no_merge_strategy", "invalid_merge_commit_setting_combo"},
+		{next.AllowSquashMerge,
+			pair{cur.SquashMergeCommitTitle, cur.SquashMergeCommitMessage}, pair{next.SquashMergeCommitTitle, next.SquashMergeCommitMessage},
+			[]pair{{"PR_TITLE", "PR_BODY"}, {"PR_TITLE", "BLANK"}, {"PR_TITLE", "COMMIT_MESSAGES"}, {"COMMIT_OR_PR_TITLE", "COMMIT_MESSAGES"}},
+			"no_squash_merge_strategy", "invalid_squash_commit_setting_combo"},
+	} {
+		switch {
+		case m.next == m.cur:
+		case !m.on:
+			return fakeStatus(gh.ErrValidation, m.offErr)
+		case !slices.Contains(m.valid, m.next):
+			return fakeStatus(gh.ErrValidation, m.pairErr)
+		}
+	}
+	return nil
 }
 
 // apiGraphQL answers the one query gh-infra sends with gh api graphql: the
