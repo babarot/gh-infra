@@ -1,5 +1,15 @@
 # Changelog
 
+## [v0.27.0](https://github.com/babarot/gh-infra/compare/v0.26.1...v0.27.0) - 2026-12-29
+
+### New Features
+- Support `do_not_enforce_on_create` in the `required_status_checks` rule of a ruleset by @natescherer in https://github.com/babarot/gh-infra/pull/429
+### Bug fixes
+- Check a repository to create as an existing one by @babarot in https://github.com/babarot/gh-infra/pull/443
+### Improvements
+- Let import export only selected fields by @vmvarela in https://github.com/babarot/gh-infra/pull/444
+- Warn only about selected fields in import --fields by @babarot in https://github.com/babarot/gh-infra/pull/445
+
 ## [v0.26.1](https://github.com/babarot/gh-infra/compare/v0.26.0...v0.26.1) - 2026-12-27
 
 ### Bug fixes
