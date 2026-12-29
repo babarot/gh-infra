@@ -534,7 +534,9 @@ func (p *Processor) applyAllSettings(ctx context.Context, repo *manifest.Reposit
 
 // applyRepoPatch batches features, merge strategy, and homepage into a single
 // repos PATCH call. Used during repo creation to avoid ordering issues and
-// reduce API calls.
+// reduce API calls. The answer is compared with what was sent, as
+// applyMergeStrategyBatch does, since GitHub answers 200 to some settings it
+// does not save.
 func (p *Processor) applyRepoPatch(ctx context.Context, fullName string, repo *manifest.Repository) error {
 	payload := map[string]any{}
 
@@ -603,13 +605,16 @@ func (p *Processor) applyRepoPatch(ctx context.Context, fullName string, repo *m
 	if err != nil {
 		return err
 	}
-	_, err = p.runner.RunWithStdin(ctx, body,
+	out, err := p.runner.RunWithStdin(ctx, body,
 		"api", fmt.Sprintf("repos/%s", fullName),
 		"--method", "PATCH",
 		"--header", "Content-Type: application/json",
 		"--input", "-",
 	)
-	return wrapError(err, fullName, "settings")
+	if err != nil {
+		return wrapError(err, fullName, "settings")
+	}
+	return verifyPatchResponse(fullName, "settings", payload, out)
 }
 
 // applyMergeStrategyBatch sends the changed merge strategy fields in a single

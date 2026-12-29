@@ -98,17 +98,19 @@ func diffPages(name string, desired *manifest.Repository, current *CurrentState)
 }
 
 // validatePagesDependencies fails what GitHub would refuse: enabling a site
-// without a build type, and building one from a branch that does not exist.
+// without a build type, and building one from a branch that does not exist. A
+// new repository has no site; its branches come after the create, so a later
+// plan checks the source.
 func validatePagesDependencies(desired *manifest.Repository, current *CurrentState) error {
 	p := desired.Spec.Pages
-	if p == nil || current.IsNew {
+	if p == nil {
 		return nil
 	}
 	cur := current.Pages
 	if !cur.Enabled && p.BuildType == nil {
 		return fmt.Errorf("pages: GitHub Pages is not enabled on %s; set pages.build_type to enable it", desired.Metadata.FullName())
 	}
-	if p.Legacy() && !cur.SourceBranchExists && (cur.Enabled || !waitsForCommits(desired, current)) {
+	if !current.IsNew && p.Legacy() && !cur.SourceBranchExists && (cur.Enabled || !waitsForCommits(desired, current)) {
 		changes := diffPages(desired.Metadata.FullName(), desired, current)
 		if len(changes) > 0 && hasDetail(changes[0], func(d Change) bool { return d.Field == pagesFieldSource }) {
 			return fmt.Errorf("pages.source.branch: branch %q does not exist in %s", p.Source.Branch, desired.Metadata.FullName())

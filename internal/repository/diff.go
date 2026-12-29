@@ -103,6 +103,13 @@ func (dc diffContext) group(field string, childFn func(cc *[]Change)) []Change {
 // `current` otherwise (omission means "leave as-is"). A dependency is violated
 // when the effective state of a dependent field is incompatible.
 //
+// A repository that does not exist yet is checked too: what GitHub would refuse
+// after creating it is found here. For its current state a check takes what
+// GitHub gives a new repository. Where that is not known, it takes what fails,
+// so the manifest has to say it, or leaves it to a note of the plan
+// (CreateNotes: whether secret scanning is offered) or to a later plan (the
+// branch of a Pages site).
+//
 // Currently checks:
 //   - actions.fork_pr_approval is unsupported for private repositories.
 //   - actions.fork_pr_workflows is unsupported for public repositories.
@@ -149,10 +156,9 @@ func ValidateDependencies(desired *manifest.Repository, current *CurrentState) e
 		return err
 	}
 
-	if current.IsNew {
-		return nil
-	}
-
+	// How a new repository starts is not known: an owner can have the alerts
+	// turned on for it. So it counts as off, as in currentSecretScanning, and
+	// the manifest has to enable them.
 	s := desired.Spec.Security
 	if s != nil && s.AutomatedSecurityFixes != nil && *s.AutomatedSecurityFixes {
 		effectiveAlerts := current.Security.VulnerabilityAlerts
@@ -326,6 +332,14 @@ var validMergeCombinations = map[[2]string]bool{
 	{"MERGE_MESSAGE", "PR_TITLE"}: true,
 }
 
+// newRepositoryMergeStrategy is the merge methods, titles and messages GitHub
+// gives a new repository (seen 2026-12).
+var newRepositoryMergeStrategy = CurrentMergeStrategy{
+	AllowMergeCommit: true, AllowSquashMerge: true, AllowRebaseMerge: true,
+	MergeCommitTitle: "MERGE_MESSAGE", MergeCommitMessage: "PR_TITLE",
+	SquashMergeCommitTitle: "COMMIT_OR_PR_TITLE", SquashMergeCommitMessage: "COMMIT_MESSAGES",
+}
+
 // validateMergeCommitPairs checks that the effective squash/merge commit
 // title+message combinations are valid per the GitHub API. When a merge type
 // is effectively disabled, GitHub rejects any change to its title/message
@@ -335,6 +349,10 @@ func validateMergeCommitPairs(desired *manifest.Repository, current *CurrentStat
 	ms := desired.Spec.MergeStrategy
 	if ms == nil {
 		return nil
+	}
+	cur := current.MergeStrategy
+	if current.IsNew {
+		cur = newRepositoryMergeStrategy
 	}
 
 	// Resolve the effective enabled state for each merge type: desired overrides
@@ -360,22 +378,22 @@ func validateMergeCommitPairs(desired *manifest.Repository, current *CurrentStat
 		{
 			scope:          "merge_strategy.squash_merge_commit",
 			allowField:     "allow_squash_merge",
-			allowEnabled:   effectiveBool(ms.AllowSquashMerge, current.MergeStrategy.AllowSquashMerge),
+			allowEnabled:   effectiveBool(ms.AllowSquashMerge, cur.AllowSquashMerge),
 			validCombos:    validSquashCombinations,
 			desiredTitle:   ms.SquashMergeCommitTitle,
 			desiredMessage: ms.SquashMergeCommitMessage,
-			currentTitle:   current.MergeStrategy.SquashMergeCommitTitle,
-			currentMessage: current.MergeStrategy.SquashMergeCommitMessage,
+			currentTitle:   cur.SquashMergeCommitTitle,
+			currentMessage: cur.SquashMergeCommitMessage,
 		},
 		{
 			scope:          "merge_strategy.merge_commit",
 			allowField:     "allow_merge_commit",
-			allowEnabled:   effectiveBool(ms.AllowMergeCommit, current.MergeStrategy.AllowMergeCommit),
+			allowEnabled:   effectiveBool(ms.AllowMergeCommit, cur.AllowMergeCommit),
 			validCombos:    validMergeCombinations,
 			desiredTitle:   ms.MergeCommitTitle,
 			desiredMessage: ms.MergeCommitMessage,
-			currentTitle:   current.MergeStrategy.MergeCommitTitle,
-			currentMessage: current.MergeStrategy.MergeCommitMessage,
+			currentTitle:   cur.MergeCommitTitle,
+			currentMessage: cur.MergeCommitMessage,
 		},
 	}
 

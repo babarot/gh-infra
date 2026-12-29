@@ -1434,6 +1434,46 @@ func TestApplyRepoPatch_BatchesSettings(t *testing.T) {
 	}
 }
 
+// The answer to the PATCH of a create is compared with what was sent. What it
+// leaves out, or holds as null, is not.
+func TestApplyRepoPatch_ChecksTheAnswer(t *testing.T) {
+	repo := newTestRepo("myorg", "myrepo")
+	repo.Spec.Homepage = manifest.Ptr("")
+	repo.Spec.Features = &manifest.Features{Discussions: manifest.Ptr(true), PullRequests: &manifest.PullRequests{
+		Creation: manifest.Ptr(manifest.PullRequestCreationCollaboratorsOnly),
+	}}
+	repo.Spec.MergeStrategy = &manifest.MergeStrategy{AllowAutoMerge: manifest.Ptr(true), SquashMergeCommitTitle: manifest.Ptr("PR_TITLE")}
+	const patch = "api repos/myorg/myrepo --method PATCH --header Content-Type: application/json --input -"
+	for _, tt := range []struct {
+		name, answer string
+		want         []string // none for no error
+	}{
+		{name: "as sent", answer: `{"homepage":"","has_discussions":true,"pull_request_creation_policy":"collaborators_only","allow_auto_merge":true,"squash_merge_commit_title":"PR_TITLE"}`},
+		{name: "left out and null", answer: `{"homepage":null,"has_discussions":true}`},
+		{name: "not JSON", answer: ``},
+		{name: "two not saved", answer: `{"homepage":"","has_discussions":false,"allow_auto_merge":false}`, want: []string{
+			"update myorg/myrepo settings: ", "applied allow_auto_merge=true but GitHub reports allow_auto_merge=false",
+			"applied has_discussions=true but GitHub reports has_discussions=false",
+		}},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			mock := &gh.MockRunner{Responses: map[string][]byte{patch: []byte(tt.answer)}}
+			err := NewProcessor(mock, nil).applyRepoPatch(context.Background(), "myorg/myrepo", repo)
+			if len(mock.Called) != 1 {
+				t.Errorf("%d gh calls, want the PATCH only", len(mock.Called))
+			}
+			if len(tt.want) == 0 && err != nil {
+				t.Errorf("unexpected error: %v", err)
+			}
+			for _, w := range tt.want {
+				if err == nil || !strings.Contains(err.Error(), w) {
+					t.Errorf("err = %v, want one containing %q", err, w)
+				}
+			}
+		})
+	}
+}
+
 func TestApplyRepoPatch_Empty(t *testing.T) {
 	mock := &gh.MockRunner{}
 	proc := NewProcessor(mock, nil)
