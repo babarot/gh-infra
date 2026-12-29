@@ -1,5 +1,31 @@
 # Changelog
 
+## [v0.26.1](https://github.com/babarot/gh-infra/compare/v0.26.0...v0.26.1) - 2026-12-27
+
+### Bug fixes
+- Expand references in inherited secrets only once by @babarot in https://github.com/babarot/gh-infra/pull/417
+- Show values in plan -o markdown as they are in the manifest by @babarot in https://github.com/babarot/gh-infra/pull/418
+- Pass secret values to gh on stdin by @babarot in https://github.com/babarot/gh-infra/pull/420
+- Do not turn on required pull requests without showing it in the plan by @babarot in https://github.com/babarot/gh-infra/pull/421
+- Fail when --repo matches no repository in the manifests by @babarot in https://github.com/babarot/gh-infra/pull/422
+- Read back manifests edited by import --into before writing them by @babarot in https://github.com/babarot/gh-infra/pull/423
+- Show how each FileSet is delivered in plan and apply results by @babarot in https://github.com/babarot/gh-infra/pull/424
+- Do not send a write again when GitHub may have made it by @babarot in https://github.com/babarot/gh-infra/pull/425
+- Check manifest values and duplicate repositories before apply by @babarot in https://github.com/babarot/gh-infra/pull/426
+- Keep import --into from changing other repositories' files by @babarot in https://github.com/babarot/gh-infra/pull/427
+- Wait once for a rate limit and judge gh errors by GitHub's answer by @babarot in https://github.com/babarot/gh-infra/pull/428
+- Stop applying to a repository after one of its changes fails by @babarot in https://github.com/babarot/gh-infra/pull/430
+- Update rulesets by the ID that plan read by @babarot in https://github.com/babarot/gh-infra/pull/431
+- Stop on file entries that would not take effect as written by @babarot in https://github.com/babarot/gh-infra/pull/432
+- Import settings turned off on GitHub into RepositorySet entries by @babarot in https://github.com/babarot/gh-infra/pull/433
+- Catch mistakes in rulesets at plan instead of apply by @babarot in https://github.com/babarot/gh-infra/pull/434
+- Read files over 1 MB instead of taking them for empty by @babarot in https://github.com/babarot/gh-infra/pull/435
+- Let import --into write to files with empty documents by @babarot in https://github.com/babarot/gh-infra/pull/436
+- Report what an interrupted apply did by @babarot in https://github.com/babarot/gh-infra/pull/437
+- Fix labels whose name starts with a hyphen by @babarot in https://github.com/babarot/gh-infra/pull/438
+- Send pull request and topic settings as plan shows them by @babarot in https://github.com/babarot/gh-infra/pull/439
+- Fix names with ":owner" or "{repo}" being sent to the wrong place by @babarot in https://github.com/babarot/gh-infra/pull/440
+
 ## [v0.26.0](https://github.com/babarot/gh-infra/compare/v0.25.0...v0.26.0) - 2026-12-25
 
 ### New Features
