@@ -179,14 +179,16 @@ const Separator_ = "━━━━━━━━━━━━━━━━━━━━
 
 // Icon constants for plan/apply output.
 const (
-	IconAdd      = "+"
-	IconChange   = "~"
-	IconRemove   = "-"
-	IconSuccess  = "✓"
-	IconError    = "✗"
-	IconWarning  = "⚠"
-	IconArrow    = "→"
-	IconEllipsis = "…"
+	IconAdd     = "+"
+	IconChange  = "~"
+	IconRemove  = "-"
+	IconSuccess = "✓"
+	IconError   = "✗"
+	// IconNotApplied marks a change not tried after a failure.
+	IconNotApplied = "○"
+	IconWarning    = "⚠"
+	IconArrow      = "→"
+	IconEllipsis   = "…"
 )
 
 // IndentLevel represents a nesting level in the output hierarchy.
@@ -475,7 +477,7 @@ func (p *StandardPrinter) PrintResult(item ResultItem) {
 	width := p.widthForLevel(level)
 	icon := renderIcon(item.Icon)
 	detail := item.Detail
-	if item.Icon == IconError {
+	if item.Icon == IconError || item.Icon == IconNotApplied {
 		// Continuation indent aligns with the detail column: indent + icon(1)
 		// + space(1) + padded field(width) + gap(2). Continuation lines carry
 		// the same width budget as ErrorReport (errorReportWidthRatio of the
@@ -527,6 +529,8 @@ func renderIcon(icon string) string {
 		return Green.Render(icon)
 	case IconRemove, IconError:
 		return Red.Render(icon)
+	case IconNotApplied:
+		return Dim.Render(icon)
 	default:
 		return Yellow.Render(icon)
 	}

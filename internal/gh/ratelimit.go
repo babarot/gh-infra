@@ -182,6 +182,7 @@ func fetchRateLimitReset(ctx context.Context) (time.Time, bool) {
 	var out bytes.Buffer
 	cmd := exec.CommandContext(ctx, "gh", "api", "rate_limit")
 	cmd.Stdout = &out
+	cmd.WaitDelay = outputWaitDelay
 	if err := cmd.Run(); err != nil {
 		return time.Time{}, false
 	}

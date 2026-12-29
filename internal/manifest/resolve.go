@@ -3,6 +3,7 @@ package manifest
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"strconv"
 	"strings"
@@ -10,6 +11,10 @@ import (
 
 	"github.com/babarot/gh-infra/internal/gh"
 )
+
+// ErrNameNotFound marks a name GitHub answered that it does not have, for the
+// token that asked. A name that could not be looked up is another error.
+var ErrNameNotFound = errors.New("not found")
 
 // parseIDPrefix checks if s has the form "id:<number>" and returns the numeric ID.
 // This is used to handle unresolvable entities (private apps, deleted teams, etc.)
@@ -73,31 +78,42 @@ type ResolvedStatusCheck struct {
 type Resolver struct {
 	runner gh.Runner
 	owner  string
-	apps   *appCache // shared by every resolver from For: App slugs are global
+
+	// What was resolved, shared by every resolver from For and kept from
+	// plan to apply: apply sends the ID that plan compared, even when the
+	// name means another team by then.
+	apps  *idCache // by slug: App slugs are global
+	teams *idCache // by owner/slug
+	roles *idCache // custom roles by owner/name
 }
 
-// appCache maps GitHub App slugs to App IDs. It is shared across owners and
-// used concurrently.
-type appCache struct {
+// idCache maps names to IDs. It is used concurrently. The first ID put for a
+// name stays.
+type idCache struct {
 	mu  sync.Mutex
 	ids map[string]int
 }
 
-func (c *appCache) get(slug string) (int, bool) {
+func (c *idCache) get(slug string) (int, bool) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	id, ok := c.ids[slug]
 	return id, ok
 }
 
-func (c *appCache) put(slug string, id int) {
+// put returns the ID kept for slug.
+func (c *idCache) put(slug string, id int) int {
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	if kept, ok := c.ids[slug]; ok {
+		return kept
+	}
 	c.ids[slug] = id
+	return id
 }
 
 // slugOf returns the slug cached for id.
-func (c *appCache) slugOf(id int) (string, bool) {
+func (c *idCache) slugOf(id int) (string, bool) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	for slug, cachedID := range c.ids {
@@ -113,17 +129,27 @@ func (c *appCache) slugOf(id int) (string, bool) {
 func NewResolver(runner gh.Runner) *Resolver {
 	return &Resolver{
 		runner: runner,
-		apps:   &appCache{ids: make(map[string]int)},
+		apps:   &idCache{ids: make(map[string]int)},
+		teams:  &idCache{ids: make(map[string]int)},
+		roles:  &idCache{ids: make(map[string]int)},
 	}
 }
 
-// For returns a resolver for names in owner's organization, sharing the App
-// cache. For on a nil resolver returns nil, so "no resolver" stays nil.
+// For returns a resolver for names in owner's organization, sharing the
+// caches. For on a nil resolver returns nil, so "no resolver" stays nil.
 func (r *Resolver) For(owner string) *Resolver {
 	if r == nil {
 		return nil
 	}
-	return &Resolver{runner: r.runner, owner: owner, apps: r.apps}
+	of := *r
+	of.owner = owner
+	return &of
+}
+
+// ownedKey is the cache key of a name in the owner's organization. GitHub
+// ignores the case of both.
+func (r *Resolver) ownedKey(name string) string {
+	return strings.ToLower(r.owner + "/" + name)
 }
 
 // requireOwner fails when an owner-scoped lookup runs on a resolver from
@@ -204,7 +230,7 @@ func (r *Resolver) ResolveEnvironmentReviewer(ctx context.Context, rv Environmen
 }
 
 func (r *Resolver) resolveUserID(ctx context.Context, login string) (int, error) {
-	out, err := r.runner.Run(ctx, "api", "users/"+login)
+	out, err := r.runner.Run(ctx, "api", "users/"+gh.EscapeSegment(login))
 	if err != nil {
 		return 0, fmt.Errorf("fetch user %q: %w", login, err)
 	}
@@ -243,9 +269,12 @@ func (r *Resolver) ResolveAppID(ctx context.Context, slug string) (int, error) {
 	if id, ok := r.apps.get(slug); ok {
 		return id, nil
 	}
-	out, err := r.runner.Run(ctx, "api", fmt.Sprintf("apps/%s", slug))
+	out, err := r.runner.Run(ctx, "api", "apps/"+gh.EscapeSegment(slug))
+	if errors.Is(err, gh.ErrNotFound) {
+		return 0, fmt.Errorf("%w (GitHub does not show a private app by its slug; write id:<App ID> for one)", ErrNameNotFound)
+	}
 	if err != nil {
-		return 0, fmt.Errorf("fetch app %q: %w", slug, err)
+		return 0, fmt.Errorf("cannot read the app: %w", err)
 	}
 	var app struct {
 		ID int `json:"id"`
@@ -253,8 +282,10 @@ func (r *Resolver) ResolveAppID(ctx context.Context, slug string) (int, error) {
 	if err := json.Unmarshal(out, &app); err != nil {
 		return 0, fmt.Errorf("parse app %q response: %w", slug, err)
 	}
-	r.apps.put(slug, app.ID)
-	return app.ID, nil
+	if app.ID == 0 {
+		return 0, fmt.Errorf("the response for app %q has no ID", slug)
+	}
+	return r.apps.put(slug, app.ID), nil
 }
 
 func (r *Resolver) resolveTeamID(ctx context.Context, slug string) (int, error) {
@@ -264,9 +295,15 @@ func (r *Resolver) resolveTeamID(ctx context.Context, slug string) (int, error) 
 	if id, ok := parseIDPrefix(slug); ok {
 		return id, nil
 	}
-	out, err := r.runner.Run(ctx, "api", fmt.Sprintf("orgs/%s/teams/%s", r.owner, slug))
+	if id, ok := r.teams.get(r.ownedKey(slug)); ok {
+		return id, nil
+	}
+	out, err := r.runner.Run(ctx, "api", fmt.Sprintf("orgs/%s/teams/%s", r.owner, gh.EscapeSegment(slug)))
+	if errors.Is(err, gh.ErrNotFound) {
+		return 0, fmt.Errorf("%w in %s (no such team, or the token cannot see it)", ErrNameNotFound, r.owner)
+	}
 	if err != nil {
-		return 0, fmt.Errorf("fetch team %q: %w", slug, err)
+		return 0, fmt.Errorf("cannot read the team: %w", err)
 	}
 	var team struct {
 		ID int `json:"id"`
@@ -274,7 +311,10 @@ func (r *Resolver) resolveTeamID(ctx context.Context, slug string) (int, error) 
 	if err := json.Unmarshal(out, &team); err != nil {
 		return 0, fmt.Errorf("parse team %q response: %w", slug, err)
 	}
-	return team.ID, nil
+	if team.ID == 0 {
+		return 0, fmt.Errorf("the response for team %q has no ID", slug)
+	}
+	return r.teams.put(r.ownedKey(slug), team.ID), nil
 }
 
 func (r *Resolver) resolveCustomRoleID(ctx context.Context, name string) (int, error) {
@@ -284,9 +324,14 @@ func (r *Resolver) resolveCustomRoleID(ctx context.Context, name string) (int, e
 	if id, ok := parseIDPrefix(name); ok {
 		return id, nil
 	}
+	if id, ok := r.roles.get(r.ownedKey(name)); ok {
+		return id, nil
+	}
+	// A 404 says that there is no list for this token, not that the role is
+	// missing from it.
 	out, err := r.runner.Run(ctx, "api", fmt.Sprintf("orgs/%s/custom-repository-roles", r.owner))
 	if err != nil {
-		return 0, fmt.Errorf("fetch custom roles: %w", err)
+		return 0, fmt.Errorf("cannot read the custom roles of %s: %w", r.owner, err)
 	}
 	var resp struct {
 		CustomRoles []struct {
@@ -298,11 +343,16 @@ func (r *Resolver) resolveCustomRoleID(ctx context.Context, name string) (int, e
 		return 0, fmt.Errorf("parse custom roles response: %w", err)
 	}
 	for _, cr := range resp.CustomRoles {
-		if strings.EqualFold(cr.Name, name) {
-			return cr.ID, nil
+		if cr.ID != 0 {
+			r.roles.put(r.ownedKey(cr.Name), cr.ID)
+		} else if strings.EqualFold(cr.Name, name) {
+			return 0, fmt.Errorf("the response for custom role %q has no ID", name)
 		}
 	}
-	return 0, fmt.Errorf("custom role %q not found in org %s", name, r.owner)
+	if id, ok := r.roles.get(r.ownedKey(name)); ok {
+		return id, nil
+	}
+	return 0, fmt.Errorf("%w in %s", ErrNameNotFound, r.owner)
 }
 
 // RoleNameFromID returns the role name for a known built-in RepositoryRole ID.

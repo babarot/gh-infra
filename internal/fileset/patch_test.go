@@ -1,6 +1,7 @@
 package fileset
 
 import (
+	"strings"
 	"testing"
 )
 
@@ -11,6 +12,7 @@ func TestApplyPatches(t *testing.T) {
 		patches []string
 		want    string
 		wantErr bool
+		errText string // part of the error, which wantErr need not repeat
 	}{
 		{
 			name:    "no patches",
@@ -22,7 +24,7 @@ func TestApplyPatches(t *testing.T) {
 			name:    "empty patch string",
 			content: "hello\n",
 			patches: []string{""},
-			want:    "hello\n",
+			errText: "patches[0]: has no change to apply",
 		},
 		{
 			name: "single patch replacing lines",
@@ -85,10 +87,40 @@ func TestApplyPatches(t *testing.T) {
 			want: "aaa\nbbb2\nccc2\n",
 		},
 		{
-			name:    "non-patch text is silently skipped",
+			name:    "text that is not a patch",
 			content: "hello\n",
-			patches: []string{"not a valid patch"},
-			want:    "hello\n",
+			patches: []string{"--- a/f\n+++ b/f\n@@ -1 +1 @@\n-hello\n+bye\n", "not a valid patch"},
+			errText: "patches[1]: has no change to apply",
+		},
+		{
+			name:    "headers without a hunk",
+			content: "hello\n",
+			patches: []string{"--- a/f\n+++ b/f\n"},
+			errText: "patches[0]: has no change to apply",
+		},
+		{
+			name:    "only a mode change",
+			content: "hello\n",
+			patches: []string{"diff --git a/f b/f\nold mode 100644\nnew mode 100755\n"},
+			errText: "patches[0]: has no change to apply",
+		},
+		{
+			name:    "two files",
+			content: "hello\n",
+			patches: []string{"--- a/f\n+++ b/f\n@@ -1 +1 @@\n-hello\n+bye\n--- a/g\n+++ b/g\n@@ -1 +1 @@\n-x\n+y\n"},
+			errText: "patches[0]: changes 2 files (b/f, b/g)",
+		},
+		{
+			name:    "two files, the second deleted",
+			content: "hello\n",
+			patches: []string{"diff --git a/f b/f\n--- a/f\n+++ b/f\n@@ -1 +1 @@\n-hello\n+bye\ndiff --git a/g b/g\ndeleted file mode 100644\n--- a/g\n+++ /dev/null\n@@ -1 +0,0 @@\n-x\n"},
+			errText: "patches[0]: changes 2 files (f, g)",
+		},
+		{
+			name:    "git format-patch of one file",
+			content: "hello\n",
+			patches: []string{"From 0123 Mon Sep 17 00:00:00 2001\nSubject: [PATCH] bye\n\n---\n f | 2 +-\n\ndiff --git a/f b/f\nindex 1..2 100644\n--- a/f\n+++ b/f\n@@ -1 +1 @@\n-hello\n+bye\n-- \n2.50.0\n"},
+			want:    "bye\n",
 		},
 		{
 			name:    "context mismatch returns error",
@@ -112,10 +144,13 @@ func TestApplyPatches(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			got, err := ApplyPatches(tt.content, tt.patches)
-			if (err != nil) != tt.wantErr {
-				t.Fatalf("ApplyPatches() error = %v, wantErr %v", err, tt.wantErr)
+			if wantErr := tt.wantErr || tt.errText != ""; (err != nil) != wantErr {
+				t.Fatalf("ApplyPatches() error = %v, wantErr %v", err, wantErr)
 			}
-			if !tt.wantErr && got != tt.want {
+			if err != nil && !strings.Contains(err.Error(), tt.errText) {
+				t.Fatalf("ApplyPatches() error = %v, want %q", err, tt.errText)
+			}
+			if err == nil && got != tt.want {
 				t.Errorf("ApplyPatches() =\n%q\nwant:\n%q", got, tt.want)
 			}
 		})

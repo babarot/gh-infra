@@ -124,7 +124,7 @@ func TestMinimalOverride_Pages(t *testing.T) {
 			want: &manifest.Pages{BuildType: ptr("workflow")}},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
-			got := minimalPages(tt.defaults, tt.imported)
+			got := minimalPages(tt.defaults, nil, tt.defaults, tt.imported)
 			if !reflect.DeepEqual(got, tt.want) {
 				t.Errorf("override = %s, want %s", pagesString(got), pagesString(tt.want))
 			}

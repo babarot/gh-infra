@@ -39,6 +39,7 @@ const (
 	StepApplied StepResult = iota
 	StepFailed
 	StepSkipped
+	StepNotApplied // not tried after a failure
 )
 
 // RefreshHeading is the line above the spinner rows.
@@ -60,7 +61,7 @@ type RefreshHeading struct {
 	Load func() (running, waiting, limit int)
 	// Changes, when set, makes the heading count the tasks' steps instead
 	// of the tasks: "8/13" while running, then "✓ <Done> 13 changes in 2.8s"
-	// or "✗ <Done> 12 of 13 changes in 2.8s, 1 failed".
+	// or "✗ <Done> 9 of 13 changes in 2.8s, 1 failed, 3 not applied".
 	Changes int
 }
 
@@ -108,8 +109,8 @@ type refreshItem struct {
 	printed bool // printed above the compact view at its end
 	// total is the number of steps (RefreshTask.Total); the others count
 	// the steps that ended, by how.
-	total, applied, failed, skipped int
-	spinner                         spinner.Model
+	total, applied, failed, skipped, notApplied int
+	spinner                                     spinner.Model
 }
 
 type refreshModel struct {
@@ -257,6 +258,16 @@ func (m refreshModel) cancelRunning() {
 	}
 }
 
+func (m refreshModel) canceledTasks() []string {
+	var names []string
+	for _, item := range m.items {
+		if item.status == taskCanceled {
+			names = append(names, item.name)
+		}
+	}
+	return names
+}
+
 // markStarted marks item i as started at the first message about it (see
 // refreshItem.started).
 func (m refreshModel) markStarted(i int) {
@@ -289,6 +300,8 @@ func (m refreshModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				m.items[i].failed++
 			case StepSkipped:
 				m.items[i].skipped++
+			case StepNotApplied:
+				m.items[i].notApplied++
 			}
 			break
 		}
@@ -547,7 +560,7 @@ func (m refreshModel) rowLine(item refreshItem, maxName int) string {
 			}
 		}
 		if item.total > 0 {
-			ended := item.applied + item.failed + item.skipped
+			ended := item.stepsEnded()
 			steps := fmt.Sprintf("%s %s", progressBar(ended, item.total, rowBarWidth), Dim.Render(fmt.Sprintf("%d/%d", ended, item.total)))
 			status = steps + "  " + status
 			if item.failed > 0 {
@@ -606,12 +619,15 @@ func (m refreshModel) progressCount(done, total int) string {
 	return fmt.Sprintf("%d/%s", done, repositories(total))
 }
 
+// stepsEnded is how many steps of the task have ended, however they did.
+func (i refreshItem) stepsEnded() int { return i.applied + i.failed + i.skipped + i.notApplied }
+
 // progress returns how much is done of how much: the steps of the tasks
 // when the heading counts changes, the finished rows otherwise.
 func (m refreshModel) progress() (done, total int) {
 	if m.heading.Changes > 0 {
 		for _, item := range m.items {
-			done += item.applied + item.failed + item.skipped
+			done += item.stepsEnded()
 		}
 		return done, m.heading.Changes
 	}
@@ -620,13 +636,14 @@ func (m refreshModel) progress() (done, total int) {
 
 // changesOutcome is the heading once every task has finished, counting
 // changes: "✓ Applied 13 changes in 2.8s", or with some not applied
-// "✗ Applied 12 of 13 changes in 2.8s, 1 failed" (✓ when only skipped).
+// "✗ Applied 9 of 13 changes in 2.8s, 1 failed, 3 not applied" (✓ when only skipped).
 func (m refreshModel) changesOutcome() string {
-	applied, failed, skipped := 0, 0, 0
+	applied, failed, skipped, notApplied := 0, 0, 0, 0
 	for _, item := range m.items {
 		applied += item.applied
 		failed += item.failed
 		skipped += item.skipped
+		notApplied += item.notApplied
 	}
 	total := m.heading.Changes
 	took := formatSeconds(m.lastReport.Sub(m.start))
@@ -637,11 +654,14 @@ func (m refreshModel) changesOutcome() string {
 	if failed > 0 {
 		line += ", " + Red.Render(fmt.Sprintf("%d failed", failed))
 	}
+	if notApplied > 0 {
+		line += fmt.Sprintf(", %d not applied", notApplied)
+	}
 	if skipped > 0 {
 		line += fmt.Sprintf(", %d skipped", skipped)
 	}
 	icon := Green.Render(IconSuccess)
-	if failed > 0 {
+	if failed+notApplied > 0 {
 		icon = Red.Render(IconError)
 	}
 	return icon + " " + line
@@ -757,6 +777,9 @@ type RefreshTracker struct {
 	// interrupted is set by Interrupt; errors reported afterwards come from
 	// the interrupted work and are not shown.
 	interrupted bool
+	// unfinished are the tasks shown as canceled in the last frame; read it
+	// after done is closed.
+	unfinished []string
 }
 
 // RunRefresh starts a spinner display for the given tasks.
@@ -811,7 +834,10 @@ func RunRefresh(heading RefreshHeading, tasks []RefreshTask) *RefreshTracker {
 
 	go func() {
 		defer close(tracker.done)
-		_, _ = p.Run()
+		last, _ := p.Run()
+		if m, ok := last.(refreshModel); ok {
+			tracker.unfinished = m.canceledTasks()
+		}
 		// FIXME(bubbletea): Drain pending terminal query responses that
 		// bubbletea v2 fails to consume during shutdown, causing escape
 		// sequences to leak into the shell. Remove when upstream is fixed.
@@ -1028,6 +1054,16 @@ func (t *RefreshTracker) Canceled() <-chan struct{} {
 		return nil
 	}
 	return t.canceled
+}
+
+// Unfinished waits for the display to end and returns the tasks its rows show
+// as canceled: how they ended has to be shown another way.
+func (t *RefreshTracker) Unfinished() []string {
+	if t == nil {
+		return nil
+	}
+	<-t.done
+	return t.unfinished
 }
 
 // Wait blocks until all tasks are reported and the display finishes.

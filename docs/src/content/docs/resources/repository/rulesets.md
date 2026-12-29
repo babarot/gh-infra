@@ -122,6 +122,8 @@ GitHub replaces the whole ruleset on update, so gh-infra reads the current rules
 
 `plan` compares only what the manifest sets, which is what `apply` changes.
 
+`apply` updates the ruleset that `plan` read, by its ID. A changed `target` is an update of that ruleset, not a new one; change `conditions` with it when they name refs (`refs/heads/...` or `refs/tags/...`). If the ruleset was deleted, created again or renamed on GitHub after the plan, the update fails without changing anything; run the plan again.
+
 To remove something, say so in the manifest:
 
 ```yaml
@@ -147,6 +149,7 @@ bypass_actors:
   - app: github-actions      # GitHub App by slug
     bypass_mode: always
   - org-admin: true          # Organization administrators
+    bypass_mode: always
   - custom-role: reviewer    # Enterprise Cloud custom role by name
     bypass_mode: pull_request
 ```
@@ -156,13 +159,13 @@ bypass_actors:
 | `role` | Built-in repository role: `admin`, `write`, or `maintain` |
 | `team` | Organization team slug (resolved via API) |
 | `app` | GitHub App slug (resolved via API). Private apps that cannot be resolved are exported as `id:N` by `import`, which is accepted as-is by `plan` and `apply` |
-| `org-admin` | Set to `true` for organization administrators |
+| `org-admin` | `true` for organization administrators. `false` is an error: leave the entry out instead |
 | `custom-role` | Enterprise Cloud custom role name (resolved via API) |
-| `bypass_mode` | `always` (pushes and PRs) or `pull_request` (PRs only) |
+| `bypass_mode` | *required* `always` (pushes and PRs), `pull_request` (PRs only, branch rulesets only), or `exempt` (the rules are not run for the actor, and no bypass is recorded) |
 
 Teams and custom roles are looked up in the organization that owns the repository, so one directory of manifests can manage repositories of several organizations.
 
-Exactly one actor type field must be specified per entry. Names are automatically resolved to numeric IDs — see [Ruleset Identity Resolution](../../internals/ruleset-identity-resolution/) for details.
+Exactly one actor type field must be specified per entry. Names are automatically resolved to numeric IDs — see [Ruleset Identity Resolution](../../internals/ruleset-identity-resolution/) for details. `plan` resolves them, and stops when GitHub does not have a name.
 
 ### Reading the bypass actors
 
@@ -185,7 +188,17 @@ conditions:
       - "refs/heads/sandbox/*"
 ```
 
-Special values: `~DEFAULT_BRANCH` matches the repository's default branch, `~ALL` matches all branches/tags.
+`ref_name` with at least one `include` pattern is required in `conditions`. To keep the refs a ruleset has on GitHub, leave `conditions` out.
+
+A pattern is a full ref: `refs/heads/...` in a branch ruleset, `refs/tags/...` in a tag ruleset. GitHub does not accept a bare name such as `main` or `v*`. Special values: `~DEFAULT_BRANCH` matches the repository's default branch, `~ALL` matches all branches/tags.
+
+## What fits the target
+
+GitHub refuses some settings for the `target` of a ruleset. `validate` checks them when the manifest sets `target`; `plan` checks them against the target on GitHub when it does not.
+
+- A tag ruleset takes no `pull_request` rule and no `bypass_mode: pull_request`, and only `refs/tags/...` patterns. A branch ruleset takes only `refs/heads/...` patterns.
+- When `target` changes, what the manifest leaves out is kept and has to fit the new target too. For example, to turn a branch ruleset with a `pull_request` rule into a tag ruleset, set `pull_request: false` and new `conditions`; `plan` says what is in the way.
+- gh-infra does not manage the rules of a push ruleset. It can change the `enforcement` and `bypass_actors` of one that exists on GitHub, but not its `target`, and `conditions` or a branch or tag rule in the manifest is an error.
 
 ## Rules
 
@@ -227,6 +240,8 @@ rules:
 | `do_not_enforce_on_create` | bool | Allow a branch or tag to be created when its commit has not passed the checks |
 | `contexts[].context` | string | Name of the required status check |
 | `contexts[].app` | string | *(optional)* GitHub App slug that must provide this check. Omit to accept any provider |
+
+`plan` shows a check with its app, as in `ci/test (app: github-actions)`. An app on GitHub that this ruleset's `contexts` do not name is shown by its ID, as in `ci/test (app: id:15368)`.
 
 GitHub requires both `contexts` and `strict_required_status_checks_policy`. When the rule is created, the ones you leave out are sent as no checks and `false`; `do_not_enforce_on_create` left out is not sent, and GitHub enforces the checks on creation. On an existing rule, leaving out any of them keeps the current value. Set `required_status_checks: false` to remove the rule.
 

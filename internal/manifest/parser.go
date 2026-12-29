@@ -57,8 +57,6 @@ func (o ParseOptions) resolver() *SourceResolver {
 
 // localDeps returns the local files and directories that files read when
 // resolved: local source: paths and patch file paths, absolute and cleaned.
-// It mirrors ResolveFiles, which reads patches only for entries with a
-// source: and no content:.
 func localDeps(files []FileEntry, yamlDir string) []string {
 	abs := func(p string) string {
 		if !filepath.IsAbs(p) {
@@ -68,10 +66,7 @@ func localDeps(files []FileEntry, yamlDir string) []string {
 	}
 	var deps []string
 	for _, f := range files {
-		if f.Source == "" || f.Content != "" {
-			continue
-		}
-		if !strings.HasPrefix(f.Source, githubScheme) {
+		if f.Source != "" && !strings.HasPrefix(f.Source, githubScheme) {
 			deps = append(deps, abs(f.Source))
 		}
 		for _, p := range f.Patches {
@@ -170,6 +165,21 @@ func splitDocuments(data []byte) [][]byte {
 		docs = append(docs, part)
 	}
 	return docs
+}
+
+// CheckRepositories reads a Repository or RepositorySet, the document docIndex
+// (from 0) of the manifest file data, as ParseAll does, and returns the error
+// ParseAll would, without the file's name.
+func CheckRepositories(data []byte, docIndex int) error {
+	docs := splitDocuments(data)
+	if docIndex >= len(docs) {
+		return fmt.Errorf("document %d of the file cannot be found", docIndex+1)
+	}
+	_, err := parseDocument(docs[docIndex], "", docIndex+1, ParseOptions{})
+	if inner := errors.Unwrap(err); inner != nil {
+		return inner
+	}
+	return err
 }
 
 // parseDocument parses a single YAML document within a file.
@@ -346,6 +356,7 @@ func parseFile(ctx context.Context, data []byte, path string, resolver *SourceRe
 	fs := &FileSet{
 		APIVersion: f.APIVersion,
 		Kind:       KindFileSet,
+		SourcePath: path,
 		Metadata:   FileSetMetadata{Name: f.Metadata.Name, Owner: f.Metadata.Owner},
 		Spec: FileSetSpec{
 			Repositories:  []FileSetRepository{{Name: f.Metadata.Name}},
@@ -368,7 +379,7 @@ func parseFile(ctx context.Context, data []byte, path string, resolver *SourceRe
 	setOrigins(fs.Spec.Files, false)
 	resolved, err := resolver.ResolveFiles(ctx, fs.Spec.Files, filepath.Dir(path))
 	if err != nil {
-		return nil, nil, nil, fmt.Errorf("%s: %w", path, err)
+		return nil, nil, nil, fmt.Errorf("%s: File %q: %w", path, f.Metadata.FullName(), err)
 	}
 	fs.Spec.Files = resolved
 	if err := checkFilePaths(fs.Spec.Files); err != nil {
@@ -388,6 +399,7 @@ func parseFileSet(ctx context.Context, data []byte, path string, resolver *Sourc
 	if err := yaml.NewDecoder(bytes.NewReader(data), yaml.DisallowUnknownField()).Decode(&fs); err != nil {
 		return nil, nil, nil, fmt.Errorf("parse FileSet in %s: %w", path, err)
 	}
+	fs.SourcePath = path
 
 	if err := fs.Validate(); err != nil {
 		return nil, nil, nil, fmt.Errorf("%s: %w", path, err)
@@ -402,7 +414,7 @@ func parseFileSet(ctx context.Context, data []byte, path string, resolver *Sourc
 	setOrigins(fs.Spec.Files, false)
 	resolved, err := resolver.ResolveFiles(ctx, fs.Spec.Files, filepath.Dir(path))
 	if err != nil {
-		return nil, nil, nil, fmt.Errorf("%s: %w", path, err)
+		return nil, nil, nil, fmt.Errorf("%s: FileSet %q: %w", path, fs.Identity(), err)
 	}
 	fs.Spec.Files = resolved
 	if err := checkFilePaths(fs.Spec.Files); err != nil {
@@ -416,24 +428,12 @@ func parseFileSet(ctx context.Context, data []byte, path string, resolver *Sourc
 		if len(repo.Overrides) == 0 {
 			continue
 		}
-		// Each override is resolved on its own, so one whose directory has
-		// no files is not lost without a word.
-		var resolvedOverrides []FileEntry
 		setOrigins(repo.Overrides, true)
-		for _, o := range repo.Overrides {
-			r, err := resolver.ResolveFiles(ctx, []FileEntry{o}, filepath.Dir(path))
-			if err != nil {
-				return nil, nil, nil, fmt.Errorf("%s: resolve overrides for %s: %w", path, repo.Name, err)
-			}
-			if len(r) == 0 {
-				return nil, nil, nil, fmt.Errorf("%s: override %s for %s: source %s has no files", path, o.Path, repo.Name, o.Source)
-			}
-			resolvedOverrides = append(resolvedOverrides, r...)
+		resolved, err := resolver.ResolveFiles(ctx, repo.Overrides, filepath.Dir(path))
+		if err != nil {
+			return nil, nil, nil, fmt.Errorf("%s: FileSet %q: resolve overrides for %s: %w", path, fs.Identity(), repo.Name, err)
 		}
-		if err := checkDuplicatePaths(resolvedOverrides); err != nil {
-			return nil, nil, nil, fmt.Errorf("%s: resolve overrides for %s: %w", path, repo.Name, err)
-		}
-		fs.Spec.Repositories[i].Overrides = resolvedOverrides
+		fs.Spec.Repositories[i].Overrides = resolved
 	}
 	// With github:// sources left unresolved (SkipRemoteSources), entries
 	// and overrides cannot be matched; the manifest is parsed again with
@@ -544,6 +544,12 @@ func expandDir(srcDir, destPrefix string) ([]FileEntry, error) {
 		return nil
 	})
 	return entries, err
+}
+
+// Merge returns the spec of an entry of the set: the entry's own over the
+// defaults.
+func (d *RepositorySetDefaults) Merge(entry RepositorySpec) RepositorySpec {
+	return mergeSpecs(d, entry)
 }
 
 // mergeSpecs merges defaults with per-repo overrides. Per-repo values take precedence.
@@ -911,11 +917,13 @@ func mergeLabels(base, override []Label) []Label {
 func mergeBranchProtection(base, override []BranchProtection) []BranchProtection {
 	return mergeByKeyWith(base, override,
 		func(bp BranchProtection) string { return bp.Pattern },
-		mergeBranchProtectionEntry,
+		MergeBranchProtection,
 	)
 }
 
-func mergeBranchProtectionEntry(base, override BranchProtection) BranchProtection {
+// MergeBranchProtection returns the branch protection rule of an entry of a
+// set over the defaults' for the same pattern.
+func MergeBranchProtection(base, override BranchProtection) BranchProtection {
 	result := base
 	if override.RequiredReviews != nil {
 		result.RequiredReviews = override.RequiredReviews
@@ -982,11 +990,13 @@ func mergeVariables(base, override []Variable) []Variable {
 func mergeEnvironments(base, override []Environment) []Environment {
 	return mergeByKeyWith(base, override,
 		func(e Environment) string { return strings.ToLower(e.Name) },
-		mergeEnvironmentEntry,
+		MergeEnvironment,
 	)
 }
 
-func mergeEnvironmentEntry(base, override Environment) Environment {
+// MergeEnvironment returns the environment of an entry of a set over the
+// defaults' of the same name.
+func MergeEnvironment(base, override Environment) Environment {
 	result := base
 	result.Name = override.Name
 	if override.WaitTimer != nil {

@@ -49,6 +49,10 @@ type Document struct {
 	Warnings      []Message     `json:"warnings"`
 	Errors        []Message     `json:"errors"`
 
+	// Interrupted is set when apply was interrupted: the changes it did not
+	// get to are not_applied.
+	Interrupted bool `json:"interrupted,omitempty"`
+
 	// ChangedSince is set when --changed-since selected what to plan, so
 	// "nothing was planned" can be told from "planned, no changes".
 	ChangedSince *ChangedSince `json:"changed_since,omitempty"`
@@ -65,8 +69,8 @@ type ChangedSince struct {
 	Total    int    `json:"total"`
 }
 
-// Summary counts the entries in Document.Changes. Applied, Failed and
-// Skipped are set only by apply.
+// Summary counts the entries in Document.Changes. Applied, Failed,
+// Skipped and NotApplied are set only by apply.
 type Summary struct {
 	Create  int  `json:"create"`
 	Update  int  `json:"update"`
@@ -74,6 +78,9 @@ type Summary struct {
 	Applied *int `json:"applied,omitempty"`
 	Failed  *int `json:"failed,omitempty"`
 	Skipped *int `json:"skipped,omitempty"`
+	// NotApplied counts the changes not tried because an earlier change to
+	// their repository failed, or the run was interrupted.
+	NotApplied *int `json:"not_applied,omitempty"`
 }
 
 // ChangeEntry is one planned change: a repository setting, a grouped
@@ -133,9 +140,10 @@ type Message struct {
 
 // Apply statuses.
 const (
-	statusApplied = "applied"
-	statusFailed  = "failed"
-	statusSkipped = "skipped"
+	statusApplied    = "applied"
+	statusFailed     = "failed"
+	statusSkipped    = "skipped"
+	statusNotApplied = "not_applied"
 )
 
 // fileResource is the resource name of file changes in a Document.
@@ -154,6 +162,10 @@ func (d Document) Write(w io.Writer) error {
 
 // PlanDocument builds the plan document from a plan result.
 func (r *PlanResult) PlanDocument(showDiff bool) Document {
+	return r.document(showDiff, apiUsage(r.runner))
+}
+
+func (r *PlanResult) document(showDiff bool, usage *APIUsage) Document {
 	doc := Document{
 		FormatVersion: documentFormatVersion,
 		Command:       "plan",
@@ -161,7 +173,7 @@ func (r *PlanResult) PlanDocument(showDiff bool) Document {
 		Warnings:      []Message{},
 		Errors:        []Message{},
 		ChangedSince:  r.ChangedSince,
-		API:           apiUsage(r.runner),
+		API:           usage,
 	}
 
 	for _, w := range r.Warnings {
@@ -209,8 +221,14 @@ func (r *PlanResult) PlanDocument(showDiff bool) Document {
 // ApplyDocument builds the apply document: the plan document with the result
 // of each change.
 func (r *PlanResult) ApplyDocument(applied *ApplyOutcome) Document {
-	doc := r.PlanDocument(false)
+	interrupted := applied != nil && applied.Interrupted
+	usage := apiUsage
+	if interrupted {
+		usage = apiCalls
+	}
+	doc := r.document(false, usage(r.runner))
 	doc.Command = "apply"
+	doc.Interrupted = interrupted
 
 	if applied != nil {
 		repoResults := applied.RepoResults
@@ -239,7 +257,7 @@ func (r *PlanResult) ApplyDocument(applied *ApplyOutcome) Document {
 		}
 	}
 
-	var nApplied, nFailed, nSkipped int
+	var nApplied, nFailed, nSkipped, nNotApplied int
 	for _, c := range doc.Changes {
 		switch c.Status {
 		case statusApplied:
@@ -248,11 +266,14 @@ func (r *PlanResult) ApplyDocument(applied *ApplyOutcome) Document {
 			nFailed++
 		case statusSkipped:
 			nSkipped++
+		case statusNotApplied:
+			nNotApplied++
 		}
 	}
 	doc.Summary.Applied = &nApplied
 	doc.Summary.Failed = &nFailed
 	doc.Summary.Skipped = &nSkipped
+	doc.Summary.NotApplied = &nNotApplied
 	return doc
 }
 
@@ -279,6 +300,9 @@ func (r *PlanResult) planEntries(showDiff bool) []planEntry {
 
 func setStatus(c *ChangeEntry, err error, skipped bool) {
 	switch {
+	case isNotApplied(err):
+		c.Status = statusNotApplied
+		c.Error = err.Error()
 	case err != nil:
 		c.Status = statusFailed
 		c.Error = err.Error()

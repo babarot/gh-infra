@@ -23,7 +23,7 @@ Every command follows this skeleton (adapt, don't rearrange):
 7. **`tracker.PrintErrors()`** — renders per-target error blocks. See the table below for the one exception.
 8. **`p.Separator()`** — before body output.
 9. **Body output** — plan table, apply results, YAML dump, or import plan.
-10. **Summary / Message** — `p.Summary(...)` on success; `p.Message(...)` for no-op terminal states. Distinguish "no changes" from "no changes because some targets were skipped" (see below).
+10. **Summary / Message** — `p.Summary(...)` on success; `p.Message(...)` for no-op terminal states. Distinguish "no changes" from "no changes because some targets were skipped" (see below). `apply` prints its body and summary (`Apply interrupted: ...`) after an interrupt too, with a result for every change (ADR-025); the other commands print none, since they changed nothing on GitHub.
 
 ## Error reporting discipline
 
@@ -81,8 +81,8 @@ however it likes. The terminal-width budget for wrapping is
 `termWidth * errorReportWidthRatio / 100` (currently 85%), leaving a right margin.
 
 Both `Printer.ErrorReport` (block form for plan/import/import --into) and
-`Printer.PrintResult` with `IconError` (tabular form for apply) route through
-this primitive. Any new rendering path that emits error detail must do the
+`Printer.PrintResult` with `IconError` or `IconNotApplied` (tabular form for
+apply) route through this primitive. Any new rendering path that emits error detail must do the
 same — do not open-code a `strings.ReplaceAll(detail, "\n", ...)` or call
 `wrapByWords` directly. That is how the apply command silently shipped
 un-wrapped error output for long API messages until a round-trip audit caught

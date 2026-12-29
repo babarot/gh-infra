@@ -151,56 +151,131 @@ func TestApplyVisibility(t *testing.T) {
 	}
 }
 
+// The whole list of topics goes to GitHub in one request, and it is the one the
+// plan showed, not one made again from the manifest or from GitHub.
 func TestApplyTopics(t *testing.T) {
-	mock := &gh.MockRunner{
-		Responses: map[string][]byte{
-			"repo view myorg/myrepo --json repositoryTopics --jq .repositoryTopics // [] | .[].name": []byte("old-topic\nkeep-topic\n"),
-		},
+	const put = "api repos/myorg/myrepo/topics --method PUT --header Content-Type: application/json --input -"
+	for _, tt := range []struct {
+		name     string
+		newValue any
+		wantBody string // none: the change fails and nothing is sent
+	}{
+		{"replaced", []string{"keep-topic", "new-topic"}, `{"names":["keep-topic","new-topic"]}`},
+		{"cleared", []string{}, `{"names":[]}`},
+		{"cleared, nil", []string(nil), `{"names":[]}`},
+		{"not a list", "go", ""},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			mock := &gh.MockRunner{}
+			repo := newTestRepo("myorg", "myrepo")
+			repo.Spec.Topics = []string{"not-in-the-plan"}
+			changes := []Change{{Type: ChangeUpdate, Resource: "Repository", Name: "myorg/myrepo", Field: "topics",
+				OldValue: []string{"keep-topic", "old-topic"}, NewValue: tt.newValue}}
+
+			err := NewProcessor(mock, nil).Apply(context.Background(), changes, []*manifest.Repository{repo}, noopProgressReporter{})[0].Err
+			if tt.wantBody == "" {
+				if err == nil || len(mock.Called) != 0 {
+					t.Errorf("err = %v, commands = %q, want an error and no command", err, mock.Called)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(mock.Called) != 1 || strings.Join(mock.Called[0], " ") != put {
+				t.Fatalf("commands = %q, want only %q", mock.Called, put)
+			}
+			if got := string(mock.CalledStdin[0]); got != tt.wantBody {
+				t.Errorf("body = %s, want %s", got, tt.wantBody)
+			}
+		})
 	}
-	proc := NewProcessor(mock, nil)
+}
 
-	repo := newTestRepo("myorg", "myrepo")
-	repo.Spec.Topics = []string{"keep-topic", "new-topic"}
-
-	changes := []Change{
-		{
-			Type:     ChangeUpdate,
-			Resource: "Repository",
-			Name:     "myorg/myrepo",
-			Field:    "topics",
-		},
-	}
-
-	results := proc.Apply(context.Background(), changes, []*manifest.Repository{repo}, noopProgressReporter{})
-	if results[0].Err != nil {
-		t.Fatalf("unexpected error: %v", results[0].Err)
-	}
-
-	// Expect: view call, remove old-topic, add new-topic
-	// (keep-topic should not be touched)
-	var removeCalls, addCalls []string
-	for _, call := range mock.Called {
-		joined := strings.Join(call, " ")
-		if strings.Contains(joined, "--remove-topic") {
-			removeCalls = append(removeCalls, joined)
+// A create sets all topics in one request too, and sends none for no topics.
+func TestCreateRepo_Topics(t *testing.T) {
+	for _, tt := range []struct {
+		topics []string
+		want   []string
+	}{
+		{[]string{"go", "cli"}, []string{`{"names":["go","cli"]}`}},
+		{nil, nil},
+		{[]string{}, nil},
+	} {
+		mock := &gh.MockRunner{}
+		repo := newTestRepo("myorg", "myrepo")
+		repo.Spec.Topics = tt.topics
+		changes := []Change{{Type: ChangeCreate, Resource: "Repository", Name: "myorg/myrepo", Field: "repository", NewValue: "myorg/myrepo"}}
+		if err := NewProcessor(mock, nil).Apply(context.Background(), changes, []*manifest.Repository{repo}, noopProgressReporter{})[0].Err; err != nil {
+			t.Fatal(err)
 		}
-		if strings.Contains(joined, "--add-topic") {
-			addCalls = append(addCalls, joined)
+		var got []string
+		for i, c := range mock.Called {
+			if cmd := strings.Join(c, " "); strings.Contains(cmd, "topic") {
+				got = append(got, string(mock.CalledStdin[i]))
+			}
+		}
+		if !slices.Equal(got, tt.want) {
+			t.Errorf("topics %q: bodies = %q, want %q", tt.topics, got, tt.want)
 		}
 	}
+}
 
-	if len(removeCalls) != 1 {
-		t.Fatalf("expected 1 remove-topic call, got %d: %v", len(removeCalls), removeCalls)
+// GitHub can answer 200 and save another value, as it did for has_pull_requests
+// sent as a string (seen 2026-12). Its answer has the value it saved.
+func TestApplyPullRequestSettings_NotSaved(t *testing.T) {
+	const patch = "api repos/myorg/myrepo --method PATCH --header Content-Type: application/json --input -"
+	for _, tt := range []struct {
+		field    string
+		newValue any
+		resp     string
+		wantErr  string
+	}{
+		{"pull_requests", false, `{"has_pull_requests":false,"pull_request_creation_policy":"all"}`, ""},
+		{"pull_requests", false, `{"has_pull_requests":true}`,
+			"update myorg/myrepo has_pull_requests: applied has_pull_requests=false but GitHub reports has_pull_requests=true (setting may not be supported for this repository configuration)"},
+		{"pull_requests.creation", "collaborators_only", `{"has_pull_requests":true,"pull_request_creation_policy":"collaborators_only"}`, ""},
+		{"pull_requests.creation", "collaborators_only", `{"pull_request_creation_policy":"all"}`,
+			"update myorg/myrepo pull_request_creation_policy: applied pull_request_creation_policy=collaborators_only but GitHub reports pull_request_creation_policy=all (setting may not be supported for this repository configuration)"},
+		// A server without the settings leaves them out of its answer.
+		{"pull_requests.creation", "collaborators_only", `{"name":"myrepo"}`, ""},
+	} {
+		mock := &gh.MockRunner{Responses: map[string][]byte{patch: []byte(tt.resp)}}
+		changes := []Change{{Type: ChangeUpdate, Resource: "Repository", Name: "myorg/myrepo", Field: tt.field, NewValue: tt.newValue}}
+		got := ""
+		if err := NewProcessor(mock, nil).Apply(context.Background(), changes, []*manifest.Repository{newTestRepo("myorg", "myrepo")}, noopProgressReporter{})[0].Err; err != nil {
+			got = err.Error()
+		}
+		if got != tt.wantErr {
+			t.Errorf("%s, answer %s: err = %q, want %q", tt.field, tt.resp, got, tt.wantErr)
+		}
 	}
-	if !strings.Contains(removeCalls[0], "old-topic") {
-		t.Errorf("expected remove old-topic, got %s", removeCalls[0])
-	}
+}
 
-	if len(addCalls) != 1 {
-		t.Fatalf("expected 1 add-topic call, got %d: %v", len(addCalls), addCalls)
-	}
-	if !strings.Contains(addCalls[0], "new-topic") {
-		t.Errorf("expected add new-topic, got %s", addCalls[0])
+// The pull request settings go to GitHub in their own JSON types: gh api -f
+// would send a boolean as a string.
+func TestApplyPullRequestSettings(t *testing.T) {
+	for _, tt := range []struct {
+		field    string
+		newValue any
+		wantBody string
+	}{
+		{"pull_requests", true, `{"has_pull_requests":true}`},
+		{"pull_requests", false, `{"has_pull_requests":false}`},
+		{"pull_requests.creation", "collaborators_only", `{"pull_request_creation_policy":"collaborators_only"}`},
+	} {
+		mock := &gh.MockRunner{}
+		changes := []Change{{Type: ChangeUpdate, Resource: "Repository", Name: "myorg/myrepo", Field: tt.field, NewValue: tt.newValue}}
+		if err := NewProcessor(mock, nil).Apply(context.Background(), changes, []*manifest.Repository{newTestRepo("myorg", "myrepo")}, noopProgressReporter{})[0].Err; err != nil {
+			t.Fatal(err)
+		}
+		const patch = "api repos/myorg/myrepo --method PATCH --header Content-Type: application/json --input -"
+		if len(mock.Called) != 1 || strings.Join(mock.Called[0], " ") != patch {
+			t.Fatalf("%s: commands = %q, want only %q", tt.field, mock.Called, patch)
+		}
+		if got := string(mock.CalledStdin[0]); got != tt.wantBody {
+			t.Errorf("%s: body = %s, want %s", tt.field, got, tt.wantBody)
+		}
 	}
 }
 
@@ -808,10 +883,8 @@ func TestUpdateRepoField(t *testing.T) {
 	if len(mock.Called) != 1 {
 		t.Fatalf("expected 1 call, got %d", len(mock.Called))
 	}
-	args := mock.Called[0]
-	expected := []string{"api", "repos/myorg/myrepo", "--method", "PATCH", "-f", "merge_commit_title=PR_TITLE"}
-	if strings.Join(args, " ") != strings.Join(expected, " ") {
-		t.Errorf("args: got %v, want %v", args, expected)
+	if got, want := string(mock.CalledStdin[0]), `{"merge_commit_title":"PR_TITLE"}`; got != want {
+		t.Errorf("body = %s, want %s", got, want)
 	}
 }
 
@@ -890,12 +963,9 @@ func TestApplyRuleset_Create(t *testing.T) {
 }
 
 func TestApplyRuleset_Update(t *testing.T) {
-	// Mock returns list of rulesets for ID resolution
-	listResp := `[{"id":42,"name":"protect-main","target":"branch","source_type":"Repository"}]`
 	getResp := `{"id":42,"name":"protect-main","target":"branch","enforcement":"active","node_id":"X","bypass_actors":[],"rules":[{"type":"deletion"}]}`
 	mock := &gh.MockRunner{
 		Responses: map[string][]byte{
-			"api repos/myorg/myrepo/rulesets":    []byte(listResp),
 			"api repos/myorg/myrepo/rulesets/42": []byte(getResp),
 		},
 	}
@@ -919,6 +989,7 @@ func TestApplyRuleset_Update(t *testing.T) {
 			Field:    "enforcement",
 			OldValue: "active",
 			NewValue: "evaluate",
+			ObjectID: 42,
 		},
 	}
 
@@ -959,9 +1030,6 @@ func TestApplyRuleset_Update(t *testing.T) {
 
 func TestApplyRuleset_UpdateFailsWhenCurrentCannotBeRead(t *testing.T) {
 	mock := &gh.MockRunner{
-		Responses: map[string][]byte{
-			"api repos/o/r/rulesets": []byte(`[{"id":42,"name":"main","target":"branch","source_type":"Repository"}]`),
-		},
 		Errors: map[string]error{
 			"api repos/o/r/rulesets/42": fmt.Errorf("%w: boom", gh.ErrNotFound),
 		},
@@ -969,7 +1037,7 @@ func TestApplyRuleset_UpdateFailsWhenCurrentCannotBeRead(t *testing.T) {
 	proc := NewProcessor(mock, nil)
 	repo := newTestRepo("o", "r")
 	repo.Spec.Rulesets = []manifest.Ruleset{{Name: "main", Enforcement: manifest.Ptr("active")}}
-	results := proc.Apply(context.Background(), []Change{{Type: ChangeUpdate, Resource: "Ruleset[main]", Name: "o/r", Field: "ruleset"}},
+	results := proc.Apply(context.Background(), []Change{{Type: ChangeUpdate, Resource: "Ruleset[main]", Name: "o/r", Field: "ruleset", ObjectID: 42}},
 		[]*manifest.Repository{repo}, noopProgressReporter{})
 	if len(results) != 1 || results[0].Err == nil {
 		t.Fatalf("expected the update to fail, got %+v", results)
@@ -978,16 +1046,6 @@ func TestApplyRuleset_UpdateFailsWhenCurrentCannotBeRead(t *testing.T) {
 		if strings.Contains(strings.Join(call, " "), "PUT") {
 			t.Fatal("must not PUT without the current ruleset")
 		}
-	}
-}
-
-func TestResolveRulesetID_NameOnlySkipsOrgRulesets(t *testing.T) {
-	listResp := `[{"id":1,"name":"main","target":"branch","source_type":"Organization"},{"id":2,"name":"main","target":"tag","source_type":"Repository"}]`
-	mock := &gh.MockRunner{Responses: map[string][]byte{"api repos/o/r/rulesets": []byte(listResp)}}
-	proc := NewProcessor(mock, nil)
-	id, err := proc.resolveRulesetID(context.Background(), rulesetLookup{Repo: "o/r", RulesetName: "main"})
-	if err != nil || id != 2 {
-		t.Fatalf("id = %d, err = %v; want the repository tag ruleset 2", id, err)
 	}
 }
 
@@ -1190,50 +1248,6 @@ func TestBuildRulesetPayload_UpdateWithoutParameters(t *testing.T) {
 				t.Fatalf("update rule should not contain parameters: %#v", rules[0])
 			}
 		})
-	}
-}
-
-func TestResolveRulesetID_Ambiguous(t *testing.T) {
-	listResp := `[{"id":1,"name":"dup","target":"branch"},{"id":2,"name":"dup","target":"branch"}]`
-	mock := &gh.MockRunner{
-		Responses: map[string][]byte{
-			"api repos/o/r/rulesets": []byte(listResp),
-		},
-	}
-	proc := NewProcessor(mock, nil)
-
-	_, err := proc.resolveRulesetID(context.Background(), rulesetLookup{
-		Repo:        "o/r",
-		RulesetName: "dup",
-		Target:      "branch",
-	})
-	if err == nil {
-		t.Fatal("expected error for ambiguous rulesets")
-	}
-	if !strings.Contains(err.Error(), "multiple") {
-		t.Errorf("expected 'multiple' in error, got: %v", err)
-	}
-}
-
-func TestResolveRulesetID_NotFound(t *testing.T) {
-	listResp := `[{"id":1,"name":"other","target":"branch"}]`
-	mock := &gh.MockRunner{
-		Responses: map[string][]byte{
-			"api repos/o/r/rulesets": []byte(listResp),
-		},
-	}
-	proc := NewProcessor(mock, nil)
-
-	_, err := proc.resolveRulesetID(context.Background(), rulesetLookup{
-		Repo:        "o/r",
-		RulesetName: "missing",
-		Target:      "branch",
-	})
-	if err == nil {
-		t.Fatal("expected error for missing ruleset")
-	}
-	if !strings.Contains(err.Error(), "not found") {
-		t.Errorf("expected 'not found' in error, got: %v", err)
 	}
 }
 

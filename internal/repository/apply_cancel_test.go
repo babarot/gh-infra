@@ -61,7 +61,7 @@ func TestApply_StopsWhenCanceled(t *testing.T) {
 	if len(runner.calls) != 1 {
 		t.Errorf("gh calls = %q, want only the first", runner.calls)
 	}
-	if len(results) != 1 {
-		t.Errorf("results = %d, want 1: changes after the cancel are left unapplied, not failed", len(results))
+	if len(results) != 3 || !results[1].NotApplied() || !results[2].NotApplied() {
+		t.Errorf("results = %+v, want the changes after the cancel as not applied", results)
 	}
 }

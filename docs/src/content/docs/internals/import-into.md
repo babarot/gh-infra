@@ -101,8 +101,10 @@ In this case:
 Typical examples:
 
 - `github://` source
+- a path that is no readable file on GitHub: a submodule, a directory, a symlink that leads to no file, or a symlink to a file of 1 MB or more
+- a template that cannot be rendered
 - directory-expanded patch target that cannot be reconstructed
-- a file of an override whose `files` entry has patches, when GitHub matches the content before those patches: the override cannot remove them
+- a file of an override whose `files` entry has patches, when GitHub matches the content before those patches: `import` does not write the `patches: []` that would drop them
 - inline content of one repository, or a file of a directory source, whose remote content cannot be safely mapped back to the template or has `<%` in it: there is no place for a patch
 - inline content, or a patch, that the manifest would not hold correctly (see below), when no other write mode is left
 
@@ -126,9 +128,26 @@ An edit of a manifest is made in memory and read back before it is used. The res
 
 Otherwise the edit is dropped, with a reason that names where the result differs. The repository settings are first written together. When that is refused, each key of `spec` is written on its own, and the ones that are refused become warnings in the plan. A write mode of a file whose edit is refused is no longer offered. A change that loses its default mode falls back to `skip`, never to another mode, since writing a shared source affects other repositories.
 
-Inline content is replaced in the bytes of the file, so only the new content is read back. Content with an anchor that an alias reads is not edited, since the edit would change what is read there too.
+Inline content is replaced in the bytes of the file, so only the new content is read back, and every other document must be byte for byte as it was. Content with an anchor that an alias reads is not edited, since the edit would change what is read there too.
 
 All of this happens before the plan is printed. When the changes are applied, every edit is made before the first file is written, so an edit that fails then leaves all files as they were.
+
+For an entry of a `RepositorySet`, the edited document must also be valid as a manifest. An entry cannot drop every setting of the defaults, so a value that is right for GitHub can be ruled out by one of the defaults (`actions.selected_actions` with `allowed_actions: all`). Such a setting is left out in the same way.
+
+## Entries of a RepositorySet
+
+What an entry should say is worked out from three values of each setting: the defaults', the entry's and GitHub's.
+
+| Situation | The entry |
+|---|---|
+| The entry merged over the defaults is what GitHub has | left as it is |
+| Neither the defaults nor the entry has the setting, and GitHub has it off or empty | left as it is |
+| The defaults give what GitHub has | loses its own value |
+| Otherwise | gets GitHub's value, `false`, `""` and `[]` included |
+
+For lists with a key (`rulesets`, `actions_policies`, `labels`, `autolinks`), this is decided for each item. An item counts as what GitHub has when `plan` would show no change for it, so a ruleset is not copied into the entry because GitHub returns fields the defaults leave out. For rulesets and Actions policies, import runs the comparison of `plan` itself.
+
+An item the entry already has is removed only when the defaults hold all that GitHub has. The comparison of `plan` is not enough there: the entry may declare a rule that the defaults do not mention, and the declaration would be lost.
 
 ## Template-Backed File Import
 

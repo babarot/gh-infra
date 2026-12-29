@@ -148,6 +148,7 @@ The default action depends on the file shape:
 | Files whose remote content cannot be safely written back (see [Template-backed Files](#template-backed-files)) | `patch` where the rows above say `patch`, otherwise `skip` | `patch`, `skip` |
 | The same, where `patch` is not possible either: a file of a directory source, or inline content that one repository receives and without `patches:` | skipped in plan | not shown in viewer |
 | `github://` source | skipped in plan | not shown in viewer |
+| Path that is not a readable file on GitHub (a submodule, a directory, a symlink that leads to no file or to one of 1 MB or more) | skipped in plan | not shown in viewer |
 
 This is especially useful for shared content:
 
@@ -227,7 +228,19 @@ For implementation details and exact safety rules, see [Import Into Manifests](.
 
 #### RepositorySet entries
 
-For a `RepositorySet` entry, import writes only what differs from `defaults.spec`. When the repository has none of a collection that the defaults have (`labels`, `rulesets`, `branch_protection`, `variables`, `topics`, `milestones`, `environments`), import writes it as `[]` so the entry does not inherit the defaults:
+For a `RepositorySet` entry, import compares the entry merged over `defaults.spec` with GitHub, and writes only what differs. A setting that the defaults turn on and GitHub has off is written as `false`, and an empty text as `""`. A value of the entry that is out of date is removed when the defaults already give what GitHub has. The plan shows the merged values, before and after:
+
+```
+  ~ my-org/my-cli (repos/set.yaml)                          will be updated
+      ~ description    A CLI → ""
+      ~ features.wiki  true  → false
+```
+
+An entry that already gives what GitHub has is left as it is, even where it repeats the defaults.
+
+Rulesets, Actions policies and labels are compared as `plan` compares them: only what the manifest writes. When the defaults declare a ruleset and someone adds a rule to it on GitHub that the defaults do not mention, `plan` shows no change, and import does not write the rule. It stays on GitHub, and `apply` does not remove it. To have it in the manifest, add it by hand: to the ruleset in the defaults, or, for this repository only, as a full copy of the ruleset with the rule in the entry (an entry [replaces the whole ruleset](../../resources/repository-set/defaults/#rulesets)).
+
+When the repository has none of a collection that the defaults have (`labels`, `rulesets`, `branch_protection`, `variables`, `topics`, `milestones`, `environments`), import writes it as `[]` so the entry does not inherit the defaults:
 
 ```
   ~ my-org/my-cli
@@ -241,7 +254,17 @@ An entry cannot drop single default items. When the repository has only some of 
       ⚠ labels      in defaults but not on GitHub: kind/docs (an entry cannot drop default items, so plan will create them)
 ```
 
-The same goes for a branch that does not require pull requests while the defaults set `required_reviews` for it: any value of `required_reviews` [requires them](../../resources/repository/branch-protection/#requiring-pull-requests), so an entry cannot take it back, and import shows a warning for `branch_protection.<pattern>`. When only `dismiss_stale_reviews: true` or `require_code_owner_reviews: true` of the defaults requires them, import writes `false` in the entry.
+The same goes for a branch that does not require pull requests while the defaults set `required_reviews` for it: any value of `required_reviews` [requires them](../../resources/repository/branch-protection/#requiring-pull-requests), so an entry cannot take it back, and import shows a warning for `branch_protection.<pattern>`. When only `dismiss_stale_reviews: true` or `require_code_owner_reviews: true` of the defaults requires them, import writes `false` in the entry. In the same way, an entry cannot drop these settings of the defaults, and import shows a warning:
+
+| The defaults set | GitHub has |
+|---|---|
+| `require_status_checks` of a branch | a protected branch that requires no status checks |
+| `pages` | no site |
+| `actions.selected_actions` | `allowed_actions` other than `selected` |
+| `actions.fork_pr_approval` | a private repository |
+| `actions.fork_pr_workflows` | a public repository |
+
+An entry's `[]` is removed when GitHub has what the defaults give (`[] → (defaults)`). It stays, with a warning, when GitHub has some items but not all of the defaults'.
 
 ### What Gets Skipped
 
@@ -256,7 +279,7 @@ Skipped files are shown in the plan output with a warning icon and the skip reas
 
 ### Repositories That Cannot Be Read
 
-A file that does not exist on GitHub has nothing to import. When a repository, or a file of it, cannot be read for another reason (no permission for the repository or its contents, a server error, a rate limit that resets too late), the repository is reported as an error and left out: none of its settings or files are written, and the other repositories are still imported. The run ends with `Some repositories were skipped due to errors above.` when nothing else changed. An invalid token (401), or a 403 when reading a repository's settings, stops the import before anything is written.
+A file that does not exist on GitHub has nothing to import. When a repository, or a file of it, cannot be read for another reason (no permission for the repository or its contents, a server error, a rate limit that resets too late), the repository is reported as an error and left out: none of its settings or files are written, and the other repositories are still imported. A path that is no readable file on GitHub, such as a submodule, is only skipped with the reason. The run ends with `Some repositories were skipped due to errors above.` when nothing else changed. An invalid token (401), or a 403 when reading a repository's settings, stops the import before anything is written.
 
 A list, the Actions settings or a setting read on its own that cannot be read (a 403, 404 or 422, or a response that does not parse) is not read as none or at its default. `import` leaves it out of the YAML and says so on stderr, after the progress and before the YAML:
 
@@ -281,15 +304,15 @@ Before `import --into` writes a manifest, it reads the edited file back and chec
 ```console
   ~ owner/repo (repos/owner/repo.yaml)  will be updated
       ~ description  old → new
-      ⚠ variables    could not be written (document 1 would not be valid YAML); left as in the manifest
+      ⚠ variables    could not be written (spec.variables[0].value would be read as another value); left as in the manifest
 ```
 
 Write such a setting by hand. Until then, the next import shows the warning again, and `plan` shows the difference. The usual causes are:
 
-- a value on GitHub with a line break or a tab in it
-- a `---` line directly after another, with nothing between them
-- a single-quoted string with a blank line in it, anywhere in the file
+- a value on GitHub that ends with spaces and a line break
+- a value on GitHub that ends with a line break, when it would be the last one of a document and another document follows
 - settings under an anchor (`spec: &name`), a value or inline content that an alias (`*name`) reads, or a setting that a merge key (`<<: *name`) gives
+- in a `RepositorySet`, a setting that the manifest would not be valid with, because of another one in the `defaults` that an entry cannot drop
 - a variable that the `defaults` of a `RepositorySet` leave empty and GitHub does not have: the entry has to keep its value for the manifest to be valid
 
 A change to inline content or to `patches:` that cannot be written is skipped, with its reason in the plan. When the change can also be written to a local source file, it is skipped by default and `Tab` selects `write`. The command still ends with exit code 0.

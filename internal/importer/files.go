@@ -2,8 +2,6 @@ package importer
 
 import (
 	"context"
-	"encoding/base64"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"path/filepath"
@@ -108,7 +106,7 @@ func contentYAMLPath(doc *manifest.FileDocument, repoIndex int, file manifest.Fi
 	entry := entryYAMLPath(file, repoIndex)
 	if file.Origin.Override {
 		for _, o := range doc.Resource.Spec.Repositories[repoIndex].Overrides {
-			if o.Origin.Index != file.Origin.Index || o.Content != "" {
+			if o.Origin.Index != file.Origin.Index || o.HasContent() {
 				continue
 			}
 			for _, f := range doc.Resource.Spec.Files {
@@ -171,6 +169,7 @@ func planImportEntry(ctx context.Context, runner gh.Runner, fullName string, fil
 	if err != nil {
 		setWriteMetadata(&change, WriteSkip)
 		change.Reason = "cannot render the template"
+		change.Unwritable = true
 		return change, nil
 	}
 	change.Path = rendered.Path
@@ -216,14 +215,16 @@ func planImportEntry(ctx context.Context, runner gh.Runner, fullName string, fil
 	}
 
 	// Fetch current content from GitHub
-	remote, err := fetchFileContent(ctx, runner, fullName, rendered.Path)
+	remoteFile, err := gh.ReadFile(ctx, runner.Run, fullName, rendered.Path, "")
 	if errors.Is(err, gh.ErrNotFound) {
 		// File doesn't exist on GitHub — nothing to import
 		return change, nil
 	}
-	if err != nil {
+	notRegular, isNotRegular := errors.AsType[*gh.NotRegularError](err)
+	if err != nil && !isNotRegular {
 		return change, fmt.Errorf("fetch %s from %s: %w", rendered.Path, fullName, err)
 	}
+	remote := remoteFile.Content
 
 	skip := func(reason string) (Change, error) {
 		setWriteMetadata(&change, WriteSkip)
@@ -231,6 +232,10 @@ func planImportEntry(ctx context.Context, runner gh.Runner, fullName string, fil
 		change.Reason = reason
 		change.Unwritable = true
 		return change, nil
+	}
+
+	if isNotRegular {
+		return skip(notRegular.Error())
 	}
 
 	current := rendered.Content
@@ -347,34 +352,4 @@ func entryYAMLPath(file manifest.FileEntry, repoIndex int) string {
 		return fmt.Sprintf("$.spec.repositories[%d].overrides[%d]", repoIndex, file.Origin.Index)
 	}
 	return fmt.Sprintf("$.spec.files[%d]", file.Origin.Index)
-}
-
-// fetchFileContent fetches a file's content from GitHub via the Contents API.
-func fetchFileContent(ctx context.Context, runner gh.Runner, repo, path string) (string, error) {
-	if runner == nil {
-		return "", fmt.Errorf("no runner available")
-	}
-	out, err := runner.Run(ctx, "api", fmt.Sprintf("repos/%s/contents/%s", repo, path))
-	if err != nil {
-		return "", err
-	}
-
-	var raw struct {
-		Content  string `json:"content"`
-		Encoding string `json:"encoding"`
-	}
-	if err := json.Unmarshal(out, &raw); err != nil {
-		return "", err
-	}
-
-	content := raw.Content
-	if raw.Encoding == "base64" {
-		decoded, err := base64.StdEncoding.DecodeString(strings.ReplaceAll(content, "\n", ""))
-		if err != nil {
-			return "", fmt.Errorf("decode base64 for %s: %w", path, err)
-		}
-		content = string(decoded)
-	}
-
-	return content, nil
 }

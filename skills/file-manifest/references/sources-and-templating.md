@@ -2,6 +2,8 @@
 
 ## Source Types
 
+Each entry of `files` needs exactly one of `content` and `source`. Neither (also `content:` with no value) is an error; write `content: ""` for an empty file. In `overrides` both can be left out.
+
 Inline content:
 
 ```yaml
@@ -27,6 +29,8 @@ files:
     source: ./templates/workflows/
 ```
 
+A directory without files is an error.
+
 GitHub source:
 
 ```text
@@ -35,7 +39,12 @@ github://<owner>/<repo>/<path>/
 github://<owner>/<repo>/<path>@<ref>
 ```
 
+Write `<path>` and `<ref>` as they are on GitHub, not escaped as in a URL: `my file.md`, not `my%20file.md`.
+
 Pin GitHub sources in production.
+
+- Files up to 100 MB; over 1 MB costs one more API call per read, and a text with many changed lines makes `plan` slow
+- A submodule, a symlink that leads to no file, or a symlink to a file of 1 MB or more is an error, also inside a source directory; a symlink to a smaller file is read as that file
 
 ## Templating
 

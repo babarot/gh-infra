@@ -49,12 +49,16 @@ func groupByName(changes []Change) []changeGroup {
 	return groups
 }
 
-// CountApplyResults returns succeeded and failed counts.
-func CountApplyResults(results []ApplyResult) (succeeded, failed int) {
+// CountApplyResults returns succeeded and failed counts, and how many were
+// not tried after a failure.
+func CountApplyResults(results []ApplyResult) (succeeded, failed, notApplied int) {
 	for _, r := range results {
-		if r.Err != nil {
+		switch {
+		case r.NotApplied():
+			notApplied++
+		case r.Err != nil:
 			failed++
-		} else {
+		default:
 			succeeded++
 		}
 	}

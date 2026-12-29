@@ -79,15 +79,22 @@ update:
 
 ### Conditions
 
-Use `fnmatch`-style patterns. Special values: `~DEFAULT_BRANCH`, `~ALL`.
+Use `fnmatch`-style patterns on full refs: `refs/heads/...` in a branch ruleset, `refs/tags/...` in a tag ruleset, in `include` and `exclude`. A bare name (`main`, `v*`) is an error. Special values: `~DEFAULT_BRANCH`, `~ALL`.
+
+`conditions` without `ref_name` (or with an empty `include`) is an error; to keep the refs on GitHub, leave `conditions` out.
 
 ### Other Rules
 
 - each ruleset `name` must be unique
 - each bypass actor must set exactly one of `role`, `team`, `app`, `org-admin`, `custom-role`
-- `bypass_mode`: `always`, `pull_request`, `exempt`
+- `org-admin: false` is an error; remove the entry
+- `bypass_mode` is required for every actor, `org-admin` included: `always`, `pull_request` (branch rulesets only), `exempt` (the rules are not run for the actor)
+- plan resolves `team`, `app` and `custom-role` names, and the `app` of a status check: one that GitHub does not have (404, also for a team the token cannot see or a private app; use `id:<App ID>` for the latter) stops the whole plan, one that cannot be looked up (403, 5xx) skips the repository; apply sends the IDs plan resolved
 - `team` and `custom-role` are resolved in the organization that owns the repository (each repo its own), so manifests for several orgs can share a directory
 - updating an existing ruleset changes only what the manifest sets; omitted `target`, `enforcement`, `bypass_actors`, `conditions`, rules (including types gh-infra does not model) and rule parameters keep their current values, and plan compares only what is set
+- a tag ruleset takes no `pull_request` rule and no `bypass_mode: pull_request`; validate checks it when `target` is set, plan against the target on GitHub otherwise
+- changing `target` updates the same ruleset in place, and what the manifest leaves out is kept and must fit too: change `conditions` with it when they name `refs/heads/...` or `refs/tags/...`, and set `pull_request: false` when going to `tag`; plan says what is in the way
+- a push ruleset on GitHub: only `enforcement` and `bypass_actors` can be changed
 - GitHub returns a ruleset's `bypass_actors` only to a token with write access to it (Administration: write) and leaves the key out otherwise, which is not "no actor": when the manifest sets `bypass_actors` for that ruleset `plan` fails the repository (`cannot read bypass_actors of ruleset "x" of org/repo`); when it leaves them out, plan works with a read-only token. `import` leaves them out and reports `rulesets.<name>.bypass_actors`, `import --into` keeps the manifest's with a warning
 - remove with `bypass_actors: []`, a toggle or `update` set to `false`, `pull_request: false`, `required_status_checks: false`
 - `pull_request` parameters left out are `0` / `false`, and `required_status_checks` ones are no checks / `false`, only when the rule is created

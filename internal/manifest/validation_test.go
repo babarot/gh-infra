@@ -383,7 +383,7 @@ func TestValidateFileSet(t *testing.T) {
 				Metadata: FileSetMetadata{Owner: "org"},
 				Spec: FileSetSpec{
 					Repositories: []FileSetRepository{{Name: "repo"}},
-					Files:        []FileEntry{{Path: "LICENSE"}},
+					Files:        []FileEntry{{Path: "LICENSE", Content: "MIT"}},
 				},
 			},
 		},

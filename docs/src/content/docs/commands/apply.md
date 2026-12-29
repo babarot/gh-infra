@@ -41,6 +41,23 @@ YAML files that are not gh-infra manifests are silently skipped. Use `--fail-on-
 
 `apply` exits with `1` if any change fails, or if the current state of a repository could not be fetched. Repositories that could not be fetched are left out of the plan and are not applied; the other repositories are still applied. It also exits with `1`, before anything is applied, if `--repo` is empty or in no manifest.
 
+### After a failure
+
+When a change to a repository fails, `apply` does not try the changes after it for that repository: its remaining settings, its FileSets (by push and by pull request) and its archiving. They may count on the change that failed, as a file meant for a private repository does on `visibility: private`. Each is reported as not applied, with the change that failed, and the other repositories are applied as planned:
+
+```
+  ✗ babarot/my-cli
+      ✗ visibility   no permission to edit babarot/my-cli visibility: ...
+      ○ topics       not applied: repository visibility failed
+      ○ INTERNAL.md  not applied: repository visibility failed
+
+Apply finished with errors: 1 applied, 1 failed, 2 not applied
+```
+
+FileSets are independent of each other: one that fails keeps only the archiving of its repository from being applied.
+
+What was not applied is still in the next `plan`. Fix the cause and run `apply` again, with the same flags: `--force-secrets` sets existing secrets again only in the run that has it, so a secret that was not applied needs the flag again.
+
 ### Outcome unknown
 
 When the connection is lost after a change was sent, or GitHub answers with a 5xx error, GitHub may have made the change even though `apply` did not get its answer. `apply` does not send such a create or delete again, since a second try would fail with `already exists` or `Not Found`. It reports the change as failed:
@@ -49,11 +66,33 @@ When the connection is lost after a change was sent, or GitHub answers with a 5x
 ✗ flaky  update babarot/my-cli label:flaky: outcome unknown: GitHub may have made this change; run plan to check (Post "https://api.github.com/repos/babarot/my-cli/labels": EOF)
 ```
 
-Run `plan`: a change that it no longer shows was made. Then run `apply` again for the rest. For a pull request, whose changes `plan` shows until it is merged, run `apply` again: it finds the open pull request or opens it. See [Retrying network errors](../../internals/concurrency/#retrying-network-errors).
+The changes after it are not applied, as after any [failure](#after-a-failure). Run `plan`: a change that it no longer shows was made. Then run `apply` again for the rest. For a pull request, whose changes `plan` shows until it is merged, run `apply` again: it finds the open pull request or opens it. See [Retrying network errors](../../internals/concurrency/#retrying-network-errors).
 
 ### Interrupting
 
-Ctrl+C, SIGINT or SIGTERM stops the run. While changes are being applied, `apply` stops starting new ones, so some changes may be applied already. Interrupted before that (while planning or at the prompt), nothing is applied. Either way it prints `Interrupted.` and exits with `130` for SIGINT and Ctrl+C, or `143` for SIGTERM, as a shell reports a process the signal ended (128 plus the signal number). A second Ctrl+C ends the process at once.
+Ctrl+C, SIGINT or SIGTERM stops the run. Interrupted while planning or at the prompt, nothing is applied. Interrupted while changes are being applied, `apply` starts no new ones, sends nothing more to GitHub, and reports every change of the plan before it exits:
+
+```
+  ✗ babarot/my-cli
+      ✓ visibility   updated
+      ✗ description  outcome unknown: GitHub may have made this change, or a part of it; run plan to check (interrupted)
+      ○ topics       not applied: interrupted
+      ○ INTERNAL.md  not applied: interrupted
+
+Apply interrupted: 1 applied, 1 failed, 2 not applied
+
+Interrupted.
+```
+
+- A change that had finished is applied, or failed if GitHub refused it.
+- A change that was being sent has an [unknown outcome](#outcome-unknown), and counts as failed. `apply` does not ask GitHub what became of it: run `plan` to see. For a pull request, run `apply` again: it finds the branch and the pull request, or makes them.
+- A change that nothing was sent for is not applied, and is still in the next `plan`.
+
+Run `apply` again for the rest, with the same flags, as after a [failure](#after-a-failure).
+
+The list above is what CI shows. In a terminal, the changes that were not applied are counted in one line per reason (`○ 2 changes  not applied: interrupted`), and the repositories whose row already shows that everything was applied are left out. [`-o json`](../json-output/) prints its document as well, with `"interrupted": true`.
+
+`apply` exits with `130` for SIGINT and Ctrl+C, or `143` for SIGTERM, as a shell reports a process the signal ended (128 plus the signal number), also when a change failed. A second Ctrl+C ends the process at once, without a report. A signal sent only to the `gh` process that started gh-infra does not reach gh-infra, since `gh` does not pass it on; Ctrl+C in a terminal reaches both.
 
 ## Interactive Diff Viewer
 

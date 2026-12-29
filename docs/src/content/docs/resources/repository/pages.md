@@ -37,7 +37,7 @@ When the repository has no site, `plan` shows one to create, and `apply` enables
 
 gh-infra does not disable a site. Removing `pages` from the manifest leaves the site as it is; disable it in the repository settings.
 
-A repository the same `apply` creates has no commits to build a site from, so its site is enabled by the next `plan` and `apply` (the plan says so).
+A repository without commits, such as one the same `apply` creates, has nothing to build a site from, so its site is enabled by the next `plan` and `apply` (the plan says so).
 
 GitHub Free has Pages only on public repositories. Enabling a site on a private or internal repository needs the owner's plan to be read, as for [environment protection rules](./environments/#what-plan-checks): `plan` fails when the plan is Free, or when it cannot be read.
 

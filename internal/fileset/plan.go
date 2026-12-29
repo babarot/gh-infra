@@ -2,7 +2,6 @@ package fileset
 
 import (
 	"context"
-	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -101,7 +100,7 @@ func (p *Processor) Plan(ctx context.Context, fileSets []*manifest.FileSet, filt
 		// Checked first against every file of the FileSet, so a template
 		// error is reported even if the files cannot be fetched, and again
 		// below against the files the commit would change.
-		if err := CheckPaths(u.fileSet, u.target); err != nil {
+		if err := CheckFiles(u.fileSet, u.target); err != nil {
 			tracker.Error(fullName, err)
 			return unitResult{err: err}
 		}
@@ -323,11 +322,11 @@ func fileMode(executable *bool) string {
 
 // planCreateOnly handles reconcile: create_only — create if missing, NoOp if exists.
 func (p *Processor) planCreateOnly(ctx context.Context, fileSetName, repo string, file manifest.FileEntry) (Change, error) {
-	current, err := p.fetchCurrentFile(ctx, repo, file.Path)
-	if err != nil {
-		return Change{}, err
+	err := gh.StatFile(ctx, p.runner.Run, repo, file.Path)
+	if err != nil && !errors.Is(err, gh.ErrNotFound) {
+		return Change{}, fmt.Errorf("fetch %s: %w", file.Path, err)
 	}
-	if !current.Exists {
+	if err != nil {
 		return Change{
 			FileSetID:         fileSetName,
 			Target:            repo,
@@ -397,51 +396,19 @@ func (p *Processor) planFile(ctx context.Context, fileSetName, repo string, file
 // fetchCurrentFile fetches a file for planning. A 404 means the file does not
 // exist yet; any other error is returned, because the file's state is unknown.
 func (p *Processor) fetchCurrentFile(ctx context.Context, repo, path string) (*State, error) {
-	current, err := p.fetchFileContent(ctx, repo, path)
+	file, err := gh.ReadFile(ctx, p.runner.Run, repo, path, "")
 	if errors.Is(err, gh.ErrNotFound) {
 		return &State{Path: path, Exists: false}, nil
 	}
 	if err != nil {
 		return nil, fmt.Errorf("fetch %s: %w", path, err)
 	}
-	return current, nil
-}
-
-func (p *Processor) fetchFileContent(ctx context.Context, repo, path string) (*State, error) {
-	out, err := p.runner.Run(ctx, "api", fmt.Sprintf("repos/%s/contents/%s", repo, path))
-	if err != nil {
-		return &State{Path: path, Exists: false}, err
-	}
-
-	var raw struct {
-		Content  string `json:"content"`
-		Encoding string `json:"encoding"`
-		SHA      string `json:"sha"`
-	}
-	if err := json.Unmarshal(out, &raw); err != nil {
-		return &State{Path: path, Exists: false}, err
-	}
-
-	content := raw.Content
-	if raw.Encoding == "base64" {
-		decoded, err := base64.StdEncoding.DecodeString(strings.ReplaceAll(content, "\n", ""))
-		if err != nil {
-			return nil, fmt.Errorf("decode base64 for %s: %w", path, err)
-		}
-		content = string(decoded)
-	}
-
-	return &State{
-		Path:    path,
-		Content: content,
-		SHA:     raw.SHA,
-		Exists:  true,
-	}, nil
+	return &State{Path: path, Content: file.Content, SHA: file.SHA, Exists: true}, nil
 }
 
 // fetchDirectoryContents returns all file paths under a directory in a repo (recursively).
 func (p *Processor) fetchDirectoryContents(ctx context.Context, repo, dirPath string) ([]string, error) {
-	out, err := p.runner.Run(ctx, "api", fmt.Sprintf("repos/%s/contents/%s", repo, dirPath))
+	out, err := p.runner.Run(ctx, "api", gh.ContentsPath(repo, dirPath, ""))
 	if err != nil {
 		return nil, err
 	}

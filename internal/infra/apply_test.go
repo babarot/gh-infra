@@ -153,8 +153,12 @@ func TestCountFileResults(t *testing.T) {
 		{Err: nil},
 		{Err: fmt.Errorf("fail")},
 		{Err: nil},
+		{Err: repository.NotApplied("x", nil)},
 	}
-	s, f := countFileResults(results)
+	s, f, n := countFileResults(results)
+	if n != 1 {
+		t.Errorf("not applied = %d, want 1", n)
+	}
 	if s != 3 {
 		t.Errorf("succeeded = %d, want 3", s)
 	}
@@ -169,14 +173,14 @@ func TestCountFileResults_SkippedNotCounted(t *testing.T) {
 		{Skipped: true},
 		{Skipped: true},
 	}
-	s, f := countFileResults(results)
+	s, f, _ := countFileResults(results)
 	if s != 1 || f != 0 {
 		t.Errorf("expected (1, 0), got (%d, %d)", s, f)
 	}
 }
 
 func TestCountFileResults_Empty(t *testing.T) {
-	s, f := countFileResults(nil)
+	s, f, _ := countFileResults(nil)
 	if s != 0 || f != 0 {
 		t.Errorf("expected (0, 0), got (%d, %d)", s, f)
 	}

@@ -3,6 +3,7 @@ package repository
 import (
 	"context"
 	"fmt"
+	"slices"
 	"sort"
 	"strings"
 	"testing"
@@ -217,6 +218,35 @@ func TestApplyProperties(t *testing.T) {
 		}}},
 		{name: "labels authoritative", recon: &manifest.RepositoryReconcile{Labels: manifest.Ptr(manifest.CollectionReconcileAuthoritative)},
 			spec: manifest.RepositorySpec{Labels: []manifest.Label{{Name: "bug", Color: "d73a4a", Description: ptr("a bug")}}}},
+		// gh takes a name that starts with a hyphen for a flag, unless it
+		// comes after "--".
+		{name: "label names that start with a hyphen, created", spec: manifest.RepositorySpec{Labels: []manifest.Label{
+			{Name: "-foo", Color: "ff0000", Description: ptr("-d")},
+			{Name: "--help", Color: "00ff00"},
+			{Name: "-c", Color: "0000ff"},
+			{Name: "--", Color: "ffffff"},
+		}}},
+		{name: "label names that start with a hyphen, updated, renamed and deleted", state: func(s *fakeState) {
+			s.Labels = []fakeLabel{{Name: "-foo", Color: "ff0000"}, {Name: "-bar", Color: "ff0000"}, {Name: "--help", Color: "ff0000"}, {Name: "-R", Color: "ff0000"}}
+		}, recon: &manifest.RepositoryReconcile{Labels: manifest.Ptr(manifest.CollectionReconcileAuthoritative)},
+			spec: manifest.RepositorySpec{Labels: []manifest.Label{
+				{Name: "-Foo", Color: "00ff00"},
+				{Name: "-bar", Color: "0000ff", Description: ptr("--help")},
+			}}},
+		// gh api replaces ":owner" and "{repo}" in a path with values of the
+		// repository of the current directory. The fake has a label by the
+		// name that comes out, which must stay as it is.
+		{name: "label names with a placeholder of gh api, updated and renamed", state: func(s *fakeState) {
+			s.Labels = []fakeLabel{
+				{Name: "type:owner", Color: "ff0000"}, {Name: "typecwdowner", Color: "ff0000"},
+				{Name: "kind:repo-x", Color: "ff0000"}, {Name: "{repo}", Color: "ff0000"}, {Name: "100%#a?b", Color: "ff0000"},
+			}
+		}, spec: manifest.RepositorySpec{Labels: []manifest.Label{
+			{Name: "type:owner", Color: "00ff00"},
+			{Name: "Kind:Repo-x", Color: "00ff00"},
+			{Name: "{repo}", Color: "00ff00"},
+			{Name: "100%#a?b", Color: "00ff00"},
+		}}},
 		{name: "secrets and variables", spec: manifest.RepositorySpec{
 			Secrets:   []manifest.Secret{{Name: "NEW", Value: "s3cret"}},
 			Variables: []manifest.Variable{{Name: "ENV", Value: "dev"}, {Name: "NEW", Value: "x"}},
@@ -242,6 +272,11 @@ func TestApplyProperties(t *testing.T) {
 			s.Pages = propPages()
 		}, spec: manifest.RepositorySpec{Pages: &manifest.Pages{
 			BuildType: ptr("workflow"), CNAME: ptr("docs.example.com"), HTTPSEnforced: bptr(true),
+		}}},
+		{name: "pages from a branch with a placeholder of gh api", state: func(s *fakeState) {
+			s.Branches = []string{"main", "{branch}"}
+		}, spec: manifest.RepositorySpec{Pages: &manifest.Pages{
+			BuildType: ptr("legacy"), Source: &manifest.PagesSource{Branch: "{branch}"},
 		}}},
 		// A site without a custom domain needs no certificate: HTTPS is
 		// enforced at once, on a new site too.
@@ -306,6 +341,62 @@ func TestApplyProperties(t *testing.T) {
 	}
 }
 
+// Topics are replaced as a whole in one write: the list ends as the plan shows
+// it whatever was added on GitHub since, and stays as it was when GitHub
+// refuses the write.
+func TestApplyPropertiesTopicsAtOnce(t *testing.T) {
+	for _, tt := range []struct {
+		name   string
+		refuse bool
+		want   []string
+	}{
+		{"one added after plan", false, []string{"go", "tool", "zed"}},
+		{"refused", true, []string{"go", "cli", "added"}},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			ctx := context.Background()
+			fake := newFakeGitHub("o", "r", propState())
+			p := NewProcessor(fake, manifest.NewResolver(fake))
+			repos := []*manifest.Repository{{Metadata: manifest.RepositoryMetadata{Owner: "o", Name: "r"},
+				Spec: manifest.RepositorySpec{Topics: []string{"zed", "go", "tool"}}}}
+			changes, targets, err := p.Plan(ctx, repos, PlanOptions{}, nil)
+			if err != nil || len(changes) != 1 {
+				t.Fatalf("plan = %s, %v, want the topics", formatChanges(changes), err)
+			}
+
+			fake.s.Repo.Topics = append(fake.s.Repo.Topics, "added")
+			fake.onRefuse = func() {}
+			fake.refuse = func(string) bool { return tt.refuse }
+			res := p.Apply(ctx, changes, targets, nil)
+			if (res[0].Err != nil) != tt.refuse {
+				t.Fatalf("err = %v, want one: %v", res[0].Err, tt.refuse)
+			}
+			if got := fake.state().Repo.Topics; !slices.Equal(got, tt.want) {
+				t.Errorf("topics = %q, want %q", got, tt.want)
+			}
+			if !tt.refuse && len(fake.writes) != 1 {
+				t.Errorf("writes = %q, want one", fake.writes)
+			}
+			fake.refuse = nil
+			again, _, err := p.Plan(ctx, repos, PlanOptions{}, nil)
+			if err != nil || (len(again) > 0) != tt.refuse {
+				t.Errorf("the next plan = %s, %v", formatChanges(again), err)
+			}
+		})
+	}
+}
+
+// planErrors fails the test on a repository that Plan leaves out: its plan has
+// no changes, as one that has converged.
+type planErrors struct {
+	noopRefreshTracker
+	t *testing.T
+}
+
+func (p planErrors) Error(name string, err error) {
+	p.t.Errorf("plan left %s out: %v", name, err)
+}
+
 // checkApplyProperties plans and applies repo against a fake GitHub in state
 // s, and checks the three properties. It returns the state after the apply.
 func checkApplyProperties(t *testing.T, s fakeState, repo *manifest.Repository, noPlan bool) fakeState {
@@ -315,7 +406,7 @@ func checkApplyProperties(t *testing.T, s fakeState, repo *manifest.Repository, 
 	p := NewProcessor(fake, manifest.NewResolver(fake))
 	before := fake.state()
 
-	changes, targets, err := p.Plan(ctx, []*manifest.Repository{repo}, PlanOptions{}, nil)
+	changes, targets, err := p.Plan(ctx, []*manifest.Repository{repo}, PlanOptions{}, planErrors{t: t})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -355,7 +446,7 @@ func checkApplyProperties(t *testing.T, s fakeState, repo *manifest.Repository, 
 
 	// 1. A second plan has no changes, and applies nothing.
 	writes := len(fake.writes)
-	again, _, err := p.Plan(ctx, []*manifest.Repository{repo}, PlanOptions{}, nil)
+	again, _, err := p.Plan(ctx, []*manifest.Repository{repo}, PlanOptions{}, planErrors{t: t})
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -44,11 +44,8 @@ func TestCompareActionsPolicies(t *testing.T) {
 func TestMinimalActionsPolicies(t *testing.T) {
 	defaults := []manifest.ActionsPolicy{policy("a", "active"), policy("b", "active")}
 	imported := []manifest.ActionsPolicy{policy("a", "active"), policy("b", "evaluate"), policy("c", "active")}
-	got := minimalActionsPolicies(defaults, imported)
+	got := minimalOverride(manifest.RepositorySpec{ActionsPolicies: defaults}, manifest.RepositorySpec{}, manifest.RepositorySpec{ActionsPolicies: imported}, itemsOf(manifest.RepositorySpec{ActionsPolicies: imported})).ActionsPolicies
 	if len(got) != 2 || got[0].Name != "b" || got[1].Name != "c" {
 		t.Errorf("minimal = %+v", got)
-	}
-	if minimalActionsPolicies(defaults, nil) != nil {
-		t.Error("no policies should give none")
 	}
 }

@@ -186,7 +186,7 @@ func filePathProblem(p string) string {
 
 // checkFilePaths checks the paths of files whose sources are expanded. A path
 // with a template is checked for each repository once it is rendered
-// (fileset.CheckPaths). The path of a directory source is cleaned as its
+// (fileset.CheckFiles). The path of a directory source is cleaned as its
 // files are expanded, so one left unresolved (SkipRemoteSources) is skipped.
 func checkFilePaths(files []FileEntry) error {
 	for _, f := range files {

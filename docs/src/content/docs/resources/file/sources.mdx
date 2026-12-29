@@ -8,6 +8,14 @@ import { FileTree } from '@astrojs/starlight/components';
 
 Each file entry specifies **where the content comes from** via `content` (inline) or `source` (external). There are four source types.
 
+An entry of `files` needs exactly one of the two. For an empty file, write `content: ""`; an entry with neither is an error of `validate` and `plan`, so that a forgotten `source` does not empty the file in the repository:
+
+```yaml
+files:
+  - path: .gitkeep
+    content: ""
+```
+
 ## Inline Content
 
 Write the file content directly in YAML. Best for short files like CODEOWNERS or security policies.
@@ -43,7 +51,7 @@ files:
 
 ## Local Directory
 
-Sync an entire directory. A trailing slash on the source indicates a directory. All files under it are expanded with paths relative to `path`.
+Sync an entire directory. A trailing slash on the source indicates a directory. All files under it are expanded with paths relative to `path`. A directory without files is an error.
 
 ```yaml
 files:
@@ -75,6 +83,8 @@ github://<owner>/<repo>/<path>          # file (default branch)
 github://<owner>/<repo>/<path>/         # directory (trailing slash)
 github://<owner>/<repo>/<path>@<ref>    # file pinned to tag/branch
 ```
+
+Write the path and the ref as they are on GitHub, not escaped as in a URL: `my file.md`, not `my%20file.md`.
 
 Authentication is handled by `gh auth`.
 
@@ -110,6 +120,14 @@ For example, if `workflows/` in the source repo contains:
 This creates `.github/workflows/ci.yaml`, `.github/workflows/release.yaml`, and `.github/workflows/checks/lint.yaml` in the target repo.
 
 Like local directories, `reconcile: authoritative` works with GitHub directory sources to delete orphan files. See [Reconcile](../reconcile/).
+
+### Large files and symlinks
+
+Files up to 100 MB can be read. A file over 1 MB takes one more API call each time it is read, as a source and in every target repository. When a text over 1 MB, from any kind of source, differs from the repository in many lines, `plan` can take long to compute the diff.
+
+A symlink to a file under 1 MB is read as that file. A submodule, a symlink that leads to no file, or a symlink to a file of 1 MB or more has no content to deliver: it is an error of `validate` and `plan`, also when it is inside a source directory.
+
+The same limits hold for the file in a target repository. When it cannot be read, `plan` reports it and leaves the repository out, instead of comparing with an empty file. With `reconcile: create_only`, a submodule or a symlink counts as an existing file.
 
 ### Pinning to a version
 

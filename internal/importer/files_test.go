@@ -138,7 +138,7 @@ func TestPlanImportEntry_UnsupportedTemplateSyntaxSkips(t *testing.T) {
 	}
 
 	runner := &gh.MockRunner{Strict: true, Responses: map[string][]byte{
-		"api repos/org/repo/contents/README.md": []byte(`{"content":"disabled\n"}`),
+		"api repos/org/repo/contents/README.md": []byte(`{"type":"file","encoding":"base64","content":"ZGlzYWJsZWQK"}`),
 	}}
 	change := callPlan(t, context.TODO(), runner, "org/repo", file, doc, 1)
 

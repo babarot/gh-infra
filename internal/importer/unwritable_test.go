@@ -30,9 +30,12 @@ func importInto(t *testing.T, path string, current *repository.CurrentState) Rep
 	}
 	m := FindMatches(parsed, "o/r")
 	input := DiffInput{
-		Repos:         append(m.Repositories, m.RepositorySets...),
-		Imported:      repository.ToManifest(context.Background(), current, manifest.NewResolver(rtRunner{})),
-		ManifestBytes: map[string][]byte{path: data},
+		Repos:           append(m.Repositories, m.RepositorySets...),
+		Imported:        repository.ToManifest(context.Background(), current, manifest.NewResolver(rtRunner{})),
+		ManifestBytes:   map[string][]byte{path: data},
+		Unread:          current.Unread,
+		DisabledActions: disabledActions(current),
+		PlanLeaves:      planLeaves(context.Background(), current, manifest.NewResolver(rtRunner{})),
 	}
 	diff := DiffRepository
 	if len(m.RepositorySets) > 0 {
@@ -120,6 +123,13 @@ func TestImport_NeverDamagesAManifest(t *testing.T) {
 					current.Variables = map[string]string{"K": value}
 
 					first := importInto(t, path, current)
+					// Nothing can be written under an anchor, nor, as the last
+					// of a document that another follows, a value that ends
+					// with a line break. Everything else is written.
+					refused := layoutName == "anchored spec" || valueName == "lines, final break"
+					if !refused && slices.Contains(warnedFields(first), "variables") {
+						t.Errorf("the variable was not written: %+v", first.Warnings)
+					}
 					after, err := manifest.ParseAll(path)
 					if err != nil {
 						t.Fatalf("the manifest cannot be read after the import: %v", err)
@@ -153,13 +163,14 @@ func TestImport_NeverDamagesAManifest(t *testing.T) {
 func TestDiffRepository_LeavesOutWhatCannotBeWritten(t *testing.T) {
 	path := tempManifest(t, "apiVersion: gh-infra/v1\nkind: Repository\nmetadata: {owner: o, name: r}\nspec:\n  description: old\n  variables:\n    - name: K\n      value: v\n")
 	current := rtState()
-	// Refused only while the YAML library writes such a value wrong. Once it
-	// does not, this test needs another value that cannot be written.
-	current.Variables = map[string]string{"K": "l1\nl2"}
+	// Refused only while the YAML library writes such a value wrong (its
+	// README lists it). Once it does not, this test needs another value that
+	// cannot be written.
+	current.Variables = map[string]string{"K": "l1\nl2  \n"}
 	result := importInto(t, path, current)
 
 	if len(result.Warnings) != 1 || result.Warnings[0].Field != "variables" ||
-		result.Warnings[0].Message != "could not be written (document 1 would not be valid YAML); left as in the manifest" ||
+		result.Warnings[0].Message != "could not be written (spec.variables[0].value would be read as another value); left as in the manifest" ||
 		result.Warnings[0].Target != "o/r" || result.Warnings[0].SourcePath != path {
 		t.Errorf("warnings = %+v", result.Warnings)
 	}
@@ -255,11 +266,10 @@ func updateChange(path string, suggested WriteMode, available ...WriteMode) Chan
 // An edit of the manifest that cannot be made is not offered. The change is
 // then skipped by default, or for good when nothing is left to choose.
 func TestDropUnwritableModes(t *testing.T) {
-	// The documents after two separators in a row are out of the library's
-	// reach, so neither edit can be made there.
-	const entry = "spec:\n  files:\n    - path: a.txt\n      content: old\n"
-	bad := []byte("a: 1\n---\n---\n" + entry)
-	good := []byte("a: 1\n---\n" + entry)
+	// A patch cannot be added to an entry under an anchor, nor content
+	// written that an alias reads too.
+	bad := []byte("a: 1\n---\nspec:\n  files:\n    - &e\n      path: a.txt\n      content: &c old\n  commit_message: *c\n")
+	good := []byte("a: 1\n---\n---\nspec:\n  files:\n    - path: a.txt\n      content: old\n")
 
 	run := func(data []byte, c Change) Change {
 		c.DocIndex = 1
@@ -272,7 +282,7 @@ func TestDropUnwritableModes(t *testing.T) {
 		t.Errorf("writable change = %+v", c)
 	}
 
-	const reason = "the patch could not be written to the manifest: document 2 of the file cannot be found"
+	const reason = "the patch could not be written to the manifest: spec.files[0] is not a plain mapping"
 	c := run(bad, updateChange("m.yaml", WritePatch, WriteSource, WritePatch))
 	if c.Unwritable || c.DefaultSkipReason != reason || !c.SupportsMode(WriteSource) || c.SupportsMode(WritePatch) || c.Type != fileset.ChangeUpdate {
 		t.Errorf("change with a mode left = %+v", c)

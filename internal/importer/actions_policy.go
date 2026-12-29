@@ -172,22 +172,3 @@ func formatPolicySummary(p manifest.ActionsPolicy) string {
 	}
 	return p.Name + " (" + strings.Join(parts, ", ") + ")"
 }
-
-// minimalActionsPolicies returns only the policies that are new or different
-// from the defaults'.
-func minimalActionsPolicies(defaults, imported []manifest.ActionsPolicy) []manifest.ActionsPolicy {
-	if len(imported) == 0 {
-		return nil
-	}
-	defaultMap := make(map[string]manifest.ActionsPolicy, len(defaults))
-	for _, p := range defaults {
-		defaultMap[p.Name] = p
-	}
-	var result []manifest.ActionsPolicy
-	for _, p := range imported {
-		if dp, ok := defaultMap[p.Name]; !ok || len(policyFieldDiffs(p.Name, dp, p, false)) > 0 {
-			result = append(result, p)
-		}
-	}
-	return result
-}

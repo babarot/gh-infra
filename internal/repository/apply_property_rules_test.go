@@ -323,6 +323,20 @@ func TestApplyPropertiesBranchProtectionAndRulesets(t *testing.T) {
 		}}}},
 		{name: "branch protection authoritative", recon: &manifest.RepositoryReconcile{BranchProtection: authoritative},
 			spec: manifest.RepositorySpec{BranchProtection: []manifest.BranchProtection{{Pattern: "main", RequiredReviews: iptr(1)}}}},
+		// gh api replaces "{repo}" in a path, and drops what follows a "#".
+		{name: "branches with a placeholder of gh api or a sign of a URL", state: func(s *fakeState) {
+			s.Branches = append(s.Branches, "{repo}/a", "{repo}/b", "{repo}/c", "fix", "fix#1", "100%")
+			for _, b := range []string{"{repo}/b", "{repo}/c", "fix", "fix#1"} {
+				s.Protections[b] = &fakeProtection{LinearHistory: true}
+			}
+		}, recon: &manifest.RepositoryReconcile{BranchProtection: authoritative},
+			spec: manifest.RepositorySpec{BranchProtection: []manifest.BranchProtection{
+				{Pattern: "{repo}/a", EnforceAdmins: bptr(true)},
+				{Pattern: "{repo}/b", EnforceAdmins: bptr(true)},
+				{Pattern: "fix"},
+				{Pattern: "fix#1", EnforceAdmins: bptr(true)},
+				{Pattern: "100%", EnforceAdmins: bptr(true)},
+			}}},
 		{name: "a new ruleset", spec: manifest.RepositorySpec{Rulesets: []manifest.Ruleset{{
 			Name: "release", Target: ptr("branch"), Enforcement: ptr("evaluate"),
 			BypassActors: []manifest.RulesetBypassActor{
@@ -394,6 +408,45 @@ func TestApplyPropertiesBranchProtectionAndRulesets(t *testing.T) {
 		}}}},
 		{name: "rulesets authoritative", recon: &manifest.RepositoryReconcile{Rulesets: authoritative},
 			spec: manifest.RepositorySpec{Rulesets: []manifest.Ruleset{{Name: "protect-main", Enforcement: ptr("active")}}}},
+		// The list of rulesets has more than one page, and one of the
+		// organization has the name of the repository's.
+		{name: "a ruleset after 30 of the organization", state: func(s *fakeState) {
+			var org []*fakeRuleset
+			for i := range 30 {
+				org = append(org, &fakeRuleset{ID: 100 + i, Name: fmt.Sprintf("org-%d", i), Target: "branch", Enforcement: "active",
+					SourceType: "Organization", BypassActors: []map[string]any{}, Rules: []map[string]any{}})
+			}
+			org[0].Name = "protect-main"
+			last := *org[0]
+			last.ID = 200
+			s.Rulesets = append(append(org, s.Rulesets...), &last)
+		}, spec: manifest.RepositorySpec{Rulesets: []manifest.Ruleset{{
+			Name: "protect-main", Target: ptr("branch"), Enforcement: ptr("evaluate"),
+		}}}},
+		{name: "ruleset target from tag to branch", spec: manifest.RepositorySpec{Rulesets: []manifest.Ruleset{{
+			Name: "tags", Target: ptr("branch"),
+			Conditions: &manifest.RulesetConditions{RefName: &manifest.RulesetRefCondition{Include: []string{"refs/heads/v*"}}},
+		}}}},
+		{name: "ruleset target from branch to tag", state: func(s *fakeState) {
+			s.Rulesets[1].Target = "branch"
+		}, spec: manifest.RepositorySpec{Rulesets: []manifest.Ruleset{{Name: "tags", Target: ptr("tag")}}}},
+		{name: "ruleset target from branch to tag without what a tag does not take", spec: manifest.RepositorySpec{Rulesets: []manifest.Ruleset{{
+			Name: "protect-main", Target: ptr("tag"),
+			Conditions: &manifest.RulesetConditions{RefName: &manifest.RulesetRefCondition{Include: []string{"refs/tags/v*"}}},
+			Rules:      manifest.RulesetRules{PullRequest: &manifest.RulesetPullRequest{Disabled: true}},
+		}}}},
+		{name: "a new tag ruleset with what it shares with a branch one", spec: manifest.RepositorySpec{Rulesets: []manifest.Ruleset{{
+			Name: "v", Target: ptr("tag"), Enforcement: ptr("active"),
+			BypassActors: []manifest.RulesetBypassActor{{Team: "platform", BypassMode: "exempt"}},
+			Conditions:   &manifest.RulesetConditions{RefName: &manifest.RulesetRefCondition{Include: []string{"~ALL"}, Exclude: []string{"refs/tags/tmp"}}},
+			Rules: manifest.RulesetRules{RequiredSignatures: bptr(true), RequiredLinearHistory: bptr(true),
+				RequiredStatusChecks: &manifest.RulesetStatusChecks{Contexts: []manifest.RulesetStatusCheck{{Context: "ci", App: "ci"}}}},
+		}}}},
+		{name: "only the app of a ruleset status check", spec: manifest.RepositorySpec{Rulesets: []manifest.Ruleset{{
+			Name: "protect-main", Rules: manifest.RulesetRules{RequiredStatusChecks: &manifest.RulesetStatusChecks{
+				Contexts: []manifest.RulesetStatusCheck{{Context: "ci", App: "bot"}},
+			}},
+		}}}},
 		{name: "archive with a ruleset and a protection", spec: manifest.RepositorySpec{
 			Archived:         bptr(true),
 			BranchProtection: []manifest.BranchProtection{{Pattern: "main", RequiredReviews: iptr(2)}},

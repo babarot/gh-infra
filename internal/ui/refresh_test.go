@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"fmt"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -657,12 +658,17 @@ func TestView_HeadingCountsChanges(t *testing.T) {
 		}
 		return m
 	}
-	ok, f, sk := StepApplied, StepFailed, StepSkipped
+	ok, f, sk, na := StepApplied, StepFailed, StepSkipped, StepNotApplied
 
 	m := update(t, update(t, newModel(), taskStepMsg{name: "o/a", result: ok}), taskStepMsg{name: "o/b", result: f})
 	// The title names the changes, so the count has no unit.
 	if got := viewLines(m)[0]; !strings.Contains(got, "  2/5  ") {
 		t.Errorf("running: want the steps counted, got %q", got)
+	}
+	// A step not applied has ended too, in the heading and in its row.
+	lines := viewLines(update(t, m, taskStepMsg{name: "o/b", result: na}))
+	if !strings.Contains(lines[0], "  3/5  ") || !slices.ContainsFunc(lines, func(l string) bool { return strings.Contains(l, "o/b") && strings.Contains(l, "2/2") }) {
+		t.Errorf("running: want the step not applied counted, got:\n%s", strings.Join(lines, "\n"))
 	}
 	for _, tt := range []struct {
 		name string
@@ -671,6 +677,7 @@ func TestView_HeadingCountsChanges(t *testing.T) {
 	}{
 		{"all applied", []StepResult{ok, ok, ok}, []StepResult{ok, ok}, "✓ Applied 5 changes in 2.8s"},
 		{"mixed", []StepResult{ok, f, ok}, []StepResult{ok, sk}, "✗ Applied 3 of 5 changes in 2.8s, 1 failed, 1 skipped"},
+		{"not applied", []StepResult{ok, f, na}, []StepResult{ok, sk}, "✗ Applied 2 of 5 changes in 2.8s, 1 failed, 1 not applied, 1 skipped"},
 		{"all skipped", []StepResult{sk, sk, sk}, []StepResult{sk, sk}, "✓ Applied 0 of 5 changes in 2.8s, 5 skipped"},
 	} {
 		if got := viewLines(finish(newModel(), tt.a, tt.b))[0]; got != tt.want {
@@ -922,5 +929,32 @@ func TestRefreshModel_Notice(t *testing.T) {
 	m, _ = next.(refreshModel)
 	if view := m.View().Content; strings.Contains(view, "Waiting") {
 		t.Errorf("notice should be cleared:\n%s", view)
+	}
+}
+
+// What an interrupt left without a result is not a success, though nothing
+// failed.
+func TestChangesOutcome_NotApplied(t *testing.T) {
+	m := newRefreshModel([]RefreshTask{{Name: "o/a", Total: 3}})
+	m.heading = RefreshHeading{Title: "Applying 3 changes", Done: "Applied", Failed: "failed", Changes: 3}
+	m = update(t, m, taskStepMsg{name: "o/a", result: StepApplied})
+	m = update(t, m, taskStepMsg{name: "o/a", result: StepNotApplied})
+	m = update(t, m, taskStepMsg{name: "o/a", result: StepNotApplied})
+	m = update(t, m, taskDoneMsg{name: "o/a"})
+	if got := m.headingLine(); !strings.HasPrefix(stripANSIForTest(got), "✗ Applied 1 of 3 changes") || !strings.HasSuffix(got, ", 2 not applied") {
+		t.Errorf("heading = %q", got)
+	}
+}
+
+// The rows an interrupt left without a result are the ones to report another
+// way: neither those that had finished, nor those that finish after it.
+func TestCanceledTasks(t *testing.T) {
+	m := newRefreshModel([]RefreshTask{{Name: "o/done"}, {Name: "o/running"}, {Name: "o/queued"}})
+	m = update(t, m, taskDoneMsg{name: "o/done"})
+	m = update(t, m, taskStatusMsg{name: "o/running", status: "x"})
+	m = update(t, m, interruptMsg{})
+	m = update(t, m, taskDoneMsg{name: "o/running"}) // too late for its row
+	if got := m.canceledTasks(); !slices.Equal(got, []string{"o/running", "o/queued"}) {
+		t.Errorf("canceled tasks = %q", got)
 	}
 }

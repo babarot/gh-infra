@@ -2,6 +2,7 @@ package repository
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strings"
 
@@ -17,11 +18,12 @@ type PlanOptions struct {
 }
 
 type repoResult struct {
-	index   int
-	repo    *manifest.Repository
-	changes []Change
-	err     error
-	fatal   bool
+	index    int
+	repo     *manifest.Repository
+	changes  []Change
+	deferred []string // notes on what waits for a commit
+	err      error
+	fatal    bool
 }
 
 // FilterRepos returns the repositories that filterRepo (owner/name) selects,
@@ -64,7 +66,7 @@ func (p *Processor) Plan(ctx context.Context, repos []*manifest.Repository, opts
 	}
 
 	results := parallel.Map(ctx, targets, parallel.DefaultConcurrency, func(ctx context.Context, idx int, r *manifest.Repository) repoResult {
-		// Names in rulesets belong to this repository's organization.
+		// Names in the manifest belong to this repository's organization.
 		diffOpts := DiffOptions{ForceSecrets: opts.ForceSecrets, Resolver: p.resolver.For(r.Metadata.Owner)}
 		logger.Debug("fetch start", "repo", r.Metadata.FullName())
 		fullName := r.Metadata.FullName()
@@ -84,6 +86,14 @@ func (p *Processor) Plan(ctx context.Context, repos []*manifest.Repository, opts
 			logger.Error("dependency validation failed", "repo", fullName, "err", err)
 			tracker.Error(fullName, err)
 			return repoResult{index: idx, repo: r, err: err, fatal: true}
+		}
+
+		// A name in a ruleset that GitHub does not have is a mistake in the
+		// manifest; one that cannot be looked up only leaves the repository out.
+		if err := checkRulesetNames(ctx, r, diffOpts.Resolver); err != nil {
+			logger.Error("ruleset check failed", "repo", fullName, "err", err)
+			tracker.Error(fullName, err)
+			return repoResult{index: idx, repo: r, err: err, fatal: errors.Is(err, manifest.ErrNameNotFound)}
 		}
 
 		changes := Diff(ctx, r, current, diffOpts)
@@ -123,7 +133,7 @@ func (p *Processor) Plan(ctx context.Context, repos []*manifest.Repository, opts
 		}
 		logger.Debug("diff done", "repo", fullName, "changes", len(changes))
 		tracker.Done(fullName, SummarizePlan(changes))
-		return repoResult{index: idx, repo: r, changes: changes}
+		return repoResult{index: idx, repo: r, changes: changes, deferred: waitingForCommitsNotes(r, current)}
 	})
 
 	// If canceled, return immediately without printing errors.
@@ -135,6 +145,7 @@ func (p *Processor) Plan(ctx context.Context, repos []*manifest.Repository, opts
 	var targetRepos []*manifest.Repository
 	var skipped int
 	var firstFatal error
+	p.deferred = make(map[string][]string)
 	for _, res := range results {
 		if res.err != nil {
 			// Fetch/validate errors are already surfaced via the tracker
@@ -148,6 +159,9 @@ func (p *Processor) Plan(ctx context.Context, repos []*manifest.Repository, opts
 		}
 		allChanges = append(allChanges, res.changes...)
 		targetRepos = append(targetRepos, res.repo)
+		if len(res.deferred) > 0 {
+			p.deferred[strings.ToLower(res.repo.Metadata.FullName())] = res.deferred
+		}
 	}
 	if firstFatal != nil {
 		return nil, nil, firstFatal
@@ -155,6 +169,13 @@ func (p *Processor) Plan(ctx context.Context, repos []*manifest.Repository, opts
 
 	logger.Info("plan complete", "total_changes", len(allChanges), "skipped", skipped)
 	return allChanges, targetRepos, nil
+}
+
+// DeferredNotes explains what the last Plan left out of the changes to the
+// repository name because it has no commits yet, as CreateNotes does for a
+// repository that does not exist.
+func (p *Processor) DeferredNotes(name string) []string {
+	return p.deferred[strings.ToLower(name)]
 }
 
 func hasLabelDeleteChanges(changes []Change) bool {

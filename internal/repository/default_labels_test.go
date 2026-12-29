@@ -36,10 +36,11 @@ func (r *labelsRunner) Run(_ context.Context, args ...string) ([]byte, error) {
 		}
 		return fakeLines(live), nil
 	case args[0] == "label" && args[1] == "delete":
-		if r.failing[args[2]] {
+		name := args[len(args)-1]
+		if r.failing[name] {
 			return nil, fakeStatus(gh.ErrForbidden, "Must have admin rights to Repository.")
 		}
-		r.deleted = append(r.deleted, args[2])
+		r.deleted = append(r.deleted, name)
 		return nil, nil
 	}
 	return nil, errUnknown

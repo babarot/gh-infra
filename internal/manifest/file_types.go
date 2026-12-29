@@ -96,6 +96,7 @@ type FileEntry struct {
 	MovedFrom      string            `yaml:"moved_from,omitempty"` // old path, deleted in the same change that writes path
 	Executable     *bool             `yaml:"executable,omitempty"`
 	Description    string            `yaml:"description,omitempty"` // for .Files in commit and PR messages
+	ContentSet     bool              `yaml:"-"`                     // content is written, so "" is an empty file and not a field left out
 	DirScope       string            `yaml:"-"`
 	OriginalSource string            `yaml:"-"` // local file path set during source resolution (import --into)
 	Origin         FileOrigin        `yaml:"-"` // where the entry is written in the manifest (import --into)
@@ -119,6 +120,12 @@ type FileOrigin struct {
 	Dir      bool // one of the files of a directory source
 }
 
+// HasContent reports whether the entry says what its file is, with content or
+// source, even when the file is empty.
+func (fe *FileEntry) HasContent() bool {
+	return fe.ContentSet || fe.Content != "" || fe.Source != ""
+}
+
 // setOrigins records the position of each entry in files as written.
 func setOrigins(files []FileEntry, override bool) {
 	for i := range files {
@@ -134,6 +141,11 @@ func (fe *FileEntry) UnmarshalYAML(unmarshal func(any) error) error {
 		return err
 	}
 	*fe = FileEntry(r)
+	var fields map[string]any
+	if err := unmarshal(&fields); err != nil {
+		return err
+	}
+	fe.ContentSet = fields["content"] != nil
 	warnings, err := MigrateDeprecated(fe)
 	if err != nil {
 		if fe.Path != "" {

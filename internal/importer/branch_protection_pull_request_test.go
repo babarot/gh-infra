@@ -34,7 +34,7 @@ func TestMinimalOverride_PullRequestsNotRequired(t *testing.T) {
 			if tt.want != nil {
 				want = []manifest.BranchProtection{*tt.want}
 			}
-			if got := minimalOverride(defaults, imported).BranchProtection; !reflect.DeepEqual(got, want) {
+			if got := minimalOverride(defaults, manifest.RepositorySpec{}, imported, itemsOf(imported)).BranchProtection; !reflect.DeepEqual(got, want) {
 				t.Errorf("override = %+v, want %+v", got, want)
 			}
 			warnings := missingDefaultsWarnings(defaults, imported)
@@ -52,7 +52,9 @@ func TestMinimalOverride_PullRequestsNotRequired(t *testing.T) {
 	zero := manifest.BranchProtection{Pattern: "main", RequiredReviews: manifest.Ptr(0)}
 	got := minimalOverride(
 		manifest.RepositorySpec{BranchProtection: []manifest.BranchProtection{{Pattern: "main"}}},
+		manifest.RepositorySpec{},
 		manifest.RepositorySpec{BranchProtection: []manifest.BranchProtection{zero}},
+		nil,
 	).BranchProtection
 	if !reflect.DeepEqual(got, []manifest.BranchProtection{zero}) {
 		t.Errorf("override = %+v, want required_reviews: 0", got)

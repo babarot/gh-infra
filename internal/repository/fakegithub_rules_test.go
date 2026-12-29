@@ -3,6 +3,7 @@ package repository
 import (
 	"encoding/json"
 	"fmt"
+	"maps"
 	"net/url"
 	"slices"
 	"strconv"
@@ -94,7 +95,8 @@ type fakeOrg struct {
 const unknownAppID = 999
 
 func (f *fakeGitHub) apiOrg(path, method string) ([]byte, bool, error) {
-	if method != "GET" {
+	path, err := url.PathUnescape(path)
+	if err != nil || method != "GET" {
 		return nil, false, errUnknown
 	}
 	org := f.s.Org
@@ -145,10 +147,13 @@ func (f *fakeGitHub) apiBranches(sub, method string, body []byte, rest []string)
 		return fakeLines(names), false, nil
 	}
 	branch, ok := strings.CutSuffix(strings.TrimPrefix(sub, "branches/"), "/protection")
+	branch, err := url.PathUnescape(branch)
+	if err != nil {
+		return nil, false, errUnknown
+	}
 	if !ok && method == "GET" {
 		// GET branches/{branch}: whether it exists.
-		branch, err := url.PathUnescape(branch)
-		if err != nil || !slices.Contains(f.s.Branches, branch) {
+		if !slices.Contains(f.s.Branches, branch) {
 			return nil, false, fakeStatus(gh.ErrNotFound, "Branch not found")
 		}
 		return mustJSON(map[string]any{"name": branch}), false, nil
@@ -430,7 +435,16 @@ func (f *fakeGitHub) findRuleset(id int) *fakeRuleset {
 	return nil
 }
 
-func (f *fakeGitHub) apiRulesets(sub, method string, body []byte) ([]byte, bool, error) {
+// rulesetNameTaken reports whether a ruleset of the repository other than id
+// has the name. GitHub refuses the second one, on a create and on a rename,
+// whatever its target (observed, 2026-12).
+func (f *fakeGitHub) rulesetNameTaken(name string, id int) bool {
+	return slices.ContainsFunc(f.s.Rulesets, func(rs *fakeRuleset) bool {
+		return rs.SourceType == "Repository" && rs.Name == name && rs.ID != id
+	})
+}
+
+func (f *fakeGitHub) apiRulesets(sub, method string, body []byte, rest []string) ([]byte, bool, error) {
 	if sub == "rulesets" {
 		switch method {
 		case "GET":
@@ -438,14 +452,27 @@ func (f *fakeGitHub) apiRulesets(sub, method string, body []byte) ([]byte, bool,
 			for _, rs := range f.s.Rulesets {
 				list = append(list, f.rulesetResponse(rs, false))
 			}
+			// A page has 30 rulesets, those of the organization included.
+			if !slices.Contains(rest, "--paginate") {
+				list = list[:min(30, len(list))]
+			}
 			return mustJSON(list), false, nil
 		case "POST":
 			rs, err := parseRuleset(body)
 			if err != nil {
 				return nil, false, err
 			}
+			if err := f.checkRuleset(rs, false); err != nil {
+				return nil, false, err
+			}
+			if f.rulesetNameTaken(rs.Name, 0) {
+				return nil, false, fakeStatus(gh.ErrValidation, "Name must be unique")
+			}
 			f.s.NextRulesetID++
 			rs.ID = f.s.NextRulesetID
+			if rs.BypassActors == nil {
+				rs.BypassActors = []map[string]any{}
+			}
 			rs.SourceType = "Repository"
 			f.s.Rulesets = append(f.s.Rulesets, rs)
 			return mustJSON(f.rulesetResponse(rs, true)), true, nil
@@ -473,6 +500,15 @@ func (f *fakeGitHub) apiRulesets(sub, method string, body []byte) ([]byte, bool,
 		if err != nil {
 			return nil, false, err
 		}
+		if f.rulesetNameTaken(next.Name, id) {
+			return nil, false, fakeStatus(gh.ErrValidation, "Name must be unique")
+		}
+		if next.BypassActors == nil {
+			next.BypassActors = rs.BypassActors
+		}
+		if err := f.checkRuleset(next, true); err != nil {
+			return nil, false, err
+		}
 		next.ID, next.SourceType, next.UpdatedAt = rs.ID, rs.SourceType, rs.UpdatedAt+1
 		*rs = *next
 		return mustJSON(f.rulesetResponse(rs, true)), true, nil
@@ -483,8 +519,56 @@ func (f *fakeGitHub) apiRulesets(sub, method string, body []byte) ([]byte, bool,
 	return nil, false, errUnknown
 }
 
+// checkRuleset refuses what does not fit the target of the ruleset, and
+// actors that do not exist, in GitHub's words (observed, 2026-12). Not
+// observed: an unknown team in an organization (a user's repository refuses
+// any), and a PUT with the bypass_mode or an excluded pattern a POST refuses.
+func (f *fakeGitHub) checkRuleset(rs *fakeRuleset, put bool) error {
+	prefix := map[string]string{"branch": "refs/heads/", "tag": "refs/tags/"}[rs.Target]
+	ref, _ := rs.Conditions["ref_name"].(map[string]any)
+	for _, list := range []string{"include", "exclude"} {
+		patterns, _ := ref[list].([]any)
+		for _, p := range patterns {
+			if p := fmt.Sprint(p); !strings.HasPrefix(p, prefix) && p != "~ALL" && p != "~DEFAULT_BRANCH" {
+				if put {
+					return fakeStatus(gh.ErrValidation, fmt.Sprintf("Conditions contain invalid condition with target ref_name: Parameters are invalid for this target: Invalid parameter %s: Invalid target patterns: `%s`", list, p))
+				}
+				return fakeStatus(gh.ErrValidation, fmt.Sprintf("Invalid target patterns: '%s'", p))
+			}
+		}
+	}
+	for _, r := range rs.Rules {
+		if rs.Target == "tag" && r["type"] == "pull_request" {
+			if put {
+				return fakeStatus(gh.ErrValidation, "Rule configurations contain invalid rule with type pull_request: Rule type pull_request is not supported on rulesets that target tags.")
+			}
+			return fakeStatus(gh.ErrValidation, "Invalid rule 'pull_request': ")
+		}
+	}
+	for _, a := range rs.BypassActors {
+		if rs.Target == "tag" && a["bypass_mode"] == "pull_request" {
+			return fakeStatus(gh.ErrValidation, "bypass mode must not be 'PULL_REQUEST' for tag rulesets")
+		}
+		known, kind := map[string]int(nil), ""
+		switch a["actor_type"] {
+		case "Team":
+			known, kind = f.s.Org.Teams, "team"
+		case "Integration":
+			known, kind = f.s.Org.Apps, "integration"
+		default:
+			continue
+		}
+		id, _ := a["actor_id"].(float64)
+		if !slices.Contains(slices.Collect(maps.Values(known)), int(id)) {
+			return fakeStatus(gh.ErrValidation, "Actor  "+kind+" must be part of the ruleset source or owner organization")
+		}
+	}
+	return nil
+}
+
 // parseRuleset reads a POST or PUT ruleset body. Both replace the whole
-// ruleset. GitHub fills defaults for what is left out, and requires the
+// ruleset, its target included, except that a PUT without bypass_actors keeps
+// the actors (observed, 2026-12): BypassActors is nil then. GitHub fills defaults for what is left out, and requires the
 // parameters of the rules it knows.
 func parseRuleset(body []byte) (*fakeRuleset, error) {
 	var in map[string]any
@@ -494,7 +578,7 @@ func parseRuleset(body []byte) (*fakeRuleset, error) {
 	for _, k := range rulesetReadOnly {
 		delete(in, k)
 	}
-	rs := &fakeRuleset{Target: "branch", BypassActors: []map[string]any{}, Rules: []map[string]any{}}
+	rs := &fakeRuleset{Target: "branch", Rules: []map[string]any{}}
 	var ok bool
 	if rs.Name, ok = in["name"].(string); !ok || rs.Name == "" {
 		return nil, fakeStatus(gh.ErrValidation, "name is required")
@@ -512,7 +596,12 @@ func parseRuleset(body []byte) (*fakeRuleset, error) {
 			return nil, fakeStatus(gh.ErrValidation, "unknown field "+key)
 		}
 	}
-	if list, ok := in["bypass_actors"].([]any); ok {
+	if v, ok := in["bypass_actors"]; ok {
+		list, ok := v.([]any)
+		if !ok {
+			return nil, fakeStatus(gh.ErrValidation, "Invalid property /bypass_actors: data cannot be null")
+		}
+		rs.BypassActors = []map[string]any{}
 		for _, a := range list {
 			m, ok := a.(map[string]any)
 			if !ok {

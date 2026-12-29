@@ -51,7 +51,7 @@ func (fs *FileSet) FilesFor(target FileSetRepository) ([]FileEntry, error) {
 			}
 			replace[o.DirScope] = append(replace[o.DirScope], o)
 		case isDir[o.Path]:
-			if o.Content != "" || o.Source != "" {
+			if o.HasContent() {
 				return nil, fmt.Errorf("override %s for %s gives a directory entry a single file; use a directory source ending in / or leave out content and source", o.Path, target.Name)
 			}
 			fields[o.Path] = o
@@ -134,14 +134,8 @@ func inheritFile(o, base FileEntry) FileEntry {
 	}
 	// An override with its own content is not backed by the file's
 	// source, so it is not written back there.
-	if o.Content == "" {
-		o.Content = base.Content
-		if o.Source == "" {
-			o.Source = base.Source
-		}
-		if o.OriginalSource == "" {
-			o.OriginalSource = base.OriginalSource
-		}
+	if !o.HasContent() {
+		o.Content, o.Source, o.OriginalSource = base.Content, base.Source, base.OriginalSource
 	}
 	return o
 }

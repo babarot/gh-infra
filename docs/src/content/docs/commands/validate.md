@@ -30,6 +30,8 @@ Checks that span manifests run on the combined set:
 
 Values GitHub does not accept, such as a label color that is not 6 hexadecimal digits or a file path that starts with `/`, are errors too. The page of each resource has its rules.
 
+Files are rendered as `plan` renders them, templates and [patches](../../resources/file/patches/#error-handling) included, so a patch that does not apply is found here. What would not take effect as written is an error too: an entry of `files` without `content` or `source` (write `content: ""` for an empty file), a source directory without files, or a patch without changes.
+
 The references in secret values are checked for their form, not for whether the variables are set (see [Secrets](../../resources/repository/secrets-variables/#secrets)).
 
 YAML files that are not gh-infra manifests are silently skipped. Use `--fail-on-unknown` to treat them as errors.

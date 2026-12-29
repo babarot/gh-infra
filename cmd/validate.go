@@ -70,7 +70,7 @@ func runValidate(ctx context.Context, args []string, failOnUnknown bool) error {
 	}
 	for _, fs := range parsed.FileSets {
 		for _, target := range fs.Spec.Repositories {
-			if err := fileset.CheckPaths(fs, target); err != nil {
+			if err := fileset.CheckFiles(fs, target); err != nil {
 				return err
 			}
 			if err := fileset.CheckMessages(fs, target, nil); err != nil {

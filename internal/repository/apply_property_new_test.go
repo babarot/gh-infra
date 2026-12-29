@@ -30,12 +30,13 @@ func TestApplyPropertiesNewRepository(t *testing.T) {
 		labelsAfter, unknownLabelReads int
 		// noSecretScanning: the owner lacks GitHub Secret Protection.
 		noSecretScanning bool
-		// deferred is what the second plan may still show.
-		deferred func(Change) bool
+		// waits: the spec has something only a branch makes possible, which
+		// the plan leaves out until there is one.
+		waits bool
 	}{
 		{name: "settings only", spec: manifest.RepositorySpec{
-			Visibility: ptr("private"), Description: ptr("new"), Topics: []string{"go"},
-			Features: &manifest.Features{Wiki: bptr(false), Discussions: bptr(true)},
+			Visibility: ptr("private"), Description: ptr("new"), Topics: []string{"go", "cli"},
+			Features: &manifest.Features{Wiki: bptr(false), Discussions: bptr(true), PullRequests: &manifest.PullRequests{Enabled: bptr(false)}},
 		}},
 		{name: "labels next to the defaults", spec: manifest.RepositorySpec{Labels: []manifest.Label{
 			{Name: "bug", Color: "ff0000"},                                    // a default: updated, description kept
@@ -57,6 +58,9 @@ func TestApplyPropertiesNewRepository(t *testing.T) {
 			spec: manifest.RepositorySpec{Labels: []manifest.Label{{Name: "bug", Color: "d73a4a"}}}},
 		{name: "an organization without default labels, authoritative", defaultLabels: []fakeLabel{}, recon: &manifest.RepositoryReconcile{Labels: authoritative},
 			spec: manifest.RepositorySpec{Labels: []manifest.Label{{Name: "bug", Color: "d73a4a"}}}},
+		{name: "default labels that start with a hyphen, authoritative", recon: &manifest.RepositoryReconcile{Labels: authoritative},
+			defaultLabels: []fakeLabel{{Name: "--help", Color: "000000"}, {Name: "-foo", Color: "000000"}, {Name: "-bar", Color: "000000"}},
+			spec:          manifest.RepositorySpec{Labels: []manifest.Label{{Name: "-foo", Color: "ff0000"}}}},
 		{name: "an organization's default labels", defaultLabels: orgLabels,
 			spec: manifest.RepositorySpec{Labels: []manifest.Label{{Name: "triage", Color: "111111"}, {Name: "bug", Color: "d73a4a"}}}},
 		{name: "milestones", spec: manifest.RepositorySpec{
@@ -85,10 +89,8 @@ func TestApplyPropertiesNewRepository(t *testing.T) {
 				Rules:        manifest.ActionsPolicyRules{RestrictActionEvents: &manifest.ActionsPolicyEvents{AllowedEvents: []string{"push"}}}},
 		}}},
 		{name: "branch protection waits for a branch",
-			spec: manifest.RepositorySpec{BranchProtection: []manifest.BranchProtection{{Pattern: "main", RequiredReviews: iptr(1)}}},
-			deferred: func(c Change) bool {
-				return strings.HasPrefix(c.Resource, manifest.ResourceBranchProtection) && c.Type == ChangeCreate
-			}},
+			spec:  manifest.RepositorySpec{BranchProtection: []manifest.BranchProtection{{Pattern: "main", RequiredReviews: iptr(1)}}},
+			waits: true},
 		// Push protection requires secret scanning: the create enables
 		// scanning first.
 		{name: "secret scanning", spec: manifest.RepositorySpec{
@@ -189,12 +191,14 @@ func TestApplyPropertiesNewRepository(t *testing.T) {
 					t.Fatal(err)
 				}
 				for _, c := range next {
-					if tt.deferred == nil || !tt.deferred(c) {
-						t.Errorf("the next plan shows %s %s %s, which the create should have applied", c.Type, c.Resource, c.Field)
-					}
+					t.Errorf("the next plan shows %s %s %s, which the create should have applied", c.Type, c.Resource, c.Field)
 				}
-				if tt.deferred != nil && len(next) == 0 {
-					t.Error("the next plan shows nothing, but the create leaves something to it")
+				if notes := p.DeferredNotes("O/r"); tt.waits != (len(notes) > 0) {
+					t.Errorf("notes of the next plan = %q, want some: %v", notes, tt.waits)
+				}
+				if tt.waits {
+					fake.s.Repo.DefaultBranch, fake.s.Branches = "main", []string{"main"}
+					checkApplyProperties(t, fake.state(), repo, false)
 				}
 				// The create is the only write when nothing follows it.
 				if fake.unknownWrites > 0 && len(fake.writes) > 1 {

@@ -232,7 +232,7 @@ func (p *Processor) commitViaGitDataAPI(ctx context.Context, repo, branch, headS
 		return err
 	}
 	if _, err := p.runner.RunWithStdin(ctx, body,
-		"api", fmt.Sprintf("repos/%s/git/refs/heads/%s", repo, branch),
+		"api", fmt.Sprintf("repos/%s/git/refs/heads/%s", repo, gh.EscapePath(branch)),
 		"--method", "PATCH",
 		"--input", "-",
 	); err != nil {
@@ -475,24 +475,22 @@ func (p *Processor) applyToEmptyRepo(ctx context.Context, repo string, changes [
 // Pass sha="" for new files. Pass branch="" to use the repository's default branch.
 func (p *Processor) putFileViaContentsAPI(ctx context.Context, repo, path, content, sha, message, branch string) error {
 	encoded := base64.StdEncoding.EncodeToString([]byte(content))
-	endpoint := fmt.Sprintf("repos/%s/contents/%s", repo, path)
 
-	args := []string{
-		"api", endpoint,
-		"--method", "PUT",
-		"-f", fmt.Sprintf("message=%s", message),
-		"-f", fmt.Sprintf("content=%s", encoded),
-	}
+	fields := map[string]string{"message": message, "content": encoded}
 	if sha != "" {
-		args = append(args, "-f", fmt.Sprintf("sha=%s", sha))
+		fields["sha"] = sha
 	}
 	if branch != "" {
-		args = append(args, "-f", fmt.Sprintf("branch=%s", branch))
+		fields["branch"] = branch
+	}
+	// On stdin, since the length of an argument is limited.
+	body, err := json.Marshal(fields)
+	if err != nil {
+		return err
 	}
 
 	// Without the sha of the file it replaces, GitHub refuses it a second time.
-	_, err := p.runner.RunOnce(ctx, nil, args...)
-	if err != nil {
+	if _, err := p.runner.RunOnce(ctx, body, "api", gh.ContentsPath(repo, path, ""), "--method", "PUT", "--input", "-"); err != nil {
 		return fmt.Errorf("put %s: %w", path, err)
 	}
 	return nil
@@ -526,7 +524,7 @@ func (p *Processor) defaultBranch(ctx context.Context, repo string) (string, err
 
 // getRefSHA returns the commit SHA that the given branch currently points to.
 func (p *Processor) getRefSHA(ctx context.Context, repo, branch string) (string, error) {
-	out, err := p.runner.Run(ctx, "api", fmt.Sprintf("repos/%s/git/ref/heads/%s", repo, branch), "--jq", ".object.sha")
+	out, err := p.runner.Run(ctx, "api", fmt.Sprintf("repos/%s/git/ref/heads/%s", repo, gh.EscapePath(branch)), "--jq", ".object.sha")
 	if err != nil {
 		return "", err
 	}
@@ -542,7 +540,7 @@ func (p *Processor) createBranchAt(ctx context.Context, repo, branch, sha string
 	)
 	if err != nil {
 		if strings.Contains(err.Error(), "Reference already exists") {
-			_, err = p.runner.Run(ctx, "api", fmt.Sprintf("repos/%s/git/refs/heads/%s", repo, branch),
+			_, err = p.runner.Run(ctx, "api", fmt.Sprintf("repos/%s/git/refs/heads/%s", repo, gh.EscapePath(branch)),
 				"--method", "PATCH",
 				"-f", fmt.Sprintf("sha=%s", sha),
 				"-F", "force=true",
@@ -607,10 +605,12 @@ func (p *Processor) openPR(ctx context.Context, repo, base, head string, opts Ap
 		return "", &gh.OutcomeUnknownError{Err: unknown.Err, Advice: "the pull request may be open; run apply again to find or open it"}
 	}
 	if err != nil && strings.Contains(err.Error(), "already exists") {
+		// gh would read a branch that starts with a hyphen as a flag before
+		// "--".
 		existing, lookupErr := p.runner.Run(ctx, "pr", "view",
 			"--repo", repo,
-			head,
 			"--json", "url", "--jq", ".url",
+			"--", head,
 		)
 		if lookupErr == nil {
 			return strings.TrimSpace(string(existing)), nil

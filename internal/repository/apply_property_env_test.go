@@ -95,6 +95,18 @@ func TestApplyPropertiesEnvironments(t *testing.T) {
 			s.Environments[0].Reviewers = nil
 		}, spec: env(manifest.Environment{Name: "production", Reviewers: []manifest.EnvironmentReviewer{{User: "bob"}}})},
 		{name: "a slash in the name", spec: env(manifest.Environment{Name: "deploy/eu", WaitTimer: iptr(1)})},
+		// gh api replaces ":owner" and "{repo}" in a path. GitHub has no user
+		// or team with such a name; the manifest can still hold one.
+		{name: "names with a placeholder of gh api", state: func(s *fakeState) {
+			s.Org.Users["a:owner"], s.Org.Teams["b:repo"] = 5, 32
+			s.Collaborators, s.TeamRepos = append(s.Collaborators, "a:owner"), append(s.TeamRepos, "b:repo")
+		}, spec: env(manifest.Environment{
+			Name: "eu:owner", WaitTimer: iptr(1), DeploymentBranchPolicy: custom(manifest.DeploymentBranchRule{Name: "main"}),
+			Reviewers: []manifest.EnvironmentReviewer{{User: "a:owner"}, {Team: "b:repo"}},
+		})},
+		{name: "an existing environment with a placeholder of gh api", recon: authoritative, state: func(s *fakeState) {
+			s.Environments[0].Name = "eu:owner"
+		}, spec: env(manifest.Environment{Name: "eu:owner", DeploymentBranchPolicy: custom(manifest.DeploymentBranchRule{Name: "release/*"})})},
 		{name: "variables and secrets of a new environment", spec: env(manifest.Environment{
 			Name: "staging", DeploymentBranchPolicy: custom(manifest.DeploymentBranchRule{Name: "main"}),
 			Variables: []manifest.Variable{{Name: "REGION", Value: "eu"}},

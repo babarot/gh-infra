@@ -288,9 +288,9 @@ func buildRulesetUpdatePayload(ctx context.Context, rs *manifest.Ruleset, curren
 		payload["bypass_actors"] = actors
 	} else if isJSONValue(cur.BypassActors) {
 		payload["bypass_actors"] = cur.BypassActors
-	} else {
-		payload["bypass_actors"] = []map[string]any{}
 	}
+	// Left out of the answer, the actors are left out here too: GitHub keeps
+	// them then, and an empty list would remove them.
 
 	if cond := conditionsPayload(rs); cond != nil {
 		payload["conditions"] = cond

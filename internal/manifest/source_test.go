@@ -6,11 +6,14 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net/url"
 	"os"
 	"path/filepath"
 	"reflect"
 	"strings"
 	"testing"
+
+	"github.com/babarot/gh-infra/internal/gh"
 )
 
 func TestParseGitHubSource(t *testing.T) {
@@ -101,83 +104,6 @@ func TestParseGitHubSource(t *testing.T) {
 			}
 		})
 	}
-}
-
-func TestResolveGitHubFile(t *testing.T) {
-	r := &SourceResolver{}
-
-	t.Run("base64 encoded content", func(t *testing.T) {
-		content := "hello world\n"
-		encoded := base64.StdEncoding.EncodeToString([]byte(content))
-		data, _ := json.Marshal(struct {
-			Content  string `json:"content"`
-			Encoding string `json:"encoding"`
-		}{
-			Content:  encoded,
-			Encoding: "base64",
-		})
-
-		entries, err := r.resolveGitHubFile(data, "dest/file.txt")
-		if err != nil {
-			t.Fatalf("unexpected error: %v", err)
-		}
-		if len(entries) != 1 {
-			t.Fatalf("expected 1 entry, got %d", len(entries))
-		}
-		if entries[0].Path != "dest/file.txt" {
-			t.Errorf("path: got %q, want %q", entries[0].Path, "dest/file.txt")
-		}
-		if entries[0].Content != content {
-			t.Errorf("content: got %q, want %q", entries[0].Content, content)
-		}
-	})
-
-	t.Run("base64 with newlines", func(t *testing.T) {
-		content := "line1\nline2\nline3\n"
-		encoded := base64.StdEncoding.EncodeToString([]byte(content))
-		// Insert newlines as GitHub API does
-		withNewlines := encoded[:10] + "\n" + encoded[10:]
-		data, _ := json.Marshal(struct {
-			Content  string `json:"content"`
-			Encoding string `json:"encoding"`
-		}{
-			Content:  withNewlines,
-			Encoding: "base64",
-		})
-
-		entries, err := r.resolveGitHubFile(data, "file.txt")
-		if err != nil {
-			t.Fatalf("unexpected error: %v", err)
-		}
-		if entries[0].Content != content {
-			t.Errorf("content: got %q, want %q", entries[0].Content, content)
-		}
-	})
-
-	t.Run("non-base64 encoding", func(t *testing.T) {
-		data, _ := json.Marshal(struct {
-			Content  string `json:"content"`
-			Encoding string `json:"encoding"`
-		}{
-			Content:  "raw content here",
-			Encoding: "utf-8",
-		})
-
-		entries, err := r.resolveGitHubFile(data, "file.txt")
-		if err != nil {
-			t.Fatalf("unexpected error: %v", err)
-		}
-		if entries[0].Content != "raw content here" {
-			t.Errorf("content: got %q, want %q", entries[0].Content, "raw content here")
-		}
-	})
-
-	t.Run("invalid JSON", func(t *testing.T) {
-		_, err := r.resolveGitHubFile([]byte("not json"), "file.txt")
-		if err == nil {
-			t.Fatal("expected error for invalid JSON")
-		}
-	})
 }
 
 func TestResolveGitHub_NilRunGH(t *testing.T) {
@@ -756,7 +682,9 @@ func TestParseAll_LocalDeps(t *testing.T) {
 	}
 	write("t/ci.yml", "ci")
 	write("t/hooks/pre", "pre")
-	write("p/fix.patch", "--- a/ci.yml\n+++ b/ci.yml\n")
+	for _, name := range []string{"fix", "inline", "override"} {
+		write("p/"+name+".patch", "--- a/ci.yml\n+++ b/ci.yml\n")
+	}
 	write("fs.yaml", `apiVersion: gh-infra/v1
 kind: FileSet
 metadata:
@@ -767,6 +695,9 @@ spec:
       overrides:
         - path: .hooks
           source: t/hooks/
+        - path: ci.yml
+          patches:
+            - p/override.patch
   files:
     - path: ci.yml
       source: t/ci.yml
@@ -776,6 +707,10 @@ spec:
       source: github://org/src/remote.txt
     - path: inline.txt
       content: x
+      patches:
+        - p/inline.patch
+    - path: .hooks
+      source: t/hooks/
 ---
 apiVersion: gh-infra/v1
 kind: File
@@ -804,7 +739,8 @@ spec:
 		t.Fatalf("expected 2 file documents, got %d", len(parsed.FileDocs))
 	}
 	want := [][]string{
-		{filepath.Join(dir, "t/ci.yml"), filepath.Join(dir, "p/fix.patch"), filepath.Join(dir, "t/hooks")},
+		{filepath.Join(dir, "t/ci.yml"), filepath.Join(dir, "p/fix.patch"), filepath.Join(dir, "p/inline.patch"), filepath.Join(dir, "t/hooks"),
+			filepath.Join(dir, "t/hooks"), filepath.Join(dir, "p/override.patch")},
 		{filepath.Join(dir, "t/ci.yml")},
 	}
 	for i, d := range parsed.FileDocs {
@@ -938,5 +874,90 @@ spec:
 	_, err = parse("    - path: .github/workflows/\n      source: wf/\n      moved_from: old/\n")
 	if err == nil || !strings.Contains(err.Error(), "moved_from applies to a single file, not a directory source") {
 		t.Errorf("directory source: err = %v", err)
+	}
+}
+
+// sourceAnswers answers gh api by its endpoint.
+func sourceAnswers(answers map[string]string) *SourceResolver {
+	return NewSourceResolver(func(_ context.Context, args ...string) ([]byte, error) {
+		answer, ok := answers[args[1]]
+		if !ok {
+			return nil, fmt.Errorf("unexpected endpoint %s", args[1])
+		}
+		return []byte(answer), nil
+	})
+}
+
+// A source over 1 MB is delivered with its content, not as an empty file.
+func TestResolveGitHub_LargeFile(t *testing.T) {
+	large := strings.Repeat("a line\n", 200_000)
+	r := sourceAnswers(map[string]string{
+		"repos/o/r/contents/d?ref=v1":     `[{"path":"d/big","type":"file"}]`,
+		"repos/o/r/contents/d/big?ref=v1": fmt.Sprintf(`{"type":"file","encoding":"none","content":"","size":%d,"sha":"abc"}`, len(large)),
+		"repos/o/r/git/blobs/abc":         fmt.Sprintf(`{"encoding":"base64","content":%q}`, base64.StdEncoding.EncodeToString([]byte(large))),
+	})
+	for _, source := range []string{"github://o/r/d/big@v1", "github://o/r/d/@v1"} {
+		entries, err := r.resolveGitHub(context.Background(), source, "x")
+		if err != nil || len(entries) != 1 || entries[0].Content != large {
+			t.Errorf("%s: %d entries, err %v, want the whole file", source, len(entries), err)
+		}
+	}
+}
+
+// A name reaches GitHub as it is written: gh api would replace "{repo}" and
+// drop what follows a "#".
+func TestResolveGitHub_Names(t *testing.T) {
+	files := map[string]string{"{repo}/a:owner.md": "braces", "{repo}/日 #?%20.md": "signs"}
+	r := NewSourceResolver(func(_ context.Context, args ...string) ([]byte, error) {
+		sent, err := gh.MockAPIPath(args[1])
+		if err != nil {
+			return nil, err
+		}
+		u, err := url.Parse(sent)
+		if err != nil {
+			return nil, err
+		}
+		if ref := u.Query().Get("ref"); ref != "feat/{branch}#1+2" {
+			return nil, fmt.Errorf("ref %q", ref)
+		}
+		path := strings.TrimPrefix(u.Path, "repos/o/r/contents/")
+		if path == "{repo}" {
+			return []byte(`[{"path":"{repo}/a:owner.md","type":"file"},{"path":"{repo}/日 #?%20.md","type":"file"}]`), nil
+		}
+		content, ok := files[path]
+		if !ok {
+			return nil, fmt.Errorf("%s: %w", path, gh.ErrNotFound)
+		}
+		return fmt.Appendf(nil, `{"type":"file","encoding":"base64","content":%q}`, base64.StdEncoding.EncodeToString([]byte(content))), nil
+	})
+	entries, err := r.resolveGitHub(context.Background(), "github://o/r/{repo}/@feat/{branch}#1+2", "x")
+	if err != nil || len(entries) != 2 || entries[0].Content != "braces" || entries[1].Content != "signs" || entries[1].Path != "x/日 #?%20.md" {
+		t.Errorf("entries = %+v, err %v", entries, err)
+	}
+	entry, err := r.resolveGitHub(context.Background(), "github://o/r/{repo}/a:owner.md@feat/{branch}#1+2", "x")
+	if err != nil || len(entry) != 1 || entry[0].Content != "braces" {
+		t.Errorf("entry = %+v, err %v", entry, err)
+	}
+}
+
+// A source that is not a file is an error, also inside a directory, where
+// the list says "file" for a submodule.
+func TestResolveGitHub_NotRegular(t *testing.T) {
+	r := sourceAnswers(map[string]string{
+		"repos/o/r/contents/d":      `[{"path":"d/ok","type":"file"},{"path":"d/lib","type":"file"}]`,
+		"repos/o/r/contents/d/ok":   `{"type":"file","encoding":"base64","content":"eA=="}`,
+		"repos/o/r/contents/d/lib":  `{"type":"submodule"}`,
+		"repos/o/r/contents/s":      `[{"path":"s/link","type":"symlink"}]`,
+		"repos/o/r/contents/s/link": `{"type":"symlink","target":"../d"}`,
+	})
+	for source, want := range map[string]string{
+		"github://o/r/d/lib": "fetch o/r/d/lib: is a submodule on GitHub, not a file",
+		"github://o/r/d/":    "fetch o/r/d/lib: is a submodule on GitHub, not a file",
+		"github://o/r/s/":    "fetch o/r/s/link: is a symlink on GitHub that does not lead to a file",
+		"github://o/r/d":     "fetch o/r/d: is a directory on GitHub, not a file",
+	} {
+		if _, err := r.resolveGitHub(context.Background(), source, "x"); err == nil || err.Error() != want {
+			t.Errorf("%s: err = %v, want %q", source, err, want)
+		}
 	}
 }

@@ -613,7 +613,7 @@ func TestMinimalOverride_AllSameAsDefaults(t *testing.T) {
 		},
 	}
 
-	override := minimalOverride(defaults, imported)
+	override := minimalOverride(defaults, manifest.RepositorySpec{}, imported, itemsOf(imported))
 
 	if override.Visibility != nil {
 		t.Errorf("Visibility should be nil (same as defaults), got %v", *override.Visibility)
@@ -632,7 +632,7 @@ func TestMinimalOverride_ScalarOverride(t *testing.T) {
 		Visibility: manifest.Ptr("public"),
 	}
 
-	override := minimalOverride(defaults, imported)
+	override := minimalOverride(defaults, manifest.RepositorySpec{}, imported, itemsOf(imported))
 
 	if override.Visibility == nil || *override.Visibility != "public" {
 		t.Errorf("Visibility should be 'public', got %v", override.Visibility)
@@ -654,7 +654,7 @@ func TestMinimalOverride_FeaturePartialOverride(t *testing.T) {
 		},
 	}
 
-	override := minimalOverride(defaults, imported)
+	override := minimalOverride(defaults, manifest.RepositorySpec{}, imported, itemsOf(imported))
 
 	if override.Features == nil {
 		t.Fatal("Features should not be nil")
@@ -676,7 +676,7 @@ func TestMinimalOverride_TopicsOverride(t *testing.T) {
 		Topics: []string{"go", "cli"},
 	}
 
-	override := minimalOverride(defaults, imported)
+	override := minimalOverride(defaults, manifest.RepositorySpec{}, imported, itemsOf(imported))
 
 	if len(override.Topics) != 2 {
 		t.Errorf("Topics should have 2 items (different from defaults), got %d", len(override.Topics))
@@ -699,7 +699,7 @@ func TestMinimalOverride_LabelsOnlyDiff(t *testing.T) {
 		},
 	}
 
-	override := minimalOverride(defaults, imported)
+	override := minimalOverride(defaults, manifest.RepositorySpec{}, imported, itemsOf(imported))
 
 	if len(override.Labels) != 2 {
 		t.Fatalf("expected 2 labels in override, got %d: %+v", len(override.Labels), override.Labels)
@@ -719,7 +719,7 @@ func TestMinimalOverride_LabelsAllSame(t *testing.T) {
 	defaults := manifest.RepositorySpec{Labels: labels}
 	imported := manifest.RepositorySpec{Labels: labels}
 
-	override := minimalOverride(defaults, imported)
+	override := minimalOverride(defaults, manifest.RepositorySpec{}, imported, itemsOf(imported))
 
 	if len(override.Labels) != 0 {
 		t.Errorf("expected no label overrides, got %d: %+v", len(override.Labels), override.Labels)
@@ -751,7 +751,7 @@ func TestMinimalOverride_BranchProtection(t *testing.T) {
 		},
 	}
 
-	override := minimalOverride(defaults, imported)
+	override := minimalOverride(defaults, manifest.RepositorySpec{}, imported, itemsOf(imported))
 
 	if len(override.BranchProtection) != 2 {
 		t.Fatalf("expected 2 bp rules, got %d: %+v", len(override.BranchProtection), override.BranchProtection)
@@ -780,7 +780,7 @@ func TestMinimalOverride_BranchProtectionAllSame(t *testing.T) {
 	defaults := manifest.RepositorySpec{BranchProtection: bp}
 	imported := manifest.RepositorySpec{BranchProtection: bp}
 
-	override := minimalOverride(defaults, imported)
+	override := minimalOverride(defaults, manifest.RepositorySpec{}, imported, itemsOf(imported))
 
 	if len(override.BranchProtection) != 0 {
 		t.Errorf("expected no bp overrides, got %d", len(override.BranchProtection))
@@ -801,7 +801,7 @@ func TestMinimalOverride_Rulesets(t *testing.T) {
 		},
 	}
 
-	override := minimalOverride(defaults, imported)
+	override := minimalOverride(defaults, manifest.RepositorySpec{}, imported, itemsOf(imported))
 
 	if len(override.Rulesets) != 1 {
 		t.Fatalf("expected 1 ruleset override, got %d: %+v", len(override.Rulesets), override.Rulesets)
@@ -827,7 +827,7 @@ func TestMinimalOverride_Actions(t *testing.T) {
 		},
 	}
 
-	override := minimalOverride(defaults, imported)
+	override := minimalOverride(defaults, manifest.RepositorySpec{}, imported, itemsOf(imported))
 
 	if override.Actions == nil {
 		t.Fatal("actions should not be nil")
@@ -851,7 +851,7 @@ func TestMinimalOverride_ActionsAllSame(t *testing.T) {
 	defaults := manifest.RepositorySpec{Actions: actions}
 	imported := manifest.RepositorySpec{Actions: actions}
 
-	override := minimalOverride(defaults, imported)
+	override := minimalOverride(defaults, manifest.RepositorySpec{}, imported, itemsOf(imported))
 
 	if override.Actions != nil {
 		t.Errorf("actions should be nil (same as defaults), got %+v", override.Actions)
@@ -1140,7 +1140,8 @@ repositories:
 	imported := &manifest.Repository{
 		Spec: manifest.RepositorySpec{
 			Actions: &manifest.Actions{
-				Enabled: manifest.Ptr(true),
+				Enabled:        manifest.Ptr(true),
+				AllowedActions: manifest.Ptr("selected"),
 				SelectedActions: &manifest.SelectedActions{
 					GithubOwnedAllowed: manifest.Ptr(true),
 					PatternsAllowed:    []string{"actions/checkout@*"},
@@ -1979,7 +1980,7 @@ func TestMinimalRulesets_IgnoresBypassActorsPresence(t *testing.T) {
 	actors := []manifest.RulesetBypassActor{{Role: "admin", BypassMode: "always"}}
 	defaults := []manifest.Ruleset{{Name: "main", BypassActors: actors, BypassActorsSet: true}}
 	imported := []manifest.Ruleset{{Name: "main", BypassActors: actors}}
-	if got := minimalRulesets(defaults, imported); len(got) != 0 {
+	if got := minimalOverride(manifest.RepositorySpec{Rulesets: defaults}, manifest.RepositorySpec{}, manifest.RepositorySpec{Rulesets: imported}, itemsOf(manifest.RepositorySpec{Rulesets: imported})).Rulesets; len(got) != 0 {
 		t.Errorf("same ruleset as defaults should not be an override, got %+v", got)
 	}
 }
@@ -1987,7 +1988,7 @@ func TestMinimalRulesets_IgnoresBypassActorsPresence(t *testing.T) {
 func TestMinimalLabels_ComparesDescriptionByValue(t *testing.T) {
 	defaults := []manifest.Label{{Name: "bug", Color: "d73a4a", Description: manifest.Ptr("A bug")}}
 	imported := []manifest.Label{{Name: "bug", Color: "d73a4a", Description: manifest.Ptr("A bug")}}
-	if got := minimalLabels(defaults, imported); len(got) != 0 {
+	if got := minimalOverride(manifest.RepositorySpec{Labels: defaults}, manifest.RepositorySpec{}, manifest.RepositorySpec{Labels: imported}, nil).Labels; len(got) != 0 {
 		t.Errorf("equal labels should not be an override, got %+v", got)
 	}
 	if diffs := compareLabels([]manifest.Label{{Name: "bug", Color: "d73a4a"}}, []manifest.Label{{Name: "bug", Color: "d73a4a", Description: manifest.Ptr("")}}); len(diffs) != 0 {
@@ -2007,7 +2008,7 @@ func TestLabels_CaseOnlyDifference(t *testing.T) {
 		t.Errorf("diff = %+v, want labels.Bug: bug #d73a4a -> Bug #d73a4a", diffs[0])
 	}
 
-	got := minimalLabels(local, imported)
+	got := minimalOverride(manifest.RepositorySpec{Labels: local}, manifest.RepositorySpec{}, manifest.RepositorySpec{Labels: imported}, nil).Labels
 	if len(got) != 1 || got[0].Name != "Bug" {
 		t.Errorf("minimalLabels = %+v, want GitHub's casing Bug as an override", got)
 	}
@@ -2215,7 +2216,7 @@ func TestMinimalOverride_SecurityAndReleaseImmutability(t *testing.T) {
 		Security:            &manifest.Security{VulnerabilityAlerts: manifest.Ptr(true), AutomatedSecurityFixes: manifest.Ptr(false)},
 	}
 
-	override := minimalOverride(defaults, imported)
+	override := minimalOverride(defaults, manifest.RepositorySpec{}, imported, itemsOf(imported))
 
 	if override.ReleaseImmutability == nil || *override.ReleaseImmutability {
 		t.Errorf("ReleaseImmutability should be false, got %v", override.ReleaseImmutability)
@@ -2224,7 +2225,7 @@ func TestMinimalOverride_SecurityAndReleaseImmutability(t *testing.T) {
 	if !reflect.DeepEqual(override.Security, want) {
 		t.Errorf("Security = %+v, want only automated_security_fixes: false", override.Security)
 	}
-	if o := minimalOverride(imported, imported); o.ReleaseImmutability != nil || o.Security != nil {
+	if o := minimalOverride(imported, manifest.RepositorySpec{}, imported, itemsOf(imported)); o.ReleaseImmutability != nil || o.Security != nil {
 		t.Errorf("same as defaults should write nothing, got %v %+v", o.ReleaseImmutability, o.Security)
 	}
 }
@@ -2243,14 +2244,14 @@ func TestMinimalOverride_Milestones(t *testing.T) {
 		{name: "no defaults", want: gh},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
-			o := minimalOverride(manifest.RepositorySpec{Milestones: tt.defaults}, manifest.RepositorySpec{Milestones: gh})
+			o := minimalOverride(manifest.RepositorySpec{Milestones: tt.defaults}, manifest.RepositorySpec{}, manifest.RepositorySpec{Milestones: gh}, nil)
 			if !reflect.DeepEqual(o.Milestones, tt.want) {
 				t.Errorf("Milestones = %+v, want %+v", o.Milestones, tt.want)
 			}
 		})
 	}
 
-	o := minimalOverride(manifest.RepositorySpec{Milestones: gh}, manifest.RepositorySpec{})
+	o := minimalOverride(manifest.RepositorySpec{Milestones: gh}, manifest.RepositorySpec{}, manifest.RepositorySpec{}, nil)
 	if !o.MilestonesSet || o.Milestones == nil || len(o.Milestones) != 0 {
 		t.Errorf("GitHub without milestones should write [], got %+v (set %v)", o.Milestones, o.MilestonesSet)
 	}
@@ -2338,12 +2339,12 @@ spec:
 // defaults', and keeps its own.
 func TestMinimalEnvironments_Secrets(t *testing.T) {
 	defaults := []manifest.Environment{{Name: "production", Secrets: []manifest.Secret{{Name: "TOKEN", Value: "${ENV_TOKEN}"}}}}
-	same := minimalEnvironments(defaults, []manifest.Environment{{Name: "production", Secrets: defaults[0].Secrets}})
+	same := minimalEnvironments(defaults, nil, []manifest.Environment{{Name: "production", Secrets: defaults[0].Secrets}})
 	if len(same) != 0 {
 		t.Errorf("same secrets as the defaults written: %+v", same)
 	}
 	own := []manifest.Secret{{Name: "TOKEN", Value: "${ENV_TOKEN}"}, {Name: "EXTRA", Value: "${ENV_EXTRA}"}}
-	got := minimalEnvironments(defaults, []manifest.Environment{{Name: "production", Secrets: own}})
+	got := minimalEnvironments(defaults, nil, []manifest.Environment{{Name: "production", Secrets: own}})
 	if len(got) != 1 || len(got[0].Secrets) != 2 {
 		t.Errorf("the entry's own secret lost: %+v", got)
 	}
@@ -2561,5 +2562,24 @@ spec:
 				t.Error("imported rulesets must not be modified")
 			}
 		})
+	}
+}
+
+// itemsOf stands for DiffInput.PlanLeaves where GitHub has the items of spec
+// as they are written.
+func itemsOf(spec manifest.RepositorySpec) func(manifest.RepositorySpec) bool {
+	return func(items manifest.RepositorySpec) bool {
+		for _, r := range items.Rulesets {
+			r.BypassActorsSet = false
+			if !slices.ContainsFunc(spec.Rulesets, func(g manifest.Ruleset) bool { return reflect.DeepEqual(g, r) }) {
+				return false
+			}
+		}
+		for _, p := range items.ActionsPolicies {
+			if !slices.ContainsFunc(spec.ActionsPolicies, func(g manifest.ActionsPolicy) bool { return reflect.DeepEqual(g, p) }) {
+				return false
+			}
+		}
+		return true
 	}
 }

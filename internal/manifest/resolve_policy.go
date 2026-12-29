@@ -102,7 +102,7 @@ func (r *Resolver) resolveActionsPolicyActor(ctx context.Context, a ActionsPolic
 // form, and a manifest import writes must plan. A bot it cannot name is
 // exported as type and id instead.
 func (r *Resolver) resolvePolicyUser(ctx context.Context, user string) (ResolvedPolicyActor, error) {
-	path := "users/" + user
+	path := "users/" + gh.EscapeSegment(user)
 	id, byID := parseIDPrefix(user)
 	if byID {
 		path = fmt.Sprintf("user/%d", id)

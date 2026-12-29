@@ -63,6 +63,10 @@ type fakeGitHub struct {
 	loseAnswers bool
 	// lost records the writes whose answer was lost.
 	lost []string
+	// refuse, when set, is asked for each write: GitHub answers the ones it
+	// returns true for with 403 and changes nothing. onRefuse is called then.
+	refuse   func(cmd string) bool
+	onRefuse func()
 }
 
 // labelTick counts a label command toward defaultLabelsAfter, and makes the
@@ -355,7 +359,7 @@ func (f *fakeGitHub) handle(body []byte, args []string) ([]byte, error) {
 	var before []byte
 	readOnly := f.s.Repo.Archived && !strings.HasPrefix(cmd, "repo unarchive ")
 	unknown := f.created && f.unknownWrites > 0 && f.aboutRepository(args)
-	if readOnly || unknown {
+	if readOnly || unknown || f.refuse != nil {
 		before, _ = json.Marshal(f.s)
 	}
 	if f.missing && f.aboutRepository(args) && !strings.HasPrefix(cmd, "repo create ") {
@@ -377,6 +381,16 @@ func (f *fakeGitHub) handle(body []byte, args []string) ([]byte, error) {
 		f.s = fakeState{}
 		_ = json.Unmarshal(before, &f.s)
 		return nil, fakeStatus(gh.ErrForbidden, "Repository was archived so is read-only")
+	}
+	if err == nil && wrote && f.refuse != nil && f.refuse(cmd) {
+		wasMissing := strings.HasPrefix(cmd, "repo create ")
+		f.s = fakeState{}
+		_ = json.Unmarshal(before, &f.s)
+		if wasMissing {
+			f.missing, f.created = true, false
+		}
+		f.onRefuse()
+		return nil, fakeStatus(gh.ErrForbidden, "Resource not accessible")
 	}
 	if err == nil && wrote {
 		f.writes = append(f.writes, cmd)
@@ -452,10 +466,7 @@ func (f *fakeGitHub) repoCmd(args []string) ([]byte, bool, error) {
 	switch args[0] {
 	case "view":
 		fields, _ := fakeFlag(args, "--json")
-		if jq, ok := fakeFlag(args, "--jq"); ok {
-			if fields == "repositoryTopics" && jq == ".repositoryTopics // [] | .[].name" {
-				return fakeLines(r.Topics), false, nil
-			}
+		if slices.Contains(args, "--jq") {
 			return nil, false, errUnknown
 		}
 		if fields != "description,homepageUrl,visibility,isArchived,repositoryTopics,hasIssuesEnabled,hasProjectsEnabled,hasWikiEnabled,hasDiscussionsEnabled,mergeCommitAllowed,squashMergeAllowed,rebaseMergeAllowed,deleteBranchOnMerge,defaultBranchRef" {
@@ -565,20 +576,6 @@ func (f *fakeGitHub) repoEdit(args []string) ([]byte, bool, error) {
 		}
 		r.Visibility = args[1]
 		return nil, true, nil
-	case "--add-topic":
-		if !fakeTopic.MatchString(args[1]) {
-			return nil, false, fakeStatus(gh.ErrValidation, "topic "+args[1])
-		}
-		if !slices.Contains(r.Topics, args[1]) {
-			if len(r.Topics) == 20 {
-				return nil, false, fakeStatus(gh.ErrValidation, "a repository cannot have more than 20 topics")
-			}
-			r.Topics = append(r.Topics, args[1])
-		}
-		return nil, true, nil
-	case "--remove-topic":
-		r.Topics = fakeRemove(r.Topics, args[1])
-		return nil, true, nil
 	}
 	key, val, ok := strings.Cut(args[0], "=")
 	if !ok {
@@ -606,7 +603,10 @@ func (f *fakeGitHub) repoEdit(args []string) ([]byte, bool, error) {
 }
 
 func (f *fakeGitHub) api(body []byte, args []string) ([]byte, bool, error) {
-	path := strings.TrimPrefix(args[0], "/")
+	path, err := gh.MockAPIPath(strings.TrimPrefix(args[0], "/"))
+	if err != nil {
+		return nil, false, err
+	}
 	rest := args[1:]
 	method, ok := fakeFlag(rest, "--method")
 	if !ok {
@@ -686,6 +686,8 @@ func (f *fakeGitHub) api(body []byte, args []string) ([]byte, bool, error) {
 		})
 	case sub == "pages":
 		return f.apiPages(method, body)
+	case sub == "topics" && method == "PUT":
+		return f.putTopics(body)
 	case strings.HasPrefix(sub, "actions/permissions"):
 		return f.apiActions(strings.TrimPrefix(sub, "actions/permissions"), method, body)
 	case strings.HasPrefix(sub, "branches"):
@@ -703,7 +705,7 @@ func (f *fakeGitHub) api(body []byte, args []string) ([]byte, bool, error) {
 		}
 		return mustJSON(runs), false, nil
 	case sub == "rulesets" || strings.HasPrefix(sub, "rulesets/"):
-		return f.apiRulesets(sub, method, body)
+		return f.apiRulesets(sub, method, body, rest)
 	case sub == "actions/policies" || strings.HasPrefix(sub, "actions/policies?") || strings.HasPrefix(sub, "actions/policies/"):
 		return f.apiActionsPolicies(sub, method, body)
 	case sub == "labels?per_page=100":
@@ -776,6 +778,37 @@ var repoStringFields = map[string]func(*fakeRepo) *string{
 	"squash_merge_commit_message":  func(r *fakeRepo) *string { return &r.SquashMergeCommitMessage },
 }
 
+// putTopics replaces the topics of the repository. Seen on GitHub (2026-12):
+// names are saved in lowercase, once each and in the order of their names, and
+// a request with a name or a number of names it refuses changes nothing.
+func (f *fakeGitHub) putTopics(body []byte) ([]byte, bool, error) {
+	var req struct {
+		Names []string `json:"names"`
+	}
+	if err := json.Unmarshal(body, &req); err != nil {
+		return nil, false, errUnknown
+	}
+	if req.Names == nil {
+		return nil, false, fakeStatus(gh.ErrValidation, "For 'properties/names', nil is not an array.")
+	}
+	topics := []string{}
+	for _, t := range req.Names {
+		t = strings.ToLower(t)
+		if !fakeTopic.MatchString(t) {
+			return nil, false, fakeStatus(gh.ErrValidation, "topic "+t)
+		}
+		if !slices.Contains(topics, t) {
+			topics = append(topics, t)
+		}
+	}
+	if len(topics) > 20 {
+		return nil, false, fakeStatus(gh.ErrValidation, "a repository cannot have more than 20 topics")
+	}
+	slices.Sort(topics)
+	f.s.Repo.Topics = topics
+	return mustJSON(map[string]any{"names": topics}), true, nil
+}
+
 func (f *fakeGitHub) apiRepo(method string, body []byte, rest []string) ([]byte, bool, error) {
 	r := &f.s.Repo
 	switch method {
@@ -801,13 +834,6 @@ func (f *fakeGitHub) apiRepo(method string, body []byte, rest []string) ([]byte,
 		if body != nil {
 			if err := json.Unmarshal(body, &fields); err != nil {
 				return nil, false, errUnknown
-			}
-		}
-		// gh api -f sends every value as a string.
-		for i, a := range rest {
-			if a == "-f" && i+1 < len(rest) {
-				k, v, _ := strings.Cut(rest[i+1], "=")
-				fields[k] = v
 			}
 		}
 		if len(fields) == 0 {
@@ -837,15 +863,13 @@ func (f *fakeGitHub) apiRepo(method string, body []byte, rest []string) ([]byte,
 		for k, v := range fields {
 			if p, ok := repoBoolFields[k]; ok {
 				b, ok := v.(bool)
-				if s, isStr := v.(string); isStr {
-					// Assumed: GitHub accepts "true"/"false" for a boolean
-					// sent with -f.
-					var err error
-					b, err = strconv.ParseBool(s)
-					ok = err == nil
+				if _, isString := v.(string); isString && k == "has_pull_requests" {
+					// Seen on GitHub (2026-12): 200, and the setting is on
+					// whatever the string says, "false" too.
+					b, ok = true, true
 				}
 				if !ok {
-					return nil, false, fakeStatus(gh.ErrValidation, k+" is not a boolean")
+					return nil, false, errUnknown // not seen
 				}
 				*p(&next) = b
 				continue
@@ -1137,14 +1161,69 @@ func (f *fakeGitHub) apiLabel(escaped, method string, body []byte) ([]byte, bool
 	return mustJSON(*l), true, nil
 }
 
+// ghLabelFlags are the flags of gh label's subcommands, by the name they are
+// read under. A value flag takes the next argument, whatever it starts with.
+var (
+	ghLabelValueFlags = map[string]string{
+		"--repo": "--repo", "-R": "--repo", "--color": "--color", "-c": "--color",
+		"--description": "--description", "-d": "--description", "--json": "--json", "--limit": "--limit",
+	}
+	ghLabelBoolFlags = map[string]string{"--yes": "--yes", "--force": "--force", "-f": "--force", "--help": "--help"}
+)
+
+// parseGHLabel reads the arguments of a gh label subcommand as gh does: one
+// that starts with a hyphen is a flag wherever it stands, unless it is the
+// value of the flag before it or comes after "--".
+func parseGHLabel(args []string) (flags map[string]string, names []string, err error) {
+	flags = map[string]string{}
+	for i := 0; i < len(args); i++ {
+		a := args[i]
+		if a == "--" {
+			return flags, append(names, args[i+1:]...), nil
+		}
+		if name, ok := ghLabelValueFlags[a]; ok {
+			i++
+			if i == len(args) {
+				return nil, nil, fmt.Errorf("flag needs an argument: %s", a)
+			}
+			flags[name] = args[i]
+			continue
+		}
+		if name, ok := ghLabelBoolFlags[a]; ok {
+			flags[name] = "true"
+			continue
+		}
+		if len(a) > 1 && a[0] == '-' {
+			return nil, nil, fmt.Errorf("unknown flag: %s", a)
+		}
+		names = append(names, a)
+	}
+	return flags, names, nil
+}
+
 func (f *fakeGitHub) labelCmd(args []string) ([]byte, bool, error) {
-	if repo, _ := fakeFlag(args, "--repo"); repo != f.fullName() {
+	flags, names, err := parseGHLabel(args[1:])
+	if err != nil {
+		return nil, false, err
+	}
+	if flags["--help"] != "" {
+		return []byte("USAGE\n"), false, nil // exits with 0
+	}
+	// Without --repo, gh takes the repository of the current directory.
+	if flags["--repo"] != f.fullName() {
 		return nil, false, errUnknown
+	}
+	want := 1
+	if args[0] == "list" {
+		want = 0
+	}
+	if len(names) != want {
+		return nil, false, fmt.Errorf("got the names %q, want %d", names, want)
 	}
 	f.labelTick()
 	switch args[0] {
 	case "list":
-		if j, _ := fakeFlag(args, "--json"); j != "name,color,description" {
+		if flags["--json"] != "name,color,description" {
 			return nil, false, errUnknown
 		}
 		// gh prints nothing, not [], when there are no labels
@@ -1154,22 +1233,21 @@ func (f *fakeGitHub) labelCmd(args []string) ([]byte, bool, error) {
 		}
 		return mustJSON(f.s.Labels), false, nil
 	case "create":
-		name := args[1]
+		name := names[0]
 		if f.findLabel(name) >= 0 {
 			return nil, false, fakeStatus(gh.ErrValidation, "label "+name+" already exists")
 		}
-		color, _ := fakeFlag(args, "--color")
-		color = strings.TrimPrefix(color, "#") // gh drops it
+		color := strings.TrimPrefix(flags["--color"], "#") // gh drops it
 		if !fakeColor.MatchString(color) {
 			return nil, false, fakeStatus(gh.ErrValidation, "color "+color)
 		}
-		desc, _ := fakeFlag(args, "--description")
+		desc := flags["--description"]
 		f.s.Labels = append(f.s.Labels, fakeLabel{Name: name, Color: color, Description: desc})
 		return nil, true, nil
 	case "delete":
-		i := f.findLabel(args[1])
-		if i < 0 || !slices.Contains(args, "--yes") {
-			return nil, false, fakeStatus(gh.ErrNotFound, "label "+args[1])
+		i := f.findLabel(names[0])
+		if i < 0 || flags["--yes"] == "" {
+			return nil, false, fakeStatus(gh.ErrNotFound, "label "+names[0])
 		}
 		f.s.Labels = append(f.s.Labels[:i], f.s.Labels[i+1:]...)
 		return nil, true, nil
@@ -1380,16 +1458,6 @@ func fakeLines(ss []string) []byte {
 		return nil
 	}
 	return []byte(strings.Join(ss, "\n") + "\n")
-}
-
-func fakeRemove(ss []string, s string) []string {
-	var out []string
-	for _, x := range ss {
-		if x != s {
-			out = append(out, x)
-		}
-	}
-	return out
 }
 
 func fakeSortedKeys(m map[string]string) []string {

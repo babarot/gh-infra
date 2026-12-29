@@ -221,6 +221,8 @@ Store it as a secret (for example `GH_INFRA_TOKEN`) and pass it as `GH_TOKEN`.
 | variables | Variables: read | Variables: write |
 | `File` / `FileSet` | Contents: read | Contents: write (and Pull requests: write for `via: pull_request`) |
 
+A ruleset with a `team` in `bypass_actors` also needs the organization permission Members (read), and one with a `custom-role` Custom repository roles (read), for `plan` as well as `apply`.
+
 If the token cannot read a setting the manifest manages, `plan` fails for that repository and says what it could not read, for example `cannot read secrets of org/repo (the token needs the Secrets permission)`, instead of comparing against nothing. `import` reads everything and leaves out what it cannot read.
 
 The default `GITHUB_TOKEN` of a workflow cannot have the Administration permission and cannot access other repositories. So for the repository running the workflow it can plan and apply labels, milestones (`issues: write`) and `File` / `FileSet` manifests (`contents: write`, plus `pull-requests: write` for `via: pull_request`), but not repository settings. A token without access to a repository at all makes it look like it does not exist, so `plan` shows it as a create.

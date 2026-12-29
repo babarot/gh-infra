@@ -116,6 +116,7 @@ func (dc diffContext) group(field string, childFn func(cc *[]Change)) []Change {
 //     does not save the first and makes the second change too.
 //   - security.secret_scanning and security.secret_scanning_push_protection
 //     cannot be enabled where GitHub does not offer them.
+//   - the rules and conditions of a ruleset must fit its target.
 func ValidateDependencies(desired *manifest.Repository, current *CurrentState) error {
 	if desired.Spec.Actions != nil && desired.Spec.Actions.ForkPRApproval != nil && effectiveVisibility(desired, current) == manifest.VisibilityPrivate {
 		return fmt.Errorf("actions.fork_pr_approval is not supported for private repositories (remove actions.fork_pr_approval or make the repository public/internal)")
@@ -142,6 +143,9 @@ func ValidateDependencies(desired *manifest.Repository, current *CurrentState) e
 		return err
 	}
 	if err := validateAutolinkOverlaps(desired, current); err != nil {
+		return err
+	}
+	if err := validateRulesetTargets(desired, current); err != nil {
 		return err
 	}
 
@@ -459,14 +463,18 @@ func Diff(ctx context.Context, desired *manifest.Repository, current *CurrentSta
 	changes = append(changes, diffRepoSettings(name, desired, current)...)
 	changes = append(changes, diffFeatures(name, desired, current)...)
 	changes = append(changes, diffMergeStrategy(name, desired, current)...)
-	changes = append(changes, diffBranchProtection(name, desired, current)...)
+	if !waitsForCommits(desired, current) {
+		changes = append(changes, diffBranchProtection(name, desired, current)...)
+	}
 	changes = append(changes, diffRulesets(ctx, name, desired, current, opt.Resolver)...)
 	changes = append(changes, diffSecrets(name, desired, current, opt.ForceSecrets)...)
 	changes = append(changes, diffVariables(name, desired, current)...)
 	changes = append(changes, diffEnvironments(name, desired, current, opt.ForceSecrets)...)
 	// After the environments: enabling a workflow site lets GitHub create
 	// its github-pages environment, which a declared one then is already.
-	changes = append(changes, diffPages(name, desired, current)...)
+	if !waitsForCommits(desired, current) || current.Pages.Enabled {
+		changes = append(changes, diffPages(name, desired, current)...)
+	}
 	changes = append(changes, diffLabels(name, desired, current, manifest.LabelsReconcileMode(desired.Reconcile, desired.Spec.LabelSync))...)
 	changes = append(changes, diffAutolinks(name, desired, current)...)
 	changes = append(changes, diffMilestones(name, desired, current)...)
@@ -517,6 +525,39 @@ func diffNew(ctx context.Context, desired *manifest.Repository, empty *CurrentSt
 	return changes
 }
 
+// waitsForCommits reports whether what needs a branch is left to a later
+// plan: the repository has no commits, as one GitHub has just made. GitHub
+// refuses to protect a branch that does not exist, and a refused change keeps
+// the FileSets that would make the branch from being applied (ADR-023). An
+// archived repository gets no change at all (archivedChangesError).
+func waitsForCommits(desired *manifest.Repository, current *CurrentState) bool {
+	readOnly := current.Archived && (desired.Spec.Archived == nil || *desired.Spec.Archived)
+	return current.NoCommits && !readOnly
+}
+
+// waitingForCommitsNotes says what waitsForCommits leaves out, as CreateNotes
+// says it for a repository that does not exist yet.
+func waitingForCommitsNotes(desired *manifest.Repository, current *CurrentState) []string {
+	if !waitsForCommits(desired, current) {
+		return nil
+	}
+	notes := branchProtectionCreateNotes(desired)
+	if !current.Pages.Enabled {
+		notes = append(notes, pagesCreateNotes(desired)...)
+	}
+	return notes
+}
+
+// branchProtectionCreateNotes says that a repository without a branch gets
+// its branch protection from a later plan.
+func branchProtectionCreateNotes(desired *manifest.Repository) []string {
+	var notes []string
+	for _, bp := range desired.Spec.BranchProtection {
+		notes = append(notes, fmt.Sprintf("branch protection for %s is applied by a later plan, once the branch exists", bp.Pattern))
+	}
+	return notes
+}
+
 // CreateNotes explains how creating a repository that does not exist yet
 // differs from what its plan shows: GitHub creates default labels, so one
 // with the name of a declared label is updated instead of created; and what
@@ -528,9 +569,7 @@ func CreateNotes(desired *manifest.Repository) []string {
 	if len(desired.Spec.Labels) > 0 {
 		notes = append(notes, "a label named like one of GitHub's default labels is updated instead of created")
 	}
-	for _, bp := range desired.Spec.BranchProtection {
-		notes = append(notes, fmt.Sprintf("branch protection for %s is applied by a later plan, once the branch exists", bp.Pattern))
-	}
+	notes = append(notes, branchProtectionCreateNotes(desired)...)
 	notes = append(notes, environmentCreateNotes(desired)...)
 	notes = append(notes, pagesCreateNotes(desired)...)
 	// Whether GitHub offers secret scanning on a repository that is not
@@ -855,7 +894,7 @@ func diffRulesets(ctx context.Context, name string, desired *manifest.Repository
 					Type: ChangeCreate, Field: "bypass_actors", NewValue: fmt.Sprintf("%d actors", len(drs.BypassActors)),
 				})
 			}
-			if drs.Conditions != nil {
+			if drs.Conditions != nil && drs.Conditions.RefName != nil {
 				children = append(children, Change{
 					Type: ChangeCreate, Field: "conditions", NewValue: formatConditions(drs.Conditions.RefName.Include, drs.Conditions.RefName.Exclude),
 				})
@@ -890,17 +929,14 @@ func diffRulesets(ctx context.Context, name string, desired *manifest.Repository
 		}
 
 		// conditions
-		if drs.Conditions != nil && !rulesetConditionsEqual(drs.Conditions, crs.Conditions) {
-			oldCond, newCond := "(none)", "(none)"
+		if drs.Conditions != nil && drs.Conditions.RefName != nil && !rulesetConditionsEqual(drs.Conditions, crs.Conditions) {
+			oldCond := "(none)"
 			if crs.Conditions != nil && crs.Conditions.RefName != nil {
 				oldCond = formatConditions(crs.Conditions.RefName.Include, crs.Conditions.RefName.Exclude)
 			}
-			if drs.Conditions != nil && drs.Conditions.RefName != nil {
-				newCond = formatConditions(drs.Conditions.RefName.Include, drs.Conditions.RefName.Exclude)
-			}
 			fieldChanges = append(fieldChanges, Change{
 				Type: ChangeUpdate, Field: "conditions",
-				OldValue: oldCond, NewValue: newCond,
+				OldValue: oldCond, NewValue: formatConditions(drs.Conditions.RefName.Include, drs.Conditions.RefName.Exclude),
 			})
 		}
 
@@ -989,7 +1025,7 @@ func diffRulesets(ctx context.Context, name string, desired *manifest.Repository
 				if sc.Contexts != nil && !rulesetStatusChecksEqual(ctx, sc.Contexts, csc.Contexts, resolver) {
 					fieldChanges = append(fieldChanges, Change{
 						Type: ChangeUpdate, Field: "rules.required_status_checks.contexts",
-						OldValue: statusCheckContexts(csc.Contexts), NewValue: desiredStatusCheckContexts(sc.Contexts),
+						OldValue: currentStatusChecks(ctx, csc.Contexts, sc.Contexts, resolver), NewValue: desiredStatusChecks(sc.Contexts),
 					})
 				}
 			}
@@ -1002,6 +1038,7 @@ func diffRulesets(ctx context.Context, name string, desired *manifest.Repository
 				Name:     name,
 				Field:    "ruleset",
 				NewValue: drs.Name,
+				ObjectID: crs.ID,
 				Details:  fieldChanges,
 			})
 		}
@@ -1214,22 +1251,6 @@ var rulesetDeleteFields = []deleteField[*CurrentRuleset]{
 			return "enabled", rs.Rules.RequiredStatusChecks != nil
 		},
 	},
-}
-
-func statusCheckContexts(checks []CurrentRulesetStatusCheck) []string {
-	names := make([]string, len(checks))
-	for i, c := range checks {
-		names[i] = c.Context
-	}
-	return names
-}
-
-func desiredStatusCheckContexts(checks []manifest.RulesetStatusCheck) []string {
-	names := make([]string, len(checks))
-	for i, c := range checks {
-		names[i] = c.Context
-	}
-	return names
 }
 
 func diffSecrets(name string, desired *manifest.Repository, current *CurrentState, forceSecrets bool) []Change {

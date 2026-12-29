@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"net/url"
 	"slices"
 	"strings"
 	"time"
@@ -18,7 +17,10 @@ import (
 
 // Apply executes all changes in the plan result.
 // Changes are grouped by repo and applied in parallel across repos.
-// Within a single repo, changes are applied sequentially to maintain ordering.
+// Within a single repo, changes are applied sequentially to maintain ordering,
+// and the ones after a failed change are not tried: the plan's order says that
+// they may count on it (ADR-023). Their results are ErrNotApplied. Every change
+// has a result, also when ctx is canceled: ErrInterrupted for those not tried.
 func (p *Processor) Apply(ctx context.Context, changes []Change, repos []*manifest.Repository, reporter ProgressReporter) []ApplyResult {
 	if reporter == nil {
 		reporter = noopProgressReporter{}
@@ -43,22 +45,24 @@ func (p *Processor) Apply(ctx context.Context, changes []Change, repos []*manife
 
 		start := time.Now()
 		var results []ApplyResult
-		var canceled error
+		interrupted := 0
 		// created: this run created the repository, so what follows the
 		// create runs against the repository GitHub just made.
-		// notCreated: the create failed, so nothing else can be applied.
-		var created, notCreated bool
-		var notApplied error // why, for the changes after a failed create
+		var created bool
+		// held is why the changes after a failed one are not applied.
+		var held error
+		heldCount := 0
 		for _, c := range g.changes {
-			// Once canceled, leave the rest unapplied rather than failing
-			// each of them.
-			if err := ctx.Err(); err != nil {
-				canceled = err
-				break
+			if ctx.Err() != nil {
+				results = append(results, ApplyResult{Change: c, Err: ErrInterrupted})
+				reporter.Step(g.name, StepNotApplied)
+				interrupted++
+				continue
 			}
-			if notCreated {
-				results = append(results, ApplyResult{Change: c, Err: notApplied})
-				reporter.Step(g.name, StepFailed)
+			if held != nil {
+				results = append(results, ApplyResult{Change: c, Err: held})
+				reporter.Step(g.name, StepNotApplied)
+				heldCount++
 				continue
 			}
 			if IsDefaultLabelsDeletion(c) {
@@ -70,35 +74,39 @@ func (p *Processor) Apply(ctx context.Context, changes []Change, repos []*manife
 			if created {
 				cctx, cp = withNewRepository(ctx), p.forNewRepository()
 			}
+			cp, writes := cp.watchingWrites()
 			result := cp.applyChange(cctx, c, repoMap[c.Name])
+			if ctx.Err() != nil && gh.Interrupted(result.Err) {
+				result = interruptedResult(result, writes.Wrote())
+			}
 			results = append(results, result)
-			if result.Err != nil {
+			switch {
+			case result.NotApplied():
+				reporter.Step(g.name, StepNotApplied)
+				interrupted++
+			case result.Err != nil:
 				reporter.Step(g.name, StepFailed)
-			} else {
+				held = notAppliedAfter(result)
+			default:
 				reporter.Step(g.name, StepApplied)
 			}
 			if isRepositoryCreate(c) {
-				// The repository exists unless gh repo create itself failed,
-				// even when a setting applied after it did.
-				notCreated = errors.Is(result.Err, errRepoNotCreated)
-				created = !notCreated
-				notApplied = errNotApplied
-				if errors.Is(result.Err, gh.ErrOutcomeUnknown) {
-					notApplied = errNotAppliedUnknown
-				}
+				created = true
 			}
 		}
 		elapsed := time.Since(start)
 
-		// Report every failure of the repository, not only the first.
 		var errs []error
 		for _, r := range results {
-			if r.Err != nil {
+			if r.Err != nil && !r.NotApplied() {
 				errs = append(errs, r.Err)
 			}
 		}
-		if canceled != nil {
-			errs = append(errs, canceled)
+		if heldCount > 0 {
+			errs = append(errs, CountNotApplied(heldCount, "change", held))
+		}
+		if interrupted > 0 {
+			errs = append(errs, CountNotApplied(interrupted, "change", ErrInterrupted))
 		}
 
 		if err := errors.Join(errs...); err != nil {
@@ -108,6 +116,17 @@ func (p *Processor) Apply(ctx context.Context, changes []Change, repos []*manife
 		}
 		return results
 	})
+	// The repositories an interrupt came before.
+	for i, g := range groups {
+		if allResults[i] != nil {
+			continue
+		}
+		for _, c := range g.changes {
+			allResults[i] = append(allResults[i], ApplyResult{Change: c, Err: ErrInterrupted})
+			reporter.Step(g.name, StepNotApplied)
+		}
+		reporter.Error(g.name, 0, CountNotApplied(len(g.changes), "change", ErrInterrupted))
+	}
 	reporter.Wait()
 
 	// Flatten in order
@@ -116,6 +135,35 @@ func (p *Processor) Apply(ctx context.Context, changes []Change, repos []*manife
 		results = append(results, r...)
 	}
 	return results
+}
+
+// watchingWrites returns p with a runner that notes whether a write may have
+// reached GitHub.
+func (p *Processor) watchingWrites() (*Processor, *gh.WriteWatch) {
+	w := gh.WatchWrites(p.runner, gh.IsWrite)
+	q := *p
+	q.runner = w
+	return &q, w
+}
+
+// interruptedResult is the result of a change that an interrupt ended while
+// it was applied: not applied when nothing was sent, otherwise unknown. A
+// change can take several commands, so a part of it may have been made.
+func interruptedResult(r ApplyResult, wrote bool) ApplyResult {
+	if !wrote {
+		return ApplyResult{Change: r.Change, Err: ErrInterrupted}
+	}
+	var deletions []LabelDeletion
+	for _, d := range r.LabelDeletions {
+		if gh.Interrupted(d.Err) {
+			if _, ran := errors.AsType[*gh.ExitError](d.Err); !ran {
+				continue // not tried
+			}
+			d.Err = errInterruptedWrite
+		}
+		deletions = append(deletions, d)
+	}
+	return ApplyResult{Change: r.Change, Err: errInterruptedWrite, LabelDeletions: deletions}
 }
 
 func applyStatusTarget(c Change) string {
@@ -183,11 +231,9 @@ type ApplyResult struct {
 	LabelDeletions []LabelDeletion
 }
 
-type rulesetLookup struct {
-	Repo        string
-	RulesetName string
-	Target      string
-}
+// NotApplied reports whether the change was not applied because an earlier
+// change to the repository failed, or the run was interrupted.
+func (r ApplyResult) NotApplied() bool { return errors.Is(r.Err, ErrNotApplied) }
 
 func (p *Processor) applyChange(ctx context.Context, c Change, repo *manifest.Repository) ApplyResult {
 	// Merge strategy children are batched into a single PATCH to avoid
@@ -252,11 +298,75 @@ func (p *Processor) applyChange(ctx context.Context, c Change, repo *manifest.Re
 // a setting applied after it.
 var errRepoNotCreated = errors.New("repository not created")
 
-// errNotApplied is the result of a change to a repository whose create failed.
-var errNotApplied = errors.New("not applied: the repository was not created")
+// ErrNotApplied is matched by the error of a change that was not tried
+// because an earlier change to its repository failed, or the run was
+// interrupted.
+var ErrNotApplied = errors.New("not applied")
 
-// errNotAppliedUnknown is errNotApplied when the create may have been made.
-var errNotAppliedUnknown = errors.New("not applied: it is not known whether the repository was created")
+// notAppliedError is ErrNotApplied with the reason. It does not wrap the
+// earlier failure: an unknown outcome of that one is not one of this change.
+type notAppliedError struct{ reason string }
+
+// ErrInterrupted is the ErrNotApplied of a change that was not applied
+// because the run was interrupted.
+var ErrInterrupted error = notAppliedError{"interrupted"}
+
+// errInterruptedWrite is the error of a change that was being applied when the
+// run was interrupted.
+var errInterruptedWrite error = &gh.OutcomeUnknownError{
+	Err:    errors.New("interrupted"),
+	Advice: "GitHub may have made this change, or a part of it; run plan to check",
+}
+
+func (e notAppliedError) Error() string        { return ErrNotApplied.Error() + ": " + e.reason }
+func (e notAppliedError) Is(target error) bool { return target == ErrNotApplied }
+
+// NotApplied is the error of a change not tried because what, an earlier
+// change, ended with err.
+func NotApplied(what string, err error) error {
+	if errors.Is(err, gh.ErrOutcomeUnknown) {
+		return notAppliedError{"it is not known whether " + what + " was applied"}
+	}
+	return notAppliedError{what + " failed"}
+}
+
+// CountNotApplied is err for n changes at once, as in "2 changes not
+// applied: ...". noun is the singular.
+func CountNotApplied(n int, noun string, err error) error {
+	if n != 1 {
+		noun += "s"
+	}
+	return fmt.Errorf("%d %s %w", n, noun, err)
+}
+
+// notAppliedAfter is the error of the changes after the failed change r.
+func notAppliedAfter(r ApplyResult) error {
+	switch {
+	case errors.Is(r.Err, errRepoNotCreated):
+		if errors.Is(r.Err, gh.ErrOutcomeUnknown) {
+			return notAppliedError{"it is not known whether the repository was created"}
+		}
+		return notAppliedError{"the repository was not created"}
+	case isRepositoryCreate(r.Change):
+		return NotApplied("a setting of the new repository", r.Err)
+	case IsDefaultLabelsDeletion(r.Change):
+		return NotApplied("the deletion of GitHub's default labels", r.Err)
+	}
+	return NotApplied(applyStatusTarget(r.Change), r.Err)
+}
+
+// HeldRepos returns, by lowercase name, the repositories results have a
+// failed change for, each with the error of what is not applied to it then.
+func HeldRepos(results []ApplyResult) map[string]error {
+	held := make(map[string]error)
+	for _, r := range results {
+		name := strings.ToLower(r.Change.Name)
+		if r.Err != nil && !r.NotApplied() && held[name] == nil {
+			held[name] = notAppliedAfter(r)
+		}
+	}
+	return held
+}
 
 // notCreatedError is err marked with errRepoNotCreated.
 type notCreatedError struct{ err error }
@@ -333,9 +443,9 @@ func (p *Processor) applyAllSettings(ctx context.Context, repo *manifest.Reposit
 	}
 
 	// Topics
-	for _, t := range repo.Spec.Topics {
-		if _, err := p.runner.Run(ctx, "repo", "edit", fullName, "--add-topic", t); err != nil {
-			return wrapError(err, fullName, "add-topic:"+t)
+	if len(repo.Spec.Topics) > 0 {
+		if err := p.replaceTopics(ctx, fullName, repo.Spec.Topics); err != nil {
+			return err
 		}
 	}
 
@@ -541,7 +651,7 @@ func (p *Processor) applyMergeStrategyBatch(ctx context.Context, c Change) Apply
 	// repos without branch protection), returning 200 without updating the
 	// stored value. The PATCH response contains the updated repository, so
 	// compare it against what we sent.
-	return ApplyResult{Change: c, Err: verifyPatchResponse(fullName, payload, out)}
+	return ApplyResult{Change: c, Err: verifyPatchResponse(fullName, "merge_strategy", payload, out)}
 }
 
 // mergeCommitPairs lists the coupled title/message fields that GitHub
@@ -622,7 +732,11 @@ func (p *Processor) applyRepoSetting(ctx context.Context, c Change, repo *manife
 		return wrapError(err, fullName, c.Field)
 
 	case "topics":
-		return p.applyTopics(ctx, fullName, repo)
+		topics, ok := c.NewValue.([]string)
+		if !ok {
+			return fmt.Errorf("unexpected type for %s: %T", c.Field, c.NewValue)
+		}
+		return p.replaceTopics(ctx, fullName, topics)
 
 	case "release_immutability":
 		enabled, ok := c.NewValue.(bool)
@@ -688,7 +802,7 @@ func (p *Processor) applyRepoSetting(ctx context.Context, c Change, repo *manife
 		if !ok {
 			return fmt.Errorf("unexpected type for %s: %T", c.Field, c.NewValue)
 		}
-		return p.updateRepoField(ctx, owner+"/"+name, "has_pull_requests", fmt.Sprintf("%t", v))
+		return p.updateRepoField(ctx, owner+"/"+name, "has_pull_requests", v)
 	case "pull_requests.creation":
 		v, ok := c.NewValue.(string)
 		if !ok {
@@ -728,12 +842,25 @@ func (p *Processor) applyRepoSetting(ctx context.Context, c Change, repo *manife
 	}
 }
 
-func (p *Processor) updateRepoField(ctx context.Context, fullName, field, value string) error {
-	endpoint := fmt.Sprintf("repos/%s", fullName)
-	_, err := p.runner.Run(ctx, "api", endpoint, "--method", "PATCH",
-		"-f", fmt.Sprintf("%s=%s", field, value),
+// updateRepoField sends value as JSON, which keeps its type: gh api -f would
+// send a boolean as a string, which GitHub answers with 200 and does not take
+// as meant (verifyPatchResponse).
+func (p *Processor) updateRepoField(ctx context.Context, fullName, field string, value any) error {
+	payload := map[string]any{field: value}
+	body, err := json.Marshal(payload)
+	if err != nil {
+		return err
+	}
+	out, err := p.runner.RunWithStdin(ctx, body,
+		"api", fmt.Sprintf("repos/%s", fullName),
+		"--method", "PATCH",
+		"--header", "Content-Type: application/json",
+		"--input", "-",
 	)
-	return wrapError(err, fullName, field)
+	if err != nil {
+		return wrapError(err, fullName, field)
+	}
+	return verifyPatchResponse(fullName, field, payload, out)
 }
 
 func (p *Processor) toggleFeature(ctx context.Context, repo, flag string, enable bool) error {
@@ -742,44 +869,23 @@ func (p *Processor) toggleFeature(ctx context.Context, repo, flag string, enable
 	return wrapError(err, repo, flag)
 }
 
-func (p *Processor) applyTopics(ctx context.Context, fullName string, repo *manifest.Repository) error {
-	// Get current topics
-	out, err := p.runner.Run(ctx, "repo", "view", fullName, "--json", "repositoryTopics", "--jq", ".repositoryTopics // [] | .[].name")
+// replaceTopics makes topics the whole list of the repository's topics, as the
+// plan shows it. An empty list removes them all.
+func (p *Processor) replaceTopics(ctx context.Context, fullName string, topics []string) error {
+	if topics == nil {
+		topics = []string{} // null is not an empty list
+	}
+	body, err := json.Marshal(map[string][]string{"names": topics})
 	if err != nil {
-		return wrapError(err, fullName, "topics")
+		return err
 	}
-
-	currentTopics := make(map[string]bool)
-	for t := range strings.SplitSeq(strings.TrimSpace(string(out)), "\n") {
-		if t != "" {
-			currentTopics[t] = true
-		}
-	}
-
-	desiredTopics := make(map[string]bool)
-	for _, t := range repo.Spec.Topics {
-		desiredTopics[t] = true
-	}
-
-	// Remove topics not in desired
-	for t := range currentTopics {
-		if !desiredTopics[t] {
-			if _, err := p.runner.Run(ctx, "repo", "edit", fullName, "--remove-topic", t); err != nil {
-				return wrapError(err, fullName, "remove-topic:"+t)
-			}
-		}
-	}
-
-	// Add topics not in current
-	for t := range desiredTopics {
-		if !currentTopics[t] {
-			if _, err := p.runner.Run(ctx, "repo", "edit", fullName, "--add-topic", t); err != nil {
-				return wrapError(err, fullName, "add-topic:"+t)
-			}
-		}
-	}
-
-	return nil
+	_, err = p.runner.RunWithStdin(ctx, body,
+		"api", fmt.Sprintf("repos/%s/topics", fullName),
+		"--method", "PUT",
+		"--header", "Content-Type: application/json",
+		"--input", "-",
+	)
+	return wrapError(err, fullName, "topics")
 }
 
 func (p *Processor) applyReleaseImmutability(ctx context.Context, owner, name string, enable bool) error {
@@ -884,7 +990,7 @@ func (p *Processor) applyBranchProtection(ctx context.Context, c Change, repo *m
 	}
 
 	if c.Type == ChangeDelete {
-		endpoint := fmt.Sprintf("repos/%s/%s/branches/%s/protection", owner, name, pattern)
+		endpoint := fmt.Sprintf("repos/%s/%s/branches/%s/protection", owner, name, gh.EscapePath(pattern))
 		_, err := p.runner.RunOnce(ctx, nil, "api", endpoint, "--method", "DELETE")
 		return wrapError(err, owner+"/"+name, "branch_protection:"+pattern)
 	}
@@ -905,7 +1011,7 @@ func (p *Processor) applyBranchProtection(ctx context.Context, c Change, repo *m
 }
 
 func (p *Processor) applyBranchProtectionViaAPI(ctx context.Context, owner, name string, bp *manifest.BranchProtection) error {
-	endpoint := fmt.Sprintf("repos/%s/%s/branches/%s/protection", owner, name, bp.Pattern)
+	endpoint := fmt.Sprintf("repos/%s/%s/branches/%s/protection", owner, name, gh.EscapePath(bp.Pattern))
 
 	// The PUT replaces the whole protection, so an update is built from the
 	// current one. Read it here instead of trusting the planned change type:
@@ -987,24 +1093,15 @@ func (p *Processor) applyRuleset(ctx context.Context, c Change, repo *manifest.R
 		return wrapError(err, owner+"/"+name, "ruleset:"+rulesetName)
 
 	case ChangeUpdate:
-		var target string
-		if rs.Target != nil {
-			target = *rs.Target
-		}
-		rulesetID, err := p.resolveRulesetID(ctx, rulesetLookup{
-			Repo:        owner + "/" + name,
-			RulesetName: rulesetName,
-			Target:      target,
-		})
-		if err != nil {
-			return err
+		if c.ObjectID == 0 {
+			return fmt.Errorf("ruleset %q update change is missing ruleset ID", rulesetName)
 		}
 		// The PUT replaces the whole ruleset, so build it from the current
 		// one. Never fall back to the manifest alone: that would reset or
 		// drop everything the manifest leaves out.
-		current, err := p.runner.Run(ctx, "api", fmt.Sprintf("repos/%s/%s/rulesets/%d", owner, name, rulesetID))
+		current, err := p.currentRuleset(ctx, owner, name, rulesetName, c.ObjectID)
 		if err != nil {
-			return wrapError(err, owner+"/"+name, "ruleset:"+rulesetName)
+			return err
 		}
 		payload, err := buildRulesetUpdatePayload(ctx, rs, current, p.resolver.For(owner))
 		if err != nil {
@@ -1014,66 +1111,57 @@ func (p *Processor) applyRuleset(ctx context.Context, c Change, repo *manifest.R
 		if err != nil {
 			return fmt.Errorf("marshal ruleset payload: %w", err)
 		}
-		_, err = p.runner.RunWithStdin(ctx, payloadJSON,
+		resp, err := p.runner.RunWithStdin(ctx, payloadJSON,
 			"api",
-			fmt.Sprintf("repos/%s/%s/rulesets/%d", owner, name, rulesetID),
+			fmt.Sprintf("repos/%s/%s/rulesets/%d", owner, name, c.ObjectID),
 			"--method", "PUT",
 			"--header", "Accept: application/vnd.github+json",
 			"--header", "Content-Type: application/json",
 			"--input", "-",
 		)
+		if err == nil {
+			err = verifyRulesetTarget(payload["target"], resp)
+		}
 		return wrapError(err, owner+"/"+name, "ruleset:"+rulesetName)
 	}
 
 	return nil
 }
 
-func (p *Processor) resolveRulesetID(ctx context.Context, lookup rulesetLookup) (int, error) {
-	out, err := p.runner.Run(ctx, "api", fmt.Sprintf("repos/%s/rulesets", lookup.Repo))
+// currentRuleset reads the ruleset an update is about to replace. The one the
+// plan read can be gone or renamed since; the update then fails instead of
+// changing another ruleset or taking the rename back, which the plan does not
+// show.
+func (p *Processor) currentRuleset(ctx context.Context, owner, repo, name string, id int) ([]byte, error) {
+	current, err := p.runner.Run(ctx, "api", fmt.Sprintf("repos/%s/%s/rulesets/%d", owner, repo, id))
+	if errors.Is(err, gh.ErrNotFound) {
+		return nil, fmt.Errorf("ruleset %q (ID %d) not found: it was deleted or created again after the plan read it; run plan again: %w", name, id, err)
+	}
 	if err != nil {
-		return 0, fmt.Errorf("list rulesets for %s: %w", lookup.Repo, err)
+		return nil, wrapError(err, owner+"/"+repo, "ruleset:"+name)
 	}
+	var got struct {
+		Name string `json:"name"`
+	}
+	if err := json.Unmarshal(current, &got); err != nil {
+		return nil, fmt.Errorf("parse current ruleset %q: %w", name, err)
+	}
+	if got.Name != name {
+		return nil, fmt.Errorf("ruleset %q (ID %d) was renamed to %q after the plan read it; run plan again", name, id, got.Name)
+	}
+	return current, nil
+}
 
-	var rulesets []struct {
-		ID         int    `json:"id"`
-		Name       string `json:"name"`
-		Target     string `json:"target"`
-		SourceType string `json:"source_type"`
+// verifyRulesetTarget reports a target that GitHub answered with success but
+// did not save. As in verifyPatchResponse, an answer without it is not checked.
+func verifyRulesetTarget(sent any, resp []byte) error {
+	var got struct {
+		Target string `json:"target"`
 	}
-	if err := json.Unmarshal(out, &rulesets); err != nil {
-		return 0, fmt.Errorf("parse rulesets list for %s: %w", lookup.Repo, err)
+	if err := json.Unmarshal(resp, &got); err != nil || got.Target == "" || got.Target == sent {
+		return nil
 	}
-
-	// An empty Target matches any target. Organization and enterprise
-	// rulesets are listed too, but cannot be updated at the repository level.
-	var matches []int
-	var targets []string
-	for _, rs := range rulesets {
-		if rs.SourceType == "Organization" || rs.SourceType == "Enterprise" {
-			continue
-		}
-		if rs.Name == lookup.RulesetName && (lookup.Target == "" || rs.Target == lookup.Target) {
-			matches = append(matches, rs.ID)
-			targets = append(targets, rs.Target)
-		}
-	}
-
-	desc := fmt.Sprintf("%q", lookup.RulesetName)
-	if lookup.Target != "" {
-		desc += fmt.Sprintf(" (target=%s)", lookup.Target)
-	}
-	switch len(matches) {
-	case 0:
-		return 0, fmt.Errorf("ruleset %s not found in %s", desc, lookup.Repo)
-	case 1:
-		return matches[0], nil
-	default:
-		hint := ""
-		if lookup.Target == "" {
-			hint = fmt.Sprintf(" (targets: %s; set target in the manifest)", strings.Join(targets, ", "))
-		}
-		return 0, fmt.Errorf("multiple rulesets named %s found in %s%s; cannot determine which to update", desc, lookup.Repo, hint)
-	}
+	return fmt.Errorf("applied target=%v but GitHub reports target=%s", sent, got.Target)
 }
 
 func (p *Processor) applySecret(ctx context.Context, c Change, repo *manifest.Repository) error {
@@ -1123,8 +1211,7 @@ func (p *Processor) applyLabel(ctx context.Context, c Change, repo *manifest.Rep
 	fullName := owner + "/" + name
 
 	if c.Type == ChangeDelete {
-		_, err := p.runner.RunOnce(ctx, nil, "label", "delete", c.Field, "--repo", fullName, "--yes")
-		return wrapError(err, fullName, "label:"+c.Field)
+		return wrapError(p.deleteLabel(ctx, fullName, c.Field), fullName, "label:"+c.Field)
 	}
 
 	// Find label from desired state (required for create/update)
@@ -1141,11 +1228,14 @@ func (p *Processor) applyLabel(ctx context.Context, c Change, repo *manifest.Rep
 
 	switch c.Type {
 	case ChangeCreate:
-		args := []string{"label", "create", c.Field, "--repo", fullName, "--color", label.Color}
+		args := []string{"label", "create", "--repo", fullName, "--color", label.Color}
 		if d := derefStr(label.Description); d != "" {
 			args = append(args, "--description", d)
 		}
-		_, err := p.runner.RunOnce(ctx, nil, args...)
+		// After "--", as in deleteLabel: gh would read a label named "-c" as
+		// --color with the value "--repo", and create a label named after
+		// the repository in the repository of the current directory.
+		_, err := p.runner.RunOnce(ctx, nil, append(args, "--", c.Field)...)
 		// GitHub creates default labels in a new repository, and their
 		// contents are not known at plan time: one with this name is
 		// updated instead, as an existing label would be.
@@ -1172,6 +1262,14 @@ func (p *Processor) applyLabel(ctx context.Context, c Change, repo *manifest.Rep
 	return nil
 }
 
+// deleteLabel deletes the label name. The name comes after "--": before it, gh
+// reads a name that starts with a hyphen as a flag, and for one named "--help"
+// it prints its help and exits with 0, with nothing deleted.
+func (p *Processor) deleteLabel(ctx context.Context, fullName, name string) error {
+	_, err := p.runner.RunOnce(ctx, nil, "label", "delete", "--repo", fullName, "--yes", "--", name)
+	return err
+}
+
 // updateLabel sets label's color, and its description when the manifest sets
 // one, on the label GitHub knows as currentName; a non-empty newName renames
 // it. It uses the REST API: gh label edit never sends an empty description,
@@ -1195,7 +1293,7 @@ func (p *Processor) updateLabel(ctx context.Context, fullName string, label *man
 	}
 	_, err = send(ctx, body,
 		"api",
-		fmt.Sprintf("repos/%s/labels/%s", fullName, url.PathEscape(currentName)),
+		fmt.Sprintf("repos/%s/labels/%s", fullName, gh.EscapeSegment(currentName)),
 		"--method", "PATCH",
 		"--header", "Content-Type: application/json",
 		"--input", "-",
@@ -1561,8 +1659,9 @@ func derefBool(b *bool) bool {
 // repository returned in the response, and reports every field whose stored
 // value differs from what was sent. Verification is best-effort: if the
 // response cannot be parsed, or a field is absent from it, it is skipped and
-// the next plan will surface any real drift.
-func verifyPatchResponse(fullName string, sent map[string]any, resp []byte) error {
+// the next plan will surface any real drift. target names what was changed in
+// the error.
+func verifyPatchResponse(fullName, target string, sent map[string]any, resp []byte) error {
 	var got map[string]any
 	if err := json.Unmarshal(resp, &got); err != nil {
 		logger.Debug("cannot parse PATCH response, skipping verification", "repo", fullName, "err", err)
@@ -1588,7 +1687,7 @@ func verifyPatchResponse(fullName string, sent map[string]any, resp []byte) erro
 			))
 		}
 	}
-	return wrapError(errors.Join(errs...), fullName, "merge_strategy")
+	return wrapError(errors.Join(errs...), fullName, target)
 }
 
 // archiveRepository retries only GitHub's transient archive mutation failure,

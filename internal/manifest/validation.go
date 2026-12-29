@@ -172,6 +172,9 @@ func validateSpecValues(spec string, s *RepositorySpec) error {
 
 // validateRuleset checks one ruleset. at names it by index and by name.
 func validateRuleset(at, named string, rs Ruleset) error {
+	if rs.Conditions != nil && rs.Conditions.RefName == nil {
+		return fmt.Errorf("%s.conditions has no ref_name; list the refs in conditions.ref_name.include, or leave conditions out", named)
+	}
 	if err := ValidateStruct(at, &rs); err != nil {
 		return err
 	}
@@ -199,6 +202,9 @@ func validateRuleset(at, named string, rs Ruleset) error {
 		if count > 1 {
 			return fmt.Errorf("%s.bypass_actors[%d] must specify exactly one of: role, team, app, org-admin, or custom-role", named, j)
 		}
+		if ba.OrgAdmin != nil && !*ba.OrgAdmin {
+			return fmt.Errorf("%s.bypass_actors[%d].org-admin must be true; to not let organization admins bypass, remove the entry", named, j)
+		}
 		if err := ValidateStruct(fmt.Sprintf("%s.bypass_actors[%d]", at, j), &ba); err != nil {
 			return err
 		}
@@ -220,6 +226,15 @@ func validateRuleset(at, named string, rs Ruleset) error {
 		if rs.Target != nil && *rs.Target == RulesetTargetTag {
 			return fmt.Errorf("%s.rules.update.allows_fetch_and_merge is only supported for branch rulesets", named)
 		}
+	}
+	// Left out, the target is known only to plan (it keeps the current one),
+	// which checks the ruleset against it.
+	var target string
+	if rs.Target != nil {
+		target = *rs.Target
+	}
+	if err := rs.CheckTarget(target); err != nil {
+		return fmt.Errorf("%s.%w", named, err)
 	}
 	return nil
 }
@@ -393,14 +408,7 @@ func (f *File) Validate() error {
 	if err := ValidateStruct("", f); err != nil {
 		return err
 	}
-	fullName := f.Metadata.FullName()
-	// File entries: element tag validation (exclusive handled by tags)
-	for i, fe := range f.Spec.Files {
-		if err := ValidateStruct(fmt.Sprintf("File %q: spec.files[%d]", fullName, i), &fe); err != nil {
-			return err
-		}
-	}
-	return nil
+	return validateFiles(fmt.Sprintf("File %q", f.Metadata.FullName()), f.Spec.Files)
 }
 
 // Validate checks that the FileSet has valid field values.
@@ -410,27 +418,62 @@ func (fs *FileSet) Validate() error {
 	if err := ValidateStruct("", fs); err != nil {
 		return err
 	}
-	owner := fs.Metadata.Owner
+	name := fmt.Sprintf("FileSet %q", fs.Identity())
 	// Default via to push
 	if fs.Spec.Via == "" {
 		fs.Spec.Via = ViaPush
 	}
-	// File entries: element tag validation (exclusive handled by tags)
-	for i, f := range fs.Spec.Files {
-		if err := ValidateStruct(fmt.Sprintf("FileSet %q: spec.files[%d]", owner, i), &f); err != nil {
-			return err
-		}
+	if err := validateFiles(name, fs.Spec.Files); err != nil {
+		return err
 	}
 	// Repositories: element tag validation
 	for i, r := range fs.Spec.Repositories {
-		if err := ValidateStruct(fmt.Sprintf("FileSet %q: spec.repositories[%d]", owner, i), &r); err != nil {
+		at := fmt.Sprintf("%s: spec.repositories[%d]", name, i)
+		if err := ValidateStruct(at, &r); err != nil {
 			return err
 		}
 		for _, prev := range fs.Spec.Repositories[:i] {
 			if SameRepo(fs.RepoFullName(prev.Name), fs.RepoFullName(r.Name)) {
-				return fmt.Errorf("FileSet %q: spec.repositories: %q and %q are the same repository on GitHub (repository names are case-insensitive)", owner, prev.Name, r.Name)
+				return fmt.Errorf("%s: spec.repositories: %q and %q are the same repository on GitHub (repository names are case-insensitive)", name, prev.Name, r.Name)
 			}
 		}
+		for j, o := range r.Overrides {
+			if err := validateFileEntry(fmt.Sprintf("%s.overrides[%d]", at, j), o); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
+// validateFiles checks the entries of spec.files of the manifest name. One
+// without content or source is an error rather than an empty file: with a
+// source: line forgotten, that would empty the file in every repository.
+func validateFiles(name string, files []FileEntry) error {
+	for i, f := range files {
+		at := fmt.Sprintf("%s: spec.files[%d]", name, i)
+		if err := validateFileEntry(at, f); err != nil {
+			return err
+		}
+		if !f.HasContent() {
+			return fmt.Errorf("%s (%s): content or source is required; for an empty file, write content: \"\"", at, f.Path)
+		}
+	}
+	return nil
+}
+
+// validateFileEntry checks what holds for an entry of spec.files and for an
+// override alike.
+func validateFileEntry(at string, f FileEntry) error {
+	if f.Path != "" {
+		at += " (" + f.Path + ")"
+	}
+	if err := ValidateStruct(at, &f); err != nil {
+		return err
+	}
+	// The tag takes content: "" as left out.
+	if f.ContentSet && f.Source != "" {
+		return fmt.Errorf("%s: cannot have both content and source", at)
 	}
 	return nil
 }

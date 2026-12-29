@@ -623,6 +623,15 @@ func TestSetLiteral_EscapesControlCharacters(t *testing.T) {
 	}
 }
 
+// A tab is written so that it can be seen, and so that gh-infra v0.26.0 and
+// earlier, which drop it from an unquoted value, read it.
+func TestSetLiteral_QuotesTab(t *testing.T) {
+	out, err := SetLiteral([]byte("a: x\n"), 0, "$.a", "a\tb")
+	if want := "a: \"a\\tb\"\n"; err != nil || string(out) != want {
+		t.Errorf("got %q, %v, want %q", out, err, want)
+	}
+}
+
 // An edit changes only the lines of the value it edits: aligned line
 // comments, blank lines between entries and at the end of the document, and
 // a keep-chomping block (whose final line breaks are part of its value) are

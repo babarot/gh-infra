@@ -28,9 +28,11 @@ In this example, `my-cli` gets the default CODEOWNERS (`* @babarot`), while `gh-
 
 An override replaces the matching file entry (matched by `path`) for that repository only. A field the override leaves out is taken from the original entry, including `content` and `source`, so an override can change a single field such as `vars` or `description`.
 
+A field that is written empty is not left out: `content: ""`, or a source that is an empty file, makes the file empty for that repository, and `patches: []` drops the patches of the original entry.
+
 Files without a matching override are unchanged — they use the default from the `files` list.
 
-An override must match an entry: one whose `path` is in no entry of `files`, or two overrides with the same `path` for one repository, make `validate`, `plan` and `apply` fail.
+An override must match an entry: one whose `path` is in no entry of `files`, or two overrides with the same `path` for one repository, make `validate`, `plan` and `apply` fail. The fields of an override are checked as those of `files` are, except that it can leave out both `content` and `source`.
 
 Overrides are also the place for a repository's own content when another manifest writes the same file. Two `FileSet`s, or a `FileSet` and a `File`, that leave one file in one repository different (different content, one deleting what the other writes with `reconcile: authoritative`, or a different `executable`) leave that repository out of the plan, as a repository that cannot be read is: the error names both manifests, the other repositories are planned, and `plan` and `apply` exit with an error (`could not plan 1 repository`). Applied one after the other, each would overwrite the other on every apply. Writing the same content from both is allowed. A `reconcile: create_only` file counts with its content whether or not the file exists yet, since which content is left would depend on the order of apply. A file that one manifest writes inside another's `reconcile: authoritative` directory counts as deleted by that one, even before it exists. Since paths are known only after sources and templates are expanded, `validate` does not check this.
 

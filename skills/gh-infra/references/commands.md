@@ -29,6 +29,7 @@ gh infra validate [path...]
 ```
 
 - Checks YAML syntax and schema, values GitHub refuses (label colors, dates, topics, names of secrets and variables, file paths), and checks across manifests (a repository declared twice, two `pull_request` FileSets sharing a branch on one repo)
+- Renders files as `plan` does (templates, patches): a patch that does not apply, has no change or changes several files is an error, and so is a `files` entry without `content` or `source` or a source directory without files
 - Does not read the repositories on GitHub; only `github://` file sources are fetched
 - Checks the form of the `${ENV_*}` references in secret values, not whether the variables are set
 - Exits nonzero on validation failure
@@ -80,7 +81,7 @@ Exit status:
 - exits 1 if any repository's current state could not be fetched (e.g. token lacks permissions, or a managed list answers 404), even with no changes; the failed repos are skipped, never planned as creates; an empty, non-authoritative `labels` / `rulesets` / `branch_protection` / `actions_policies` is not read, so it cannot fail this way
 - an already archived repo with changes, FileSet changes included (and no `archived: false`), is reported and skipped the same way
 - a skipped repo is skipped whole: a failure in its Repository or its FileSet plan drops both its settings and its file changes
-- a repository that does not exist is planned as `+ repository` plus its rulesets, Actions policies, secrets, variables, labels, autolinks and milestones, applied in one run, including deleting undeclared default labels under authoritative label reconcile (one `- GitHub's default labels not declared here` change); branch protection is left to the next plan (listed as notes / `warnings`)
+- a repository that does not exist is planned as `+ repository` plus its rulesets, Actions policies, secrets, variables, labels, autolinks and milestones, applied in one run, including deleting undeclared default labels under authoritative label reconcile (one `- GitHub's default labels not declared here` change); branch protection and Pages are left to the next plan (listed as notes / `warnings`), as they are for a repository that exists without commits
 - with `--detailed-exitcode`, exits 2 when changes are detected; an error (1) wins over changes; paths with no manifests also exit 1; an interrupted plan exits 130/143 with or without the flag
 - with the deprecated `--ci`, exits 1 when changes are detected
 
@@ -101,9 +102,11 @@ Flags:
 
 Exit status: 1 if any change fails or any repository could not be fetched (those repos are skipped; the rest are still applied).
 
+After a failed change, the rest of that repository is not tried: its later settings, its FileSets (push and pull request) and its archiving, shown as `○ ... not applied: <change> failed` (JSON: `status: not_applied`, the reason in `error`, counted in `summary.not_applied`, not in `failed`). Look for the one `failed` change of the repository, fix it, and run `apply` again with the same flags (`--force-secrets` included: without it an existing secret is not planned). A failed FileSet stops only the archiving, not the repository's other FileSets. Other repositories are applied.
+
 A change that fails with `outcome unknown` may have been made: the answer was lost, or GitHub answered 5xx, and `apply` did not send it again. Run `plan`: what it no longer shows was made. For `the pull request may be open`, run `apply` again instead; it finds the pull request or opens it.
 
-Interrupt (Ctrl+C, SIGINT, SIGTERM; also without a terminal, e.g. a canceled CI job): while applying, no new changes start (some changes may be applied); before applying (planning, prompt), nothing is applied. Every command (plan, apply, import, validate) then prints `Interrupted.` and exits 128 + signal: 130 for SIGINT and Ctrl+C, 143 for SIGTERM. A second Ctrl+C kills at once.
+Interrupt (Ctrl+C, SIGINT, SIGTERM; also without a terminal, e.g. a canceled CI job): before applying (planning, prompt), nothing is applied. While applying, no new changes start and every planned change is still reported, with `-o json` too (`interrupted: true`): `applied`; `failed` with `outcome unknown: ... (interrupted)` when it was being sent (run `plan` to check; run `apply` again for a pull request); `not_applied` with `not applied: interrupted` when nothing was sent for it. Run `apply` again for the rest. Every command (plan, apply, import, validate) then prints `Interrupted.` and exits 128 + signal: 130 for SIGINT and Ctrl+C, 143 for SIGTERM. A second Ctrl+C kills at once, without a report. Signal the gh-infra process, not only its parent `gh`, which does not pass signals on.
 
 Interactive diff viewer:
 

@@ -2,6 +2,8 @@ package fileset
 
 import (
 	"bytes"
+	"cmp"
+	"errors"
 	"fmt"
 	"strings"
 
@@ -19,8 +21,8 @@ func ApplyPatches(content string, patches []string) (string, error) {
 		if err != nil {
 			return "", fmt.Errorf("patches[%d]: %w", i, wrapPatchError("parse", err))
 		}
-		if len(files) == 0 {
-			continue
+		if err := checkOneChange(files); err != nil {
+			return "", fmt.Errorf("patches[%d]: %w", i, err)
 		}
 		var out bytes.Buffer
 		if err := gitdiff.Apply(&out, strings.NewReader(content), files[0]); err != nil {
@@ -29,6 +31,26 @@ func ApplyPatches(content string, patches []string) (string, error) {
 		content = out.String()
 	}
 	return content, nil
+}
+
+// checkOneChange checks that a parsed patch changes one file, the one it is
+// applied to. Text without a hunk parses as no file or as a file without
+// changes, and a second file has nowhere to go: neither may be dropped
+// without a word.
+func checkOneChange(files []*gitdiff.File) error {
+	if len(files) > 1 {
+		names := make([]string, len(files))
+		for i, f := range files {
+			names[i] = cmp.Or(f.NewName, f.OldName)
+		}
+		return fmt.Errorf("changes %d files (%s), but a patch is applied to the file of its entry only.\n"+
+			"  Hint: keep the changes of that file, and move the others to the patches of their own entries", len(files), strings.Join(names, ", "))
+	}
+	if len(files) == 0 || len(files[0].TextFragments) == 0 && files[0].BinaryFragment == nil {
+		return errors.New("has no change to apply.\n" +
+			"  Hint: a patch is a unified diff: a --- line, a +++ line, and hunks that start with @@ -l,n +l,n @@")
+	}
+	return nil
 }
 
 // GeneratePatch generates a unified diff patch between base and desired content.
