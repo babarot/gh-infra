@@ -18,7 +18,11 @@ import (
 // Import fetches current state of the given repositories and outputs them as YAML to stdout.
 // All display is handled internally. runner runs every gh call.
 // Canceling ctx stops it with context.Canceled.
-func Import(ctx context.Context, runner gh.Runner, args []string) error {
+func Import(ctx context.Context, runner gh.Runner, args, fields []string) error {
+	fields, err := validateImportFields(fields)
+	if err != nil {
+		return err
+	}
 	targets, err := parseArgs(args)
 	if err != nil {
 		return err
@@ -71,6 +75,9 @@ func Import(ctx context.Context, runner gh.Runner, args []string) error {
 		}
 		m := repository.ToManifest(ctx, current, resolver)
 		data, err := goyaml.Marshal(m)
+		if err == nil && len(fields) > 0 {
+			data, err = selectImportFields(data, fields)
+		}
 		if err != nil {
 			tracker.Error(fullName, fmt.Errorf("marshal: %w", err))
 		} else {

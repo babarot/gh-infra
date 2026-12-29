@@ -89,3 +89,24 @@ func TestImportCmd_AutoApproveRequiresInto(t *testing.T) {
 		t.Errorf("err = %v", err)
 	}
 }
+
+func TestImportCmd_Fields(t *testing.T) {
+	for _, tt := range []struct {
+		args []string
+		want string
+	}{
+		{[]string{"o/r", "--fields="}, "--fields requires at least one field"},
+		{[]string{"o/r", "--fields=description", "--into=repos"}, "--fields cannot be used with --into"},
+		{[]string{"o/r", "--fields=description", "--into="}, "--fields cannot be used with --into"},
+		{[]string{"o/r", "--fields=actions.typo"}, "unknown import field"},
+	} {
+		t.Run(tt.want, func(t *testing.T) {
+			c := newImportCmd()
+			c.SetArgs(tt.args)
+			c.SilenceErrors, c.SilenceUsage = true, true
+			if err := c.Execute(); err == nil || !strings.Contains(err.Error(), tt.want) {
+				t.Errorf("err = %v, want %q", err, tt.want)
+			}
+		})
+	}
+}

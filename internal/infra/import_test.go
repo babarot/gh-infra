@@ -58,7 +58,7 @@ func captureOutput(t *testing.T, f func()) (stdout, stderr string) {
 func TestImportWarnsAboutUnread(t *testing.T) {
 	var runErr error
 	stdout, stderr := captureOutput(t, func() {
-		runErr = Import(context.Background(), &labelsForbidden{}, []string{"o/a", "o/b"})
+		runErr = Import(context.Background(), &labelsForbidden{}, []string{"o/a", "o/b"}, nil)
 	})
 	if runErr != nil {
 		t.Fatal(runErr)
@@ -74,5 +74,26 @@ func TestImportWarnsAboutUnread(t *testing.T) {
 	}
 	if strings.Count(stdout, "kind: Repository") != 2 {
 		t.Errorf("want both repositories exported:\n%s", stdout)
+	}
+}
+
+func TestImportSelectedFields(t *testing.T) {
+	var runErr error
+	stdout, stderr := captureOutput(t, func() {
+		runErr = Import(context.Background(), &labelsForbidden{}, []string{"o/a", "o/b"}, []string{"description", "security.secret_scanning"})
+	})
+	if runErr != nil {
+		t.Fatal(runErr)
+	}
+	if strings.Count(stdout, "description: remote") != 2 || strings.Count(stdout, "secret_scanning: false") != 2 || strings.Count(stdout, "kind: Repository") != 2 || !strings.Contains(stdout, "\n---\n") {
+		t.Fatalf("expected two selected manifests:\n%s", stdout)
+	}
+	for _, key := range []string{"visibility:", "features:", "merge_strategy:", "secret_scanning_push_protection:"} {
+		if strings.Contains(stdout, key) {
+			t.Errorf("unexpected field %q:\n%s", key, stdout)
+		}
+	}
+	if !strings.Contains(stderr, "labels could not be read and are left out") {
+		t.Errorf("lost existing warning:\n%s", stderr)
 	}
 }

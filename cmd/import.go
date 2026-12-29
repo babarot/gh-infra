@@ -15,6 +15,7 @@ func newImportCmd() *cobra.Command {
 	var (
 		intoPath    string
 		autoApprove bool
+		fields      []string
 	)
 
 	cmd := &cobra.Command{
@@ -34,16 +35,26 @@ func newImportCmd() *cobra.Command {
 			if autoApprove && intoPath == "" {
 				return errors.New("--auto-approve requires --into")
 			}
+			if cmd.Flags().Changed("fields") {
+				if cmd.Flags().Changed("into") {
+					return errors.New("--fields cannot be used with --into")
+				}
+				if len(fields) == 0 {
+					return errors.New("--fields requires at least one field")
+				}
+			}
 			if intoPath != "" {
 				return runImportInto(cmd.Context(), args, intoPath, autoApprove)
 			}
 			if len(args) == 0 {
 				return fmt.Errorf("requires at least 1 arg when --into is not used")
 			}
-			return runImport(cmd.Context(), args)
+			return runImport(cmd.Context(), args, fields)
 		},
 	}
 
+	cmd.Flags().StringSliceVar(&fields, "fields", nil,
+		"Export only these spec fields (comma-separated, dotted paths supported)")
 	cmd.Flags().StringVar(&intoPath, "into", "",
 		"Pull GitHub state into existing local manifests (dir or file path)")
 	cmd.Flags().BoolVar(&autoApprove, "auto-approve", false,
@@ -52,12 +63,12 @@ func newImportCmd() *cobra.Command {
 	return cmd
 }
 
-func runImport(ctx context.Context, args []string) error {
+func runImport(ctx context.Context, args, fields []string) error {
 	runner, err := newRunner()
 	if err != nil {
 		return err
 	}
-	err = infra.Import(ctx, runner, args)
+	err = infra.Import(ctx, runner, args, fields)
 	if err != nil {
 		if interrupted(ctx, err) {
 			return interruptedExit(ctx)

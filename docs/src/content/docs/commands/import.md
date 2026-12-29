@@ -23,6 +23,7 @@ When using `--into`, arguments are optional. If omitted, all repositories define
 
 | Flag | Description |
 |------|-------------|
+| `--fields <paths>` | Export only selected `spec` fields (comma-separated, dotted paths supported; incompatible with `--into`) |
 | `--into <path>` | Pull GitHub state into existing local manifests (directory or file path) |
 | `--concurrency <n>` | Maximum number of `gh` processes (GitHub API calls) at once, across the whole command. Default `8`, or `GH_INFRA_CONCURRENCY`. Lower it if you hit GitHub's secondary rate limit or network timeouts |
 | `--auto-approve` | With `--into`, write without asking, using each file's default action (see [Without a terminal](#without-a-terminal)) |
@@ -46,7 +47,13 @@ gh infra import babarot/my-project --into=repos/my-project.yaml
 gh infra import --into=repos/
 ```
 
-The output is a complete `Repository` YAML manifest reflecting the current state of the repository on GitHub.
+By default, the output is a complete `Repository` YAML manifest reflecting the current state of the repository on GitHub. To manage only selected settings, use `--fields`:
+
+```bash
+gh infra import babarot/my-project --fields actions.enabled,actions.sha_pinning_required,security.vulnerability_alerts
+```
+
+Paths are relative to `spec`. A parent includes its whole block, e.g. `actions`. Collections (`labels`, `topics`, …) and `pages.source` are selected whole. Values missing from the export are omitted; `apiVersion`, `kind` and `metadata` are always kept. Unknown paths fail before any repository is fetched. The flag filters output only, not API requests. Required companion fields are not added for you: `actions.sha_pinning_required` without `actions.enabled` exports a manifest that `validate` rejects.
 
 ## `--into`: Pull GitHub State into Local Manifests
 

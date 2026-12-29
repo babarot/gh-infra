@@ -184,7 +184,7 @@ spec:
 
 func TestImport_Canceled(t *testing.T) {
 	ctx, runner := newCancelingRunner(t)
-	err := Import(ctx, runner, []string{"o/r"})
+	err := Import(ctx, runner, []string{"o/r"}, nil)
 	if !errors.Is(err, context.Canceled) {
 		t.Fatalf("err = %v, want context.Canceled", err)
 	}
