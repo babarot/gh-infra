@@ -28,8 +28,9 @@ func TestApplyPropertiesNewRepository(t *testing.T) {
 		// the default labels; unknownLabelReads, how many label reads after
 		// the create answer 404.
 		labelsAfter, unknownLabelReads int
-		// noSecretScanning: the owner lacks GitHub Secret Protection.
-		noSecretScanning bool
+		// noSecretScanning: the owner lacks GitHub Secret Protection;
+		// noCodeScanning, GitHub Code Security.
+		noSecretScanning, noCodeScanning bool
 		// waits: the spec has something only a branch makes possible, which
 		// the plan leaves out until there is one.
 		waits bool
@@ -141,6 +142,25 @@ func TestApplyPropertiesNewRepository(t *testing.T) {
 			Visibility: ptr("public"),
 			Security:   &manifest.Security{SecretScanningPushProtection: bptr(false)},
 		}},
+		// A new repository has Actions enabled, which default setup needs,
+		// and default setup off: on one that is not public a disable is not
+		// sent, as GitHub refuses it where it does not offer code scanning.
+		{name: "code scanning default setup", spec: manifest.RepositorySpec{
+			Visibility: ptr("public"),
+			Security:   &manifest.Security{CodeScanningDefaultSetup: bptr(true)},
+		}},
+		{name: "code scanning default setup off on a public repository", spec: manifest.RepositorySpec{
+			Visibility: ptr("public"),
+			Security:   &manifest.Security{CodeScanningDefaultSetup: bptr(false)},
+		}},
+		{name: "code scanning default setup off where GitHub does not offer it", noCodeScanning: true, spec: manifest.RepositorySpec{
+			Visibility: ptr("private"),
+			Security:   &manifest.Security{CodeScanningDefaultSetup: bptr(false)},
+		}},
+		{name: "code scanning default setup on a private repository", spec: manifest.RepositorySpec{
+			Visibility: ptr("private"),
+			Security:   &manifest.Security{CodeScanningDefaultSetup: bptr(true)},
+		}},
 		// A new private repository has the settings off: the manifest turns
 		// some on, and the first has to be set for them to be saved.
 		{name: "fork PR workflows", spec: manifest.RepositorySpec{
@@ -181,6 +201,7 @@ func TestApplyPropertiesNewRepository(t *testing.T) {
 				fake := newMissingFakeGitHub("o", "r", labels)
 				fake.s.Org = propRulesState().Org
 				fake.s.NoSecretScanning = tt.noSecretScanning
+				fake.s.NoCodeScanning = tt.noCodeScanning
 				fake.unknownWrites = unknownWrites
 				fake.defaultLabelsAfter = tt.labelsAfter
 				fake.unknownLabelReads = tt.unknownLabelReads
@@ -381,5 +402,49 @@ func TestCreateSecretScanningNotOffered(t *testing.T) {
 	repo.Spec.Visibility = manifest.Ptr(manifest.VisibilityPublic)
 	if notes := CreateNotes(repo); slices.ContainsFunc(notes, about) {
 		t.Errorf("create notes %v for a public repository, which has secret scanning", notes)
+	}
+}
+
+// Whether GitHub offers code scanning on a repository that is not public is
+// known only once it exists: the plan says so, and apply fails where it does
+// not.
+func TestCreateCodeScanningNotOffered(t *testing.T) {
+	ctx := context.Background()
+	fake := newMissingFakeGitHub("o", "r", nil)
+	fake.s.NoCodeScanning = true
+	p := NewProcessor(fake, manifest.NewResolver(fake))
+	repo := &manifest.Repository{
+		Metadata: manifest.RepositoryMetadata{Owner: "o", Name: "r"},
+		Spec:     manifest.RepositorySpec{Security: &manifest.Security{CodeScanningDefaultSetup: manifest.Ptr(true)}},
+	}
+	about := func(n string) bool { return strings.Contains(n, "code scanning") }
+	if notes := CreateNotes(repo); !slices.ContainsFunc(notes, about) {
+		t.Errorf("create notes %v do not say that code scanning may not be offered", notes)
+	}
+
+	changes, targets, err := p.Plan(ctx, []*manifest.Repository{repo}, PlanOptions{}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	results := p.Apply(ctx, changes, targets, nil)
+	if !slices.ContainsFunc(results, func(r ApplyResult) bool {
+		return r.Err != nil && strings.Contains(r.Err.Error(), "code_scanning_default_setup")
+	}) {
+		t.Errorf("apply results %+v, want code scanning default setup failed", results)
+	}
+
+	// A disable is not sent where GitHub may not offer code scanning, so an
+	// owner's security configuration that turns it on shows in the next
+	// plan.
+	repo.Spec.Security.CodeScanningDefaultSetup = manifest.Ptr(false)
+	if notes := CreateNotes(repo); !slices.ContainsFunc(notes, func(n string) bool {
+		return strings.Contains(n, "code scanning default setup is taken to start off")
+	}) {
+		t.Errorf("create notes %v do not say that disabling code scanning default setup is not sent", notes)
+	}
+
+	repo.Spec.Visibility = manifest.Ptr(manifest.VisibilityPublic)
+	if notes := CreateNotes(repo); slices.ContainsFunc(notes, about) {
+		t.Errorf("create notes %v for a public repository, which has code scanning", notes)
 	}
 }

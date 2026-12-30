@@ -267,15 +267,17 @@ func (p *Processor) FetchRepository(ctx context.Context, owner, name string, des
 		privateVulnerabilityReporting bool
 		secretScanning                *bool
 		pushProtection                *bool
+		codeScanning                  *bool
+		actionsDisabled               bool
 	)
 
 	// fetchSetting runs a single-value fetch of what, which the manifest
 	// keys name. With a spec, a setting that cannot be read is an error (a
 	// 404 too, e.g. GHES without the feature: apply could not set it).
 	// Import leaves one that cannot be read (403, 404, 422, a response that
-	// does not parse, or a security_and_analysis or merge settings GitHub
-	// does not return) unread rather than at its default. Other errors (5xx)
-	// propagate.
+	// does not parse, a security_and_analysis or merge settings GitHub does
+	// not return, or a default setup state gh-infra does not know) unread
+	// rather than at its default. Other errors (5xx) propagate.
 	fetchSetting := func(what string, keys []string, fetch func() error) func() error {
 		return func() error {
 			status("fetching " + what + "...")
@@ -283,7 +285,7 @@ func (p *Processor) FetchRepository(ctx context.Context, owner, name string, des
 			if err == nil {
 				return nil
 			}
-			if !strict && (isIgnorableSubresourceError(err) || isParseError(err) || errors.Is(err, errSecurityAndAnalysisUnreadable) || errors.Is(err, errMergeSettingsUnreadable) || errors.Is(err, errNotAdministered)) {
+			if !strict && (isIgnorableSubresourceError(err) || isParseError(err) || errors.Is(err, errSecurityAndAnalysisUnreadable) || errors.Is(err, errMergeSettingsUnreadable) || errors.Is(err, errNotAdministered) || errors.Is(err, errCodeScanningUnreadable)) {
 				for _, key := range keys {
 					_ = record(key, unreadSetting(err))
 				}
@@ -365,6 +367,14 @@ func (p *Processor) FetchRepository(ctx context.Context, owner, name string, des
 		}))
 	}
 
+	if want(manifest.RepositorySpec.ManagesCodeScanningDefaultSetup) {
+		g.Go(fetchSetting("code scanning default setup", []string{"security.code_scanning_default_setup"}, func() error {
+			var err error
+			codeScanning, actionsDisabled, err = p.fetchCodeScanningDefaultSetup(ctx, owner, name, repo.Visibility, strict, administers)
+			return err
+		}))
+	}
+
 	if err := g.Wait(); err != nil {
 		return nil, err
 	}
@@ -396,6 +406,8 @@ func (p *Processor) FetchRepository(ctx context.Context, owner, name string, des
 		PrivateVulnerabilityReporting: privateVulnerabilityReporting,
 		SecretScanning:                secretScanning,
 		SecretScanningPushProtection:  pushProtection,
+		CodeScanningDefaultSetup:      codeScanning,
+		ActionsDisabled:               actionsDisabled,
 	}
 
 	return repo, nil
@@ -854,6 +866,66 @@ func (p *Processor) fetchSecretScanning(ctx context.Context, owner, name, visibi
 		return nil, nil, err
 	}
 	return scanning, pushProtection, nil
+}
+
+// errCodeScanningUnreadable marks a default setup state gh-infra does not
+// know.
+var errCodeScanningUnreadable = errors.New("cannot read code scanning default setup")
+
+// fetchCodeScanningDefaultSetup returns whether CodeQL default setup is
+// configured on the repository, nil when GitHub does not offer code scanning
+// there, and, for plan (withActions) when it is not configured, whether
+// GitHub Actions is disabled.
+//
+// GitHub answers 403 both where it does not offer code scanning (a
+// repository that is not public, without GitHub Code Security) and to a
+// token that does not administer the repository, so a 403 is not offered
+// only on a repository that is not public, for a token that administers it
+// (administers). While Actions is disabled, GitHub reports default setup as
+// not configured even when it is: enabling Actions brings it back (seen
+// 2026-12, a public repository of a user).
+func (p *Processor) fetchCodeScanningDefaultSetup(ctx context.Context, owner, name, visibility string, withActions bool, administers func() (bool, error)) (setup *bool, actionsDisabled bool, err error) {
+	out, err := p.runner.Run(ctx, "api", fmt.Sprintf("repos/%s/%s/code-scanning/default-setup", owner, name))
+	if errors.Is(err, gh.ErrForbidden) && visibility != manifest.VisibilityPublic {
+		admin, aerr := administers()
+		switch {
+		case aerr != nil:
+			return nil, false, aerr
+		case !admin:
+			return nil, false, err
+		}
+		return nil, false, nil
+	}
+	if err != nil {
+		return nil, false, err
+	}
+	var raw struct {
+		State string `json:"state"`
+	}
+	if err := json.Unmarshal(out, &raw); err != nil {
+		return nil, false, err
+	}
+	switch raw.State {
+	case "configured":
+		return manifest.Ptr(true), false, nil
+	case "not-configured":
+		if !withActions {
+			return manifest.Ptr(false), false, nil
+		}
+	default:
+		return nil, false, fmt.Errorf("%w: state %q", errCodeScanningUnreadable, raw.State)
+	}
+	out, err = p.runner.Run(ctx, "api", fmt.Sprintf("repos/%s/%s/actions/permissions", owner, name))
+	if err != nil {
+		return nil, false, err
+	}
+	var actions struct {
+		Enabled bool `json:"enabled"`
+	}
+	if err := json.Unmarshal(out, &actions); err != nil {
+		return nil, false, err
+	}
+	return manifest.Ptr(false), !actions.Enabled, nil
 }
 
 // canAdminister reports whether the token can read what only an admin can:

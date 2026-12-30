@@ -38,6 +38,7 @@ func TestImportUnreadableSettings(t *testing.T) {
 		reportingCmd  = "api repos/o/r/private-vulnerability-reporting"
 		analysisCmd   = "api repos/o/r --jq {admin: .permissions.admin, security_and_analysis}"
 		autolinksCmd  = "api repos/o/r/autolinks"
+		codeScanCmd   = "api repos/o/r/code-scanning/default-setup"
 	)
 	mergeCmd := mergeSettingsCmd("o", "r")
 	pullRequestCmd := pullRequestSettingsCmd("o", "r")
@@ -172,6 +173,14 @@ func TestImportUnreadableSettings(t *testing.T) {
 			absent: func(s manifest.RepositorySpec) bool {
 				return s.Security.SecretScanning == nil && s.Security.SecretScanningPushProtection == nil
 			}},
+		// GitHub offers code scanning on a public repository, so a 403 there
+		// is a token that cannot read it, not off.
+		{name: "code scanning 403", cmd: codeScanCmd, err: forbidden, unread: []string{"security.code_scanning_default_setup"},
+			absent: func(s manifest.RepositorySpec) bool { return s.Security.CodeScanningDefaultSetup == nil }},
+		{name: "code scanning state unknown", cmd: codeScanCmd, out: []byte(`{"state":"pending"}`), unread: []string{"security.code_scanning_default_setup"},
+			absent: func(s manifest.RepositorySpec) bool { return s.Security.CodeScanningDefaultSetup == nil }},
+		{name: "code scanning unparsable", cmd: codeScanCmd, unread: []string{"security.code_scanning_default_setup"},
+			absent: func(s manifest.RepositorySpec) bool { return s.Security.CodeScanningDefaultSetup == nil }},
 		// GitHub documents a 404 of the vulnerability alerts as disabled.
 		{name: "vulnerability alerts 404", cmd: alertsCmd, err: notFound,
 			absent: func(s manifest.RepositorySpec) bool {
@@ -244,6 +253,24 @@ func TestImportSecretScanningNotOffered(t *testing.T) {
 				t.Errorf("exported secret scanning %v, push protection %v; want %v, none", sec.SecretScanning, sec.SecretScanningPushProtection, tt.wantScanning)
 			}
 		})
+	}
+}
+
+// On a private repository GitHub does not offer code scanning on, it answers
+// 403 to an admin: default setup is off, not unread, and the export leaves it
+// out.
+func TestImportCodeScanningNotOffered(t *testing.T) {
+	s := propEnvState()
+	s.Repo.Visibility, s.NoCodeScanning = "private", true
+	current, err := NewProcessor(newFakeGitHub("o", "r", s), nil).FetchRepository(context.Background(), "o", "r", nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := current.Unread["security.code_scanning_default_setup"]; ok {
+		t.Errorf("unread %v", current.Unread)
+	}
+	if sec := ToManifest(context.Background(), current, nil).Spec.Security; sec != nil && sec.CodeScanningDefaultSetup != nil {
+		t.Errorf("exported code scanning default setup %v, want none", *sec.CodeScanningDefaultSetup)
 	}
 }
 

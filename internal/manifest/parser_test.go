@@ -509,6 +509,7 @@ defaults:
       private_vulnerability_reporting: false
       secret_scanning: true
       secret_scanning_push_protection: false
+      code_scanning_default_setup: true
 repositories:
   - name: defaults-only
   - name: override-one
@@ -521,6 +522,7 @@ repositories:
       security:
         automated_security_fixes: false
         secret_scanning: false
+        code_scanning_default_setup: false
 `
 	path := filepath.Join(dir, "security.yaml")
 	if err := os.WriteFile(path, []byte(content), 0644); err != nil {
@@ -535,7 +537,7 @@ repositories:
 		t.Fatalf("expected 3 repos, got %d", len(repos))
 	}
 
-	check := func(t *testing.T, name string, wantVA, wantASF, wantPVR, wantSS, wantSSPP bool) {
+	check := func(t *testing.T, name string, wantVA, wantASF, wantPVR, wantSS, wantSSPP, wantCSDS bool) {
 		t.Helper()
 		var s *Security
 		for _, r := range repos {
@@ -562,11 +564,14 @@ repositories:
 		if s.SecretScanningPushProtection == nil || *s.SecretScanningPushProtection != wantSSPP {
 			t.Errorf("%s: secret_scanning_push_protection = %v, want %v", name, s.SecretScanningPushProtection, wantSSPP)
 		}
+		if s.CodeScanningDefaultSetup == nil || *s.CodeScanningDefaultSetup != wantCSDS {
+			t.Errorf("%s: code_scanning_default_setup = %v, want %v", name, s.CodeScanningDefaultSetup, wantCSDS)
+		}
 	}
 
-	check(t, "defaults-only", true, true, false, true, false)
-	check(t, "override-one", true, true, true, true, true)
-	check(t, "override-disable", true, false, false, false, false)
+	check(t, "defaults-only", true, true, false, true, false, true)
+	check(t, "override-one", true, true, true, true, true, true)
+	check(t, "override-disable", true, false, false, false, false, false)
 }
 
 func TestRepositorySet_ReleaseImmutabilityMerge(t *testing.T) {

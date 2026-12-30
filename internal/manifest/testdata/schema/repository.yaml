@@ -54,6 +54,7 @@ spec:
     private_vulnerability_reporting: true
     secret_scanning: true
     secret_scanning_push_protection: true
+    code_scanning_default_setup: true
   branch_protection:
     - pattern: main
       required_reviews: 1

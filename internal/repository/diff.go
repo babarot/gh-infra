@@ -149,6 +149,9 @@ func ValidateDependencies(desired *manifest.Repository, current *CurrentState) e
 	if err := validatePushProtection(desired, current); err != nil {
 		return err
 	}
+	if err := validateCodeScanningDefaultSetup(desired, current); err != nil {
+		return err
+	}
 	if err := validateAutolinkOverlaps(desired, current); err != nil {
 		return err
 	}
@@ -242,6 +245,55 @@ func validatePushProtection(desired *manifest.Repository, current *CurrentState)
 		return fmt.Errorf("security.secret_scanning_push_protection: true requires security.secret_scanning to be enabled (current state is disabled and the manifest does not enable it)")
 	case s.SecretScanning != nil:
 		return fmt.Errorf("security.secret_scanning: false also disables secret_scanning_push_protection on GitHub (set security.secret_scanning_push_protection: false as well)")
+	}
+	return nil
+}
+
+// validateCodeScanningDefaultSetup fails when the manifest sets CodeQL
+// default setup where GitHub would refuse it or plan cannot know it (see
+// fetchCodeScanningDefaultSetup):
+//
+//   - Enabling it needs GitHub Actions enabled: the manifest's actions.enabled,
+//     else the current state. A new repository has Actions enabled.
+//   - Where GitHub does not offer code scanning, it refuses even a disable,
+//     and does not show the setting. Making the repository public brings
+//     back the setting it had, so the visibility change goes first, whatever
+//     the manifest sets. Making a public repository private or internal may
+//     take code scanning away, depending on GitHub Code Security, which plan
+//     cannot see.
+//   - While Actions is disabled, GitHub reports default setup as not
+//     configured whatever it is, and enabling Actions brings back the
+//     setting it had. So disabling it cannot be planned while the same plan
+//     enables Actions.
+func validateCodeScanningDefaultSetup(desired *manifest.Repository, current *CurrentState) error {
+	s := desired.Spec.Security
+	if s == nil || s.CodeScanningDefaultSetup == nil {
+		return nil
+	}
+	setup := *s.CodeScanningDefaultSetup
+	actions := current.IsNew || !current.Security.ActionsDisabled
+	enablesActions := false
+	if a := desired.Spec.Actions; a != nil && a.Enabled != nil {
+		enablesActions = *a.Enabled && !actions
+		actions = *a.Enabled
+	}
+	if setup && !actions {
+		return fmt.Errorf("security.code_scanning_default_setup: true requires GitHub Actions to be enabled (current state is disabled and the manifest does not enable it)")
+	}
+	if current.IsNew {
+		return nil
+	}
+	name, to := desired.Metadata.FullName(), effectiveVisibility(desired, current)
+	offered := current.Security.CodeScanningDefaultSetup != nil
+	switch {
+	case setup && madeNotPublic(desired, current):
+		return fmt.Errorf("security: whether GitHub offers code scanning on %s once it is %s is not known (leave security.code_scanning_default_setup out for the visibility change, then set it again)", name, to)
+	case !offered && to == manifest.VisibilityPublic:
+		return fmt.Errorf("security.code_scanning_default_setup: GitHub does not offer code scanning on %s while it is %s (apply the visibility change first, then set security.code_scanning_default_setup)", name, current.Visibility)
+	case !offered && setup:
+		return fmt.Errorf("security.code_scanning_default_setup: GitHub does not offer code scanning on %s (a private repository needs GitHub Code Security, on GitHub Team or GitHub Enterprise Cloud)", name)
+	case !setup && enablesActions:
+		return fmt.Errorf("security.code_scanning_default_setup: GitHub does not report whether default setup is configured on %s while Actions is disabled (leave security.code_scanning_default_setup out while the plan enables Actions, then set it)", name)
 	}
 	return nil
 }
@@ -580,8 +632,8 @@ func branchProtectionCreateNotes(desired *manifest.Repository) []string {
 // differs from what its plan shows: GitHub creates default labels, so one
 // with the name of a declared label is updated instead of created; and what
 // the creating run cannot apply, so a later plan does: branch protection,
-// since a new repository has no branch; and what the run may fail to apply: secret scanning on a repository that is
-// not public.
+// since a new repository has no branch; and what the run may fail to apply:
+// secret scanning and code scanning on a repository that is not public.
 func CreateNotes(desired *manifest.Repository) []string {
 	var notes []string
 	if len(desired.Spec.Labels) > 0 {
@@ -590,15 +642,21 @@ func CreateNotes(desired *manifest.Repository) []string {
 	notes = append(notes, branchProtectionCreateNotes(desired)...)
 	notes = append(notes, environmentCreateNotes(desired)...)
 	notes = append(notes, pagesCreateNotes(desired)...)
-	// Whether GitHub offers secret scanning on a repository that is not
-	// public, and whether the owner's security configuration turns it on,
-	// is not known before it exists.
+	// Whether GitHub offers secret scanning and code scanning on a
+	// repository that is not public, and whether the owner's security
+	// configuration turns them on, is not known before it exists.
 	if s := desired.Spec.Security; s != nil && effectiveVisibility(desired, &CurrentState{IsNew: true}) != manifest.VisibilityPublic {
 		if derefBool(s.SecretScanning) {
 			notes = append(notes, "secret scanning is enabled only if GitHub offers it on the repository, which is not public (it needs GitHub Secret Protection); otherwise apply fails")
 		}
 		if (s.SecretScanning != nil && !*s.SecretScanning) || (s.SecretScanningPushProtection != nil && !*s.SecretScanningPushProtection) {
 			notes = append(notes, "secret scanning is taken to start off on a repository that is not public, so disabling it is not sent; if the owner's security configuration turns it on, the next plan shows it")
+		}
+		if derefBool(s.CodeScanningDefaultSetup) {
+			notes = append(notes, "code scanning default setup is enabled only if GitHub offers code scanning on the repository, which is not public (it needs GitHub Code Security); otherwise apply fails")
+		}
+		if s.CodeScanningDefaultSetup != nil && !*s.CodeScanningDefaultSetup {
+			notes = append(notes, "code scanning default setup is taken to start off on a repository that is not public, so disabling it is not sent; if the owner's security configuration turns it on, the next plan shows it")
 		}
 	}
 	return notes
@@ -669,6 +727,11 @@ func diffSecurity(name string, desired *manifest.Repository, current *CurrentSta
 			appendChildChanged(cc, "secret_scanning_push_protection", s.SecretScanningPushProtection, pushProtection)
 			appendChildChanged(cc, "secret_scanning", s.SecretScanning, scanning)
 		}
+		// Last. Enabling it needs Actions, which Diff changes before
+		// security unless the plan makes the repository not public, where
+		// ValidateDependencies refuses an enable. Where GitHub does not
+		// offer code scanning, it is off.
+		appendChildChanged(cc, "code_scanning_default_setup", s.CodeScanningDefaultSetup, derefBool(current.Security.CodeScanningDefaultSetup))
 	})
 }
 

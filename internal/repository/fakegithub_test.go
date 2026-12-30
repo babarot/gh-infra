@@ -100,6 +100,12 @@ type fakeState struct {
 	SecretScanning               bool
 	SecretScanningPushProtection bool
 	NoSecretScanning             bool
+	// CodeScanningDefaultSetup is CodeQL default setup as it is set, which
+	// GitHub reports as not configured while Actions is disabled.
+	// NoCodeScanning is an owner without GitHub Code Security, which matters
+	// for a repository that is not public.
+	CodeScanningDefaultSetup bool
+	NoCodeScanning           bool
 	// NoAutoMerge: GitHub answers 200 to allow_auto_merge and leaves it off,
 	// as it does on some private repositories (#154).
 	NoAutoMerge bool
@@ -529,6 +535,7 @@ func (f *fakeGitHub) repoCmd(args []string) ([]byte, bool, error) {
 			Labels:                       slices.Clone(f.defaultLabels),
 			Org:                          f.s.Org, // the owner's, not the repository's
 			NoSecretScanning:             f.s.NoSecretScanning,
+			NoCodeScanning:               f.s.NoCodeScanning,
 			NoAutoMerge:                  f.s.NoAutoMerge,
 		}
 		f.s = newFakeGitHub(f.owner, f.name, f.s).s
@@ -689,6 +696,8 @@ func (f *fakeGitHub) api(body []byte, args []string) ([]byte, bool, error) {
 		return f.toggle(method, &f.s.PrivateVulnerabilityReporting, func() []byte {
 			return mustJSON(map[string]any{"enabled": f.s.PrivateVulnerabilityReporting})
 		})
+	case sub == "code-scanning/default-setup":
+		return f.apiCodeScanningDefaultSetup(method, body)
 	case sub == "pages":
 		return f.apiPages(method, body)
 	case sub == "topics" && method == "PUT":
@@ -738,6 +747,50 @@ func (f *fakeGitHub) api(body []byte, args []string) ([]byte, bool, error) {
 		return f.apiAutolinks(strings.TrimPrefix(strings.TrimPrefix(sub, "autolinks"), "/"), method, body)
 	case sub == "milestones" || strings.HasPrefix(sub, "milestones/"):
 		return f.apiMilestone(strings.TrimPrefix(sub, "milestones"), method, body)
+	}
+	return nil, false, errUnknown
+}
+
+// apiCodeScanningDefaultSetup answers CodeQL default setup as GitHub did
+// (seen 2026-12, a public repository of a user, made private without GitHub
+// Code Security and public again):
+//   - 403 to a token that is not an admin's, and where GitHub does not offer
+//     code scanning, for a GET and for any PATCH, a disable too. The setting
+//     is kept, and reported again once the repository is public.
+//   - While Actions is disabled, a GET reports not-configured whatever the
+//     setting is, an enable is refused with 422, and a disable is saved.
+//   - An enable answers 202 with the CodeQL Setup run, also when default
+//     setup is already configured; a disable answers 200 with {}.
+func (f *fakeGitHub) apiCodeScanningDefaultSetup(method string, body []byte) ([]byte, bool, error) {
+	if f.s.NotAdmin {
+		return nil, false, fakeStatus(gh.ErrForbidden, "You are not authorized to read code scanning default setup.")
+	}
+	if f.s.Repo.Visibility != "public" && f.s.NoCodeScanning {
+		return nil, false, fakeStatus(gh.ErrForbidden, "Code scanning is not enabled for this repository. Please enable code scanning in the repository settings.")
+	}
+	switch method {
+	case "GET":
+		state := "not-configured"
+		if f.s.CodeScanningDefaultSetup && f.s.Actions.Enabled {
+			state = "configured"
+		}
+		return mustJSON(map[string]any{"state": state, "languages": []string{}, "query_suite": "default"}), false, nil
+	case "PATCH":
+		var req map[string]any
+		if err := json.Unmarshal(body, &req); err != nil || len(req) != 1 {
+			return nil, false, errUnknown
+		}
+		switch req["state"] {
+		case "configured":
+			if !f.s.Actions.Enabled {
+				return nil, false, fakeStatus(gh.ErrValidation, "Code scanning default setup can only be enabled if Actions is enabled.")
+			}
+			f.s.CodeScanningDefaultSetup = true
+			return mustJSON(map[string]any{"run_id": 1, "run_url": ""}), true, nil
+		case "not-configured":
+			f.s.CodeScanningDefaultSetup = false
+			return []byte("{}"), true, nil
+		}
 	}
 	return nil, false, errUnknown
 }

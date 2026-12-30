@@ -527,6 +527,15 @@ func (p *Processor) applyAllSettings(ctx context.Context, repo *manifest.Reposit
 				return err
 			}
 		}
+		// After Actions, which it needs, and for the same reason as secret
+		// scanning: a new repository has default setup off, so on one that
+		// is not public only an enable is sent, as GitHub refuses even a
+		// disable where it does not offer code scanning.
+		if v := s.CodeScanningDefaultSetup; v != nil && (*v || public) {
+			if err := p.applyCodeScanningDefaultSetup(ctx, owner, name, *v); err != nil {
+				return err
+			}
+		}
 	}
 
 	return nil
@@ -778,6 +787,13 @@ func (p *Processor) applyRepoSetting(ctx context.Context, c Change, repo *manife
 		}
 		return p.applySecretScanning(ctx, owner, name, c.Field, enabled)
 
+	case "code_scanning_default_setup":
+		enabled, ok := c.NewValue.(bool)
+		if !ok {
+			return fmt.Errorf("unexpected type for %s: %T", c.Field, c.NewValue)
+		}
+		return p.applyCodeScanningDefaultSetup(ctx, owner, name, enabled)
+
 	case "issues":
 		v, ok := c.NewValue.(bool)
 		if !ok {
@@ -981,6 +997,31 @@ func (p *Processor) applySecretScanning(ctx context.Context, owner, name, field 
 		return wrapError(fmt.Errorf("applied %s=%s but GitHub reports %s=%s (setting may not be supported for this repository configuration)", field, status, field, got.Status), fullName, field)
 	}
 	return nil
+}
+
+// applyCodeScanningDefaultSetup configures or unconfigures CodeQL default
+// setup with GitHub's default query suite and the languages it detects.
+// GitHub answers an enable with 202 and starts a CodeQL Setup workflow run,
+// and reports the new state at once, on a repository without commits too;
+// either answer is the same when sent again (seen 2026-12, a public
+// repository of a user).
+func (p *Processor) applyCodeScanningDefaultSetup(ctx context.Context, owner, name string, enabled bool) error {
+	fullName := owner + "/" + name
+	state := "not-configured"
+	if enabled {
+		state = "configured"
+	}
+	body, err := json.Marshal(map[string]string{"state": state})
+	if err != nil {
+		return err
+	}
+	_, err = p.runner.RunWithStdin(ctx, body,
+		"api", fmt.Sprintf("repos/%s/code-scanning/default-setup", fullName),
+		"--method", "PATCH",
+		"--header", "Content-Type: application/json",
+		"--input", "-",
+	)
+	return wrapError(err, fullName, "code_scanning_default_setup")
 }
 
 func (p *Processor) applyBranchProtection(ctx context.Context, c Change, repo *manifest.Repository) error {

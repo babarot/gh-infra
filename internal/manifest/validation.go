@@ -67,6 +67,11 @@ func (r *Repository) Validate() error {
 		s.SecretScanning != nil && !*s.SecretScanning {
 		return fmt.Errorf("%s: security.secret_scanning_push_protection requires security.secret_scanning to be enabled", name)
 	}
+	// CodeQL default setup runs on GitHub Actions.
+	if s, a := r.Spec.Security, r.Spec.Actions; s != nil && s.CodeScanningDefaultSetup != nil && *s.CodeScanningDefaultSetup &&
+		a != nil && a.Enabled != nil && !*a.Enabled {
+		return fmt.Errorf("%s: security.code_scanning_default_setup requires actions.enabled to be true", name)
+	}
 	if err := validatePages(name, r.Spec.Pages); err != nil {
 		return err
 	}

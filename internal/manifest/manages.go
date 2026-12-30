@@ -97,5 +97,11 @@ func (s RepositorySpec) ManagesSecretScanningPushProtection() bool {
 	return s.Security != nil && s.Security.SecretScanningPushProtection != nil
 }
 
+// ManagesCodeScanningDefaultSetup reports whether CodeQL default setup is
+// managed.
+func (s RepositorySpec) ManagesCodeScanningDefaultSetup() bool {
+	return s.Security != nil && s.Security.CodeScanningDefaultSetup != nil
+}
+
 // ManagesPages reports whether the GitHub Pages site is managed.
 func (s RepositorySpec) ManagesPages() bool { return s.Pages != nil }

@@ -423,8 +423,8 @@ func minimalSecurity(defaults, entry, merged, imported *manifest.Security) *mani
 		return nil
 	}
 	d, e, m, i := derefSecurity(defaults), derefSecurity(entry), derefSecurity(merged), *imported
-	// GitHub does not offer secret scanning on every repository (nil): that
-	// is off for a set that manages it.
+	// GitHub does not offer secret scanning or code scanning on every
+	// repository (nil): that is off for a set that manages it.
 	offeredOrOff := func(b *bool) *bool {
 		if b == nil {
 			return manifest.Ptr(false)
@@ -437,6 +437,7 @@ func minimalSecurity(defaults, entry, merged, imported *manifest.Security) *mani
 		PrivateVulnerabilityReporting: overrideSetting(d.PrivateVulnerabilityReporting, e.PrivateVulnerabilityReporting, m.PrivateVulnerabilityReporting, i.PrivateVulnerabilityReporting),
 		SecretScanning:                overrideSetting(d.SecretScanning, e.SecretScanning, m.SecretScanning, offeredOrOff(i.SecretScanning)),
 		SecretScanningPushProtection:  overrideSetting(d.SecretScanningPushProtection, e.SecretScanningPushProtection, m.SecretScanningPushProtection, offeredOrOff(i.SecretScanningPushProtection)),
+		CodeScanningDefaultSetup:      overrideSetting(d.CodeScanningDefaultSetup, e.CodeScanningDefaultSetup, m.CodeScanningDefaultSetup, offeredOrOff(i.CodeScanningDefaultSetup)),
 	})
 }
 

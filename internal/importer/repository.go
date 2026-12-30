@@ -705,6 +705,15 @@ var repositoryFieldDescriptors = []repositoryFieldDescriptor{
 		},
 	},
 	{
+		diffField: "security.code_scanning_default_setup",
+		parentKey: "security",
+		key:       "code_scanning_default_setup",
+		kind:      fieldBool,
+		boolVal: func(spec manifest.RepositorySpec) *bool {
+			return boolPtrFromSecurity(spec.Security, "code_scanning_default_setup")
+		},
+	},
+	{
 		diffField: "topics",
 		key:       "topics",
 		kind:      fieldStringSlice,
@@ -1233,6 +1242,8 @@ func boolPtrFromSecurity(s *manifest.Security, field string) *bool {
 		return s.SecretScanning
 	case "secret_scanning_push_protection":
 		return s.SecretScanningPushProtection
+	case "code_scanning_default_setup":
+		return s.CodeScanningDefaultSetup
 	default:
 		return nil
 	}
@@ -1496,6 +1507,7 @@ func compareSecurity(local, imported *manifest.Security) []FieldDiff {
 	diffs = appendBoolPtrDiff(diffs, "security.private_vulnerability_reporting", l.PrivateVulnerabilityReporting, i.PrivateVulnerabilityReporting)
 	diffs = appendBoolPtrDiff(diffs, "security.secret_scanning", l.SecretScanning, i.SecretScanning)
 	diffs = appendBoolPtrDiff(diffs, "security.secret_scanning_push_protection", l.SecretScanningPushProtection, i.SecretScanningPushProtection)
+	diffs = appendBoolPtrDiff(diffs, "security.code_scanning_default_setup", l.CodeScanningDefaultSetup, i.CodeScanningDefaultSetup)
 	return diffs
 }
 

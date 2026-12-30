@@ -36,7 +36,7 @@ func propState() fakeState {
 		},
 		ImmutableReleases:   true,
 		VulnerabilityAlerts: true, AutomatedSecurityFixes: true, PrivateVulnerabilityReporting: false,
-		SecretScanning: true, SecretScanningPushProtection: true,
+		SecretScanning: true, SecretScanningPushProtection: true, CodeScanningDefaultSetup: true,
 		Actions:         fakeActions{Enabled: true, AllowedActions: "selected", SHAPinningRequired: true},
 		Workflow:        fakeWorkflow{DefaultWorkflowPermissions: "read", CanApprovePullRequestReviews: false},
 		SelectedActions: fakeSelectedActions{GithubOwnedAllowed: true, VerifiedAllowed: false, PatternsAllowed: []string{"actions/*"}},
@@ -145,6 +145,32 @@ func TestApplyProperties(t *testing.T) {
 		}, spec: manifest.RepositorySpec{Visibility: ptr("private"), Security: &manifest.Security{
 			SecretScanning: bptr(false), SecretScanningPushProtection: bptr(false),
 		}}},
+		{name: "code scanning default setup turned on", state: func(s *fakeState) {
+			s.CodeScanningDefaultSetup = false
+		}, spec: manifest.RepositorySpec{Security: &manifest.Security{CodeScanningDefaultSetup: bptr(true)}}},
+		{name: "code scanning default setup turned off", spec: manifest.RepositorySpec{Security: &manifest.Security{CodeScanningDefaultSetup: bptr(false)}}},
+		// GitHub refuses the enable while Actions is disabled: Actions is
+		// enabled first.
+		{name: "code scanning default setup turned on with Actions", state: func(s *fakeState) {
+			s.Actions.Enabled, s.CodeScanningDefaultSetup = false, false
+		}, spec: manifest.RepositorySpec{
+			Actions:  &manifest.Actions{Enabled: bptr(true)},
+			Security: &manifest.Security{CodeScanningDefaultSetup: bptr(true)},
+		}},
+		// GitHub saves a disable while Actions is disabled, and then reports
+		// default setup as not configured either way.
+		{name: "code scanning default setup turned off with Actions", spec: manifest.RepositorySpec{
+			Actions:  &manifest.Actions{Enabled: bptr(false)},
+			Security: &manifest.Security{CodeScanningDefaultSetup: bptr(false)},
+		}},
+		{name: "code scanning default setup off while Actions is disabled", noPlan: true, state: func(s *fakeState) {
+			s.Actions.Enabled = false
+		}, spec: manifest.RepositorySpec{Security: &manifest.Security{CodeScanningDefaultSetup: bptr(false)}}},
+		// Turned off before the visibility change, where GitHub would refuse
+		// even a disable.
+		{name: "code scanning default setup turned off, made private", state: func(s *fakeState) {
+			s.NoCodeScanning = true
+		}, spec: manifest.RepositorySpec{Visibility: ptr("private"), Security: &manifest.Security{CodeScanningDefaultSetup: bptr(false)}}},
 		{name: "actions permissions", spec: manifest.RepositorySpec{Actions: &manifest.Actions{
 			Enabled: bptr(true), AllowedActions: ptr("all"), SHAPinningRequired: bptr(false),
 			WorkflowPermissions: ptr("write"), CanApprovePullRequests: bptr(true), ForkPRApproval: ptr("all_external_contributors"),
@@ -487,6 +513,7 @@ func flattenState(s fakeState) map[string]string {
 	out["private_vulnerability_reporting"] = fmt.Sprint(s.PrivateVulnerabilityReporting)
 	out["secret_scanning"] = fmt.Sprint(s.SecretScanning)
 	out["secret_scanning_push_protection"] = fmt.Sprint(s.SecretScanningPushProtection)
+	out["code_scanning_default_setup"] = fmt.Sprint(s.CodeScanningDefaultSetup)
 	for prefix, v := range map[string]any{"actions.": s.Actions, "workflow.": s.Workflow, "selected_actions.": s.SelectedActions} {
 		for k, x := range mustJSONMap(v) {
 			out[prefix+k] = fmt.Sprint(x)
@@ -580,6 +607,7 @@ var repositoryFieldPaths = map[string][]string{
 	"Repository:private_vulnerability_reporting": {"private_vulnerability_reporting"},
 	"Repository:secret_scanning":                 {"secret_scanning"},
 	"Repository:secret_scanning_push_protection": {"secret_scanning_push_protection"},
+	"Repository:code_scanning_default_setup":     {"code_scanning_default_setup"},
 	"Repository:issues":                          {"repo.has_issues"},
 	"Repository:projects":                        {"repo.has_projects"},
 	"Repository:wiki":                            {"repo.has_wiki"},
