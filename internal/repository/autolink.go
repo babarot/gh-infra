@@ -121,6 +121,7 @@ func diffAutolinks(name string, desired *manifest.Repository, current *CurrentSt
 				Resource: manifest.ResourceAutolink,
 				Name:     name,
 				Field:    d.KeyPrefix,
+				ObjectID: cur.ID,
 				Details:  details,
 			})
 		}
@@ -138,6 +139,7 @@ func diffAutolinks(name string, desired *manifest.Repository, current *CurrentSt
 				Name:     name,
 				Field:    cur.KeyPrefix,
 				OldValue: autolinkSummary(cur.URLTemplate, cur.IsAlphanumeric),
+				ObjectID: cur.ID,
 			})
 		}
 	}
@@ -181,10 +183,12 @@ func autolinkChangeNotes(changes []Change) []string {
 	return notes
 }
 
-// applyAutolink applies a change to an autolink. A deletion and a change
-// find the autolink on GitHub by its prefix, ignoring case, for its ID. A
-// change creates it again with what the manifest declares and, for what it
-// leaves out, the autolink's current value.
+// applyAutolink applies a change to an autolink. A deletion and a change are
+// for the autolink the plan read, by its ID: one created again since with the
+// same prefix is not the one the plan shows. GitHub cannot change an autolink,
+// so one with that ID is as the plan read it. A change creates it again with
+// what the manifest declares and, for what it leaves out, the autolink's
+// current value.
 func (p *Processor) applyAutolink(ctx context.Context, c Change, repo *manifest.Repository) error {
 	fullName := repo.Metadata.FullName()
 	errField := "autolink:" + c.Field
@@ -202,15 +206,18 @@ func (p *Processor) applyAutolink(ctx context.Context, c Change, repo *manifest.
 
 	alphanumeric := true
 	if c.Type != ChangeCreate {
+		if c.ObjectID == 0 {
+			return fmt.Errorf("autolink %q %s change is missing the autolink ID", c.Field, c.Type)
+		}
 		autolinks, err := p.listAutolinks(ctx, fullName)
 		if err != nil {
 			return wrapError(fmt.Errorf("read the autolinks: %w", err), fullName, errField)
 		}
-		i := slices.IndexFunc(autolinks, func(a *CurrentAutolink) bool { return strings.EqualFold(a.KeyPrefix, c.Field) })
+		i := slices.IndexFunc(autolinks, func(a *CurrentAutolink) bool { return a.ID == c.ObjectID })
 		if i < 0 {
-			return fmt.Errorf("autolink %q is no longer on GitHub", c.Field)
+			return fmt.Errorf("autolink %q (ID %d) is no longer on GitHub: it was deleted or created again after the plan read it; run plan again", c.Field, c.ObjectID)
 		}
-		_, err = p.runner.RunOnce(ctx, nil, "api", fmt.Sprintf("repos/%s/autolinks/%d", fullName, autolinks[i].ID), "--method", "DELETE")
+		_, err = p.runner.RunOnce(ctx, nil, "api", fmt.Sprintf("repos/%s/autolinks/%d", fullName, c.ObjectID), "--method", "DELETE")
 		if err != nil || c.Type == ChangeDelete {
 			return wrapError(err, fullName, errField)
 		}

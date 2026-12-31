@@ -24,6 +24,7 @@ spec:
 
 - GitHub refuses two prefixes where one starts with the other, ignoring case (`TICK` and `TICKET`, `JIRA-` and `jira-`): validation rejects them in one manifest (also after a RepositorySet merges defaults and entry), and plan fails when a declared prefix overlaps an undeclared autolink on GitHub under additive reconcile. Declare it, or use `reconcile.autolinks: authoritative`, whose deletions apply before creates
 - GitHub cannot change an autolink: a change is applied as delete then create (plan notes it). The recreate keeps the current `is_alphanumeric` when the manifest leaves it out. If the create fails, the autolink is missing until the next apply
+- `apply` changes or deletes the autolink `plan` read, by ID: one deleted or created again since fails the change; run plan again
 - `autolinks: []` with `authoritative` deletes all; `[]` without it plans nothing and is not read; `autolinks:` / `null` is invalid
 - reading and writing need the Administration permission; a managed list that cannot be read fails the repo
 - `import` writes `is_alphanumeric: false` only; `true` is left out

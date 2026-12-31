@@ -1998,6 +1998,7 @@ func TestApplyMilestone_Update(t *testing.T) {
 			Resource: manifest.ResourceMilestone,
 			Name:     "myorg/myrepo",
 			Field:    "v1.0",
+			ObjectID: 3,
 		},
 	}
 
@@ -2006,7 +2007,7 @@ func TestApplyMilestone_Update(t *testing.T) {
 		t.Fatalf("unexpected error: %v", results[0].Err)
 	}
 
-	// First call is the findMilestoneNumber lookup, second is the PATCH
+	// First call is the checkMilestone read, second is the PATCH
 	if len(mock.Called) != 2 {
 		t.Fatalf("expected 2 calls, got %d", len(mock.Called))
 	}
@@ -2043,37 +2044,6 @@ func TestApplyMilestone_NotFoundInDesired(t *testing.T) {
 	if !strings.Contains(results[0].Err.Error(), "not found in desired state") {
 		t.Errorf("unexpected error message: %v", results[0].Err)
 	}
-}
-
-func TestFindMilestoneNumber(t *testing.T) {
-	t.Run("found", func(t *testing.T) {
-		mock := &gh.MockRunner{
-			Responses: map[string][]byte{
-				"api repos/myorg/myrepo/milestones?state=all&per_page=100 --paginate": []byte(`[{"number":1,"title":"v0.9"},{"number":5,"title":"v1.0"}]`),
-			},
-		}
-		proc := NewProcessor(mock, nil)
-		num, err := proc.findMilestoneNumber(context.Background(), "myorg", "myrepo", "v1.0")
-		if err != nil {
-			t.Fatalf("unexpected error: %v", err)
-		}
-		if num != 5 {
-			t.Errorf("expected 5, got %d", num)
-		}
-	})
-
-	t.Run("not found", func(t *testing.T) {
-		mock := &gh.MockRunner{
-			Responses: map[string][]byte{
-				"api repos/myorg/myrepo/milestones?state=all&per_page=100 --paginate": []byte(`[{"number":1,"title":"v0.9"}]`),
-			},
-		}
-		proc := NewProcessor(mock, nil)
-		_, err := proc.findMilestoneNumber(context.Background(), "myorg", "myrepo", "v1.0")
-		if err == nil {
-			t.Fatal("expected error for not found milestone")
-		}
-	})
 }
 
 func TestApplyLabel_UpdateWithChildren(t *testing.T) {
@@ -2386,6 +2356,7 @@ func TestApplyMilestone_UpdateWithChildren(t *testing.T) {
 			Resource: manifest.ResourceMilestone,
 			Name:     "myorg/myrepo",
 			Field:    "v1.0",
+			ObjectID: 1,
 			Details: []Change{
 				{Type: ChangeUpdate, Field: "due_on", OldValue: "2026-05-31", NewValue: "2026-06-01"},
 			},
@@ -2396,7 +2367,7 @@ func TestApplyMilestone_UpdateWithChildren(t *testing.T) {
 	if results[0].Err != nil {
 		t.Fatalf("unexpected error: %v", results[0].Err)
 	}
-	// First call: findMilestoneNumber, second call: PATCH
+	// First call: checkMilestone, second call: PATCH
 	if len(mock.Called) != 2 {
 		t.Fatalf("expected 2 calls, got %d", len(mock.Called))
 	}
@@ -2620,7 +2591,7 @@ func TestApplyMilestone_SendsOnlySetFields(t *testing.T) {
 	proc := NewProcessor(mock, nil)
 	repo := newTestRepo("o", "r")
 	repo.Spec.Milestones = []manifest.Milestone{{Title: "v1", DueOn: manifest.Ptr("")}}
-	if err := proc.applyMilestone(context.Background(), Change{Type: ChangeUpdate, Resource: manifest.ResourceMilestone, Field: "v1"}, repo); err != nil {
+	if err := proc.applyMilestone(context.Background(), Change{Type: ChangeUpdate, Resource: manifest.ResourceMilestone, Field: "v1", ObjectID: 7}, repo); err != nil {
 		t.Fatal(err)
 	}
 	var body map[string]any

@@ -156,6 +156,9 @@ type fakeState struct {
 
 	Autolinks      []fakeAutolink
 	NextAutolinkID int
+	// NextMilestoneNumber is the last number given: GitHub does not give the
+	// number of a deleted milestone again.
+	NextMilestoneNumber int
 }
 
 // fakeRepo holds the repository fields under their REST names.
@@ -240,6 +243,9 @@ func newFakeGitHub(owner, name string, s fakeState) *fakeGitHub {
 	}
 	for _, a := range s.Autolinks {
 		s.NextAutolinkID = max(s.NextAutolinkID, a.ID)
+	}
+	for _, m := range s.Milestones {
+		s.NextMilestoneNumber = max(s.NextMilestoneNumber, m.Number)
 	}
 	return &fakeGitHub{owner: owner, name: name, s: s}
 }
@@ -1505,13 +1511,14 @@ func (f *fakeGitHub) apiMilestone(sub, method string, body []byte) ([]byte, bool
 	}
 	switch {
 	case sub == "" && method == "POST":
-		m := fakeMilestone{Number: len(f.s.Milestones) + 1, State: "open"}
+		m := fakeMilestone{Number: f.s.NextMilestoneNumber + 1, State: "open"}
 		if err := apply(&m); err != nil {
 			return nil, false, err
 		}
 		if slices.ContainsFunc(f.s.Milestones, func(x fakeMilestone) bool { return x.Title == m.Title }) {
 			return nil, false, fakeStatus(gh.ErrValidation, "Milestone.title: already_exists")
 		}
+		f.s.NextMilestoneNumber = m.Number
 		f.s.Milestones = append(f.s.Milestones, m)
 		return mustJSON(m), true, nil
 	case strings.HasPrefix(sub, "/") && method == "PATCH":
