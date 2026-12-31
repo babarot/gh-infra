@@ -1713,6 +1713,9 @@
         "automated_security_fixes": {
           "type": "boolean"
         },
+        "code_scanning_default_setup": {
+          "type": "boolean"
+        },
         "private_vulnerability_reporting": {
           "type": "boolean"
         },

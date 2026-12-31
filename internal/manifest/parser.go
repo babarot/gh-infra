@@ -790,6 +790,9 @@ func mergeSecurity(base, override *Security) *Security {
 	if override.SecretScanningPushProtection != nil {
 		result.SecretScanningPushProtection = override.SecretScanningPushProtection
 	}
+	if override.CodeScanningDefaultSetup != nil {
+		result.CodeScanningDefaultSetup = override.CodeScanningDefaultSetup
+	}
 	return &result
 }
 

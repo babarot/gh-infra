@@ -270,7 +270,9 @@ During `plan`, each repository triggers the following API calls:
 | `GET /repos/{owner}/{repo}/automated-security-fixes` | 1 | Dependabot security updates |
 | `GET /repos/{owner}/{repo}/private-vulnerability-reporting` | 1 | Private vulnerability reporting |
 | `GET /repos/{owner}/{repo}` | 0–1 | Only if the manifest sets a secret scanning field |
-| `GET /repos/{owner}/{repo}/actions/permissions` | 0–1 | Only for a secret scanning field GitHub leaves out of a repository that is not public, when `permissions.admin` is false (an installation token): whether the token is an admin's |
+| `GET /repos/{owner}/{repo}/actions/permissions` | 0–1 | Only for a secret scanning field GitHub leaves out of a repository that is not public, when `permissions.admin` is false (an installation token), or for a 403 of code scanning default setup on a repository that is not public: whether the token is an admin's |
+| `GET /repos/{owner}/{repo}/code-scanning/default-setup` | 0–1 | Only if the manifest sets `code_scanning_default_setup` |
+| `GET /repos/{owner}/{repo}/actions/permissions` | 0–1 | Only when code scanning default setup is not configured: whether Actions is disabled, which hides it |
 | `GET /repos/{owner}/{repo}/branches` | 1 | List protected branches |
 | `GET /repos/{owner}/{repo}/branches/{branch}/protection` | N | One per protected branch (fetched in parallel) |
 | `GET /repos/{owner}/{repo}/rulesets` | 1 | List rulesets (paginated) |

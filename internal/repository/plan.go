@@ -114,6 +114,13 @@ func (p *Processor) Plan(ctx context.Context, repos []*manifest.Repository, opts
 			tracker.Error(fullName, err)
 			return repoResult{index: idx, repo: r, err: err, fatal: true}
 		}
+		// GitHub does not report CodeQL default setup on an archived
+		// repository: report the repository instead of planning it.
+		if err := archivedCodeScanningError(r, current); err != nil {
+			logger.Error("code scanning default setup of an archived repository", "repo", fullName, "err", err)
+			tracker.Error(fullName, err)
+			return repoResult{index: idx, repo: r, err: err}
+		}
 		// gh-infra does not change an archived repository except to unarchive
 		// it: report the repository instead of planning changes to it.
 		if err := archivedChangesError(current, changes); err != nil {

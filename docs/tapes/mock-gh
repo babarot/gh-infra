@@ -412,6 +412,13 @@ if [[ "$args" == *"/private-vulnerability-reporting"* ]]; then
   exit 0
 fi
 
+# CodeQL default setup: not configured.
+if [[ "$args" == *"/code-scanning/default-setup"* ]]; then
+  delay
+  echo '{"state":"not-configured","languages":[],"query_suite":"default"}'
+  exit 0
+fi
+
 # Secret scanning and push protection, from the repository's
 # security_and_analysis, read as an admin: both off, so that import --into
 # leaves a manifest without them as it is.

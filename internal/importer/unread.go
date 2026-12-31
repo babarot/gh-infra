@@ -130,6 +130,8 @@ func keepUnreadSecurity(imported, local *manifest.Security, field string) *manif
 		s.SecretScanning = l.SecretScanning
 	case "secret_scanning_push_protection":
 		s.SecretScanningPushProtection = l.SecretScanningPushProtection
+	case "code_scanning_default_setup":
+		s.CodeScanningDefaultSetup = l.CodeScanningDefaultSetup
 	}
 	return nilIfZero(s)
 }

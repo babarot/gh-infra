@@ -113,6 +113,14 @@ type CurrentSecurity struct {
 	// does not offer them on the repository, or they were not read.
 	SecretScanning               *bool
 	SecretScanningPushProtection *bool
+	// CodeScanningDefaultSetup is nil when GitHub does not offer code
+	// scanning on the repository, when the repository is archived (GitHub
+	// does not report it then), or when it was not read.
+	CodeScanningDefaultSetup *bool
+	// ActionsDisabled is read by plan with CodeScanningDefaultSetup when
+	// that is off: while GitHub Actions is disabled, GitHub reports default
+	// setup as not configured whatever it is set to.
+	ActionsDisabled bool
 }
 
 type CurrentFeatures struct {

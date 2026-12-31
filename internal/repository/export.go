@@ -283,6 +283,7 @@ func exportSecurity(r *CurrentState) *manifest.Security {
 		// Left out when GitHub does not offer them, or they were not read.
 		SecretScanning:               r.Security.SecretScanning,
 		SecretScanningPushProtection: r.Security.SecretScanningPushProtection,
+		CodeScanningDefaultSetup:     r.Security.CodeScanningDefaultSetup,
 	}
 	if *s == (manifest.Security{}) {
 		return nil

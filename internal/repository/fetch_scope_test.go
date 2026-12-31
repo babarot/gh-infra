@@ -24,6 +24,7 @@ func scopeResponses(visibility string) map[string][]byte {
 		"api repos/myorg/myrepo/automated-security-fixes":                                []byte(`{"enabled": false}`),
 		"api repos/myorg/myrepo/private-vulnerability-reporting":                         []byte(`{"enabled": false}`),
 		"api repos/myorg/myrepo --jq {admin: .permissions.admin, security_and_analysis}": []byte(`{"admin": true, "security_and_analysis": {"secret_scanning": {"status": "enabled"}, "secret_scanning_push_protection": {"status": "disabled"}}}`),
+		"api repos/myorg/myrepo/code-scanning/default-setup":                             []byte(`{"state": "configured"}`),
 		"api repos/myorg/myrepo/pages":                                                   []byte(`{"build_type": "legacy", "source": {"branch": "gh-pages", "path": "/"}}`),
 		"api repos/myorg/myrepo/branches/gh-pages":                                       []byte(`{"name": "gh-pages"}`),
 		// A managed list or Actions setting whose response does not parse
@@ -101,6 +102,8 @@ func fetchedGroups(called [][]string) []string {
 			add("private_vulnerability_reporting")
 		case strings.Contains(c, "security_and_analysis"):
 			add("secret_scanning")
+		case strings.HasSuffix(c, "/code-scanning/default-setup"):
+			add("code_scanning_default_setup")
 		case strings.HasSuffix(c, "/pages"):
 			add("pages")
 		case strings.Contains(c, "/branches/"):
@@ -137,6 +140,7 @@ func TestFetchRepository_FetchesOnlyManagedSettings(t *testing.T) {
 		{"private vulnerability reporting", manifest.RepositorySpec{Security: &manifest.Security{PrivateVulnerabilityReporting: yes}}, []string{"private_vulnerability_reporting"}},
 		{"secret scanning", manifest.RepositorySpec{Security: &manifest.Security{SecretScanning: yes}}, []string{"secret_scanning"}},
 		{"push protection", manifest.RepositorySpec{Security: &manifest.Security{SecretScanningPushProtection: yes}}, []string{"secret_scanning"}},
+		{"code scanning default setup", manifest.RepositorySpec{Security: &manifest.Security{CodeScanningDefaultSetup: yes}}, []string{"code_scanning_default_setup"}},
 		{"release immutability", manifest.RepositorySpec{ReleaseImmutability: yes}, []string{"release_immutability"}},
 		{"pages", manifest.RepositorySpec{Pages: &manifest.Pages{BuildType: manifest.Ptr("workflow")}}, []string{"pages"}},
 		{"pages built from a branch", manifest.RepositorySpec{Pages: &manifest.Pages{
@@ -198,8 +202,8 @@ func TestFetchRepository_FetchesOnlyManagedSettings(t *testing.T) {
 		if _, err := NewProcessor(mock, nil).FetchRepository(context.Background(), "myorg", "myrepo", nil, nil); err != nil {
 			t.Fatal(err)
 		}
-		if got := fetchedGroups(mock.Called); len(got) != 19 {
-			t.Errorf("fetched %v, want all 19 groups", got)
+		if got := fetchedGroups(mock.Called); len(got) != 20 {
+			t.Errorf("fetched %v, want all 20 groups", got)
 		}
 	})
 }

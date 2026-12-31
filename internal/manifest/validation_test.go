@@ -226,6 +226,37 @@ func TestValidateRepository(t *testing.T) {
 				},
 			},
 		},
+		// CodeQL default setup runs on GitHub Actions.
+		{
+			name: "code scanning default setup with Actions disabled fails",
+			repo: &Repository{
+				Metadata: RepositoryMetadata{Name: "my-repo", Owner: "my-org"},
+				Spec: RepositorySpec{
+					Actions:  &Actions{Enabled: Ptr(false)},
+					Security: &Security{CodeScanningDefaultSetup: Ptr(true)},
+				},
+			},
+			wantErr: "security.code_scanning_default_setup requires actions.enabled to be true",
+		},
+		{
+			name: "code scanning default setup with Actions omitted passes",
+			repo: &Repository{
+				Metadata: RepositoryMetadata{Name: "my-repo", Owner: "my-org"},
+				Spec: RepositorySpec{
+					Security: &Security{CodeScanningDefaultSetup: Ptr(true)},
+				},
+			},
+		},
+		{
+			name: "code scanning default setup disabled with Actions disabled passes",
+			repo: &Repository{
+				Metadata: RepositoryMetadata{Name: "my-repo", Owner: "my-org"},
+				Spec: RepositorySpec{
+					Actions:  &Actions{Enabled: Ptr(false)},
+					Security: &Security{CodeScanningDefaultSetup: Ptr(false)},
+				},
+			},
+		},
 	}
 
 	for _, tt := range tests {

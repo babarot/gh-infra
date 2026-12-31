@@ -251,6 +251,7 @@ type Security struct {
 	PrivateVulnerabilityReporting *bool `yaml:"private_vulnerability_reporting,omitempty"`
 	SecretScanning                *bool `yaml:"secret_scanning,omitempty"`
 	SecretScanningPushProtection  *bool `yaml:"secret_scanning_push_protection,omitempty"`
+	CodeScanningDefaultSetup      *bool `yaml:"code_scanning_default_setup,omitempty"`
 }
 
 // Pages is the GitHub Pages site of a repository. gh-infra enables the site
