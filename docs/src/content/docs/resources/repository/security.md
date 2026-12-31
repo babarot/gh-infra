@@ -48,7 +48,7 @@ spec:
 
 - `code_scanning_default_setup: true` with `actions.enabled: false` fails `validate`.
 - If `actions.enabled` is omitted, `code_scanning_default_setup: true` succeeds only when Actions is already enabled on GitHub.
-- When the same plan enables Actions, `apply` enables Actions first.
+- When the same plan enables Actions, `apply` enables Actions first, and sends `code_scanning_default_setup: false` before it.
 
 `private_vulnerability_reporting` has no dependency on the other fields and can be toggled independently.
 
@@ -126,15 +126,24 @@ spec:
 
 Requires GitHub Actions: see [Field dependencies](#field-dependencies) above. GitHub starts a CodeQL Setup workflow run when it is enabled. An empty repository can have it enabled too; GitHub detects the languages after the first push. The query suite, languages and runner are left as GitHub sets them.
 
-Code scanning is free on public repositories. On a private or internal repository it needs [GitHub Code Security](https://docs.github.com/en/code-security/code-scanning/introduction-to-code-scanning/about-code-scanning), a paid product on GitHub Team and GitHub Enterprise Cloud.
+Code scanning is free on public repositories. On a private or internal repository it needs [GitHub Code Security](https://docs.github.com/en/code-security/code-scanning/introduction-to-code-scanning/about-code-scanning), a paid product on GitHub Team and GitHub Enterprise Cloud, enabled on that repository. gh-infra does not enable GitHub Code Security.
 
-GitHub answers 403 both where it does not offer code scanning and to a token that does not administer the repository:
+Enabling default setup on a repository that runs CodeQL from a workflow (advanced setup) disables that workflow, as the GitHub UI does, and GitHub then rejects CodeQL results from advanced setup. Disabling default setup later does not enable the workflow again. Check for a CodeQL workflow before enabling the field, above all in the `defaults` of a RepositorySet.
 
-- **Not offered** (a repository that is not public, read by an admin): default setup is off. `plan` shows no change for `false`, and fails for `true`. `import` leaves the field out, and `import --into` keeps `false` and removes `true` (in a RepositorySet entry whose defaults enable it, it sets it to `false`).
+GitHub answers 403 where it does not offer code scanning, on an archived repository, and to a token that does not administer the repository:
+
+- **Not offered** (a repository that is not public, without GitHub Code Security enabled on it, read by an admin): default setup is off. `plan` shows no change for `false`, and fails for `true`. `import` leaves the field out, and `import --into` keeps `false` and removes `true` (in a RepositorySet entry whose defaults enable it, it sets it to `false`).
 - **Not readable** (read without admin access, or a 403 on a public repository): `plan` reports that the setting cannot be read and leaves the repository out. `import` leaves the field out, and `import --into` keeps the manifest's value and warns that it could not be read.
 
 GitHub keeps the setting where it does not offer code scanning, without showing it, and brings it back once the repository is public. So `plan` fails when the manifest sets the field, either value, while the same plan makes such a repository public: apply the visibility change first, then set it. Making a public repository private or internal can take code scanning away, depending on GitHub Code Security, which `plan` cannot see, so `plan` fails when the same plan enables the setting or keeps it enabled. Disabling it in the same plan works, as `apply` sends it before the visibility change.
 
-While Actions is disabled, GitHub reports default setup as not configured whatever it is set to, and brings the setting back once Actions is enabled. So `plan` fails for `code_scanning_default_setup: false` while the same plan enables Actions: leave the field out for that plan, then set it.
+While Actions is disabled, GitHub reports default setup as not configured whatever it is set to, and brings the setting back once Actions is enabled. A disable sent while Actions is disabled is saved. So when the same plan enables Actions, `plan` shows `code_scanning_default_setup: false` as a change whatever GitHub reports, and `apply` sends it before enabling Actions.
 
-For a repository that is not public and that the run creates, `plan` notes that enabling default setup fails if GitHub does not offer code scanning there, and that `false` is not sent, so if the owner's security configuration turns it on, the next plan shows it.
+GitHub keeps the setting on an archived repository, without showing it, and brings it back once the repository is unarchived. So:
+
+- `false` on a repository that stays archived plans nothing.
+- `true` fails the plan that archives the repository: set the field to `false`, or leave it out.
+- On a repository that is archived already, `true`, and either value while the plan unarchives it, leave that repository out of the plan with an error, as other changes to an archived repository do. Unarchive the repository first, then set the field.
+- `import` leaves the field out, and `import --into` keeps the manifest's value and warns that it could not be read.
+
+For a repository that is not public and that the run creates, `plan` notes that enabling default setup fails unless GitHub Code Security is enabled on it, and that `false` is not sent, so if the owner's security configuration turns it on, the next plan shows it.

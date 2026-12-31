@@ -312,12 +312,11 @@ func TestPlanSecretScanningRejected(t *testing.T) {
 }
 
 // Plan rejects what GitHub would refuse, and what it would not show. Where it
-// does not offer code scanning (a private repository whose owner lacks
-// GitHub Code Security), it answers 403 to an admin for a read and for any
+// does not offer code scanning (a private repository without GitHub Code
+// Security enabled on it), it answers 403 to an admin for a read and for any
 // write, a disable too, and brings back the setting once the repository is
-// public. It refuses an enable while Actions is disabled, and reports default
-// setup as not configured then, bringing the setting back once Actions is
-// enabled.
+// public. It refuses an enable while Actions is disabled. It answers 403 on
+// an archived repository too, so the plan that archives one cannot enable it.
 func TestPlanCodeScanningRejected(t *testing.T) {
 	notOffered := func(s *fakeState) { s.Repo.Visibility, s.NoCodeScanning = "private", true }
 	actionsOff := func(s *fakeState) { s.Actions.Enabled = false }
@@ -330,7 +329,7 @@ func TestPlanCodeScanningRejected(t *testing.T) {
 		wantErr string
 	}{
 		{name: "not offered", state: notOffered, spec: manifest.RepositorySpec{Security: setup(true)},
-			wantErr: "security.code_scanning_default_setup: GitHub does not offer code scanning on o/r (a private repository needs GitHub Code Security"},
+			wantErr: "security.code_scanning_default_setup: GitHub does not offer code scanning on o/r (GitHub Code Security has to be enabled on the repository, which is not public; gh-infra does not enable it)"},
 		{name: "not offered, disabled", state: notOffered, spec: manifest.RepositorySpec{Security: setup(false)}},
 		{name: "not offered while private, made public", state: notOffered,
 			spec:    manifest.RepositorySpec{Visibility: manifest.Ptr("public"), Security: setup(true)},
@@ -350,9 +349,11 @@ func TestPlanCodeScanningRejected(t *testing.T) {
 		{name: "Actions disabled on a new repository", missing: true,
 			spec:    manifest.RepositorySpec{Visibility: manifest.Ptr("public"), Actions: &manifest.Actions{Enabled: manifest.Ptr(false)}, Security: setup(true)},
 			wantErr: "security.code_scanning_default_setup: true requires GitHub Actions to be enabled"},
-		{name: "disabled while Actions is enabled by the plan", state: actionsOff,
-			spec:    manifest.RepositorySpec{Actions: &manifest.Actions{Enabled: manifest.Ptr(true)}, Security: setup(false)},
-			wantErr: "security.code_scanning_default_setup: GitHub does not report whether default setup is configured on o/r while Actions is disabled (leave security.code_scanning_default_setup out while the plan enables Actions"},
+		{name: "on, archived by the plan", spec: manifest.RepositorySpec{Archived: manifest.Ptr(true), Security: setup(true)},
+			wantErr: "security.code_scanning_default_setup: GitHub does not report default setup on an archived repository, so the plan that archives o/r cannot enable it (set security.code_scanning_default_setup to false, or leave it out)"},
+		{name: "on, archived when created", missing: true,
+			spec:    manifest.RepositorySpec{Visibility: manifest.Ptr("public"), Archived: manifest.Ptr(true), Security: setup(true)},
+			wantErr: "the plan that archives o/r cannot enable it"},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			fake := newMissingFakeGitHub("o", "r", nil)
@@ -374,6 +375,62 @@ func TestPlanCodeScanningRejected(t *testing.T) {
 			}
 			if err == nil || !strings.Contains(err.Error(), tt.wantErr) {
 				t.Errorf("plan error = %v, want %q", err, tt.wantErr)
+			}
+		})
+	}
+}
+
+// GitHub answers 403 on an archived repository, an admin too, and keeps the
+// setting. So true on one that stays archived, and either value with the
+// unarchive, are reported and the repository left out of the plan, not
+// failing the run; false on one that stays archived plans nothing.
+func TestPlanCodeScanningArchived(t *testing.T) {
+	setup := func(v bool) *manifest.Security { return &manifest.Security{CodeScanningDefaultSetup: manifest.Ptr(v)} }
+	for _, tt := range []struct {
+		name    string
+		spec    manifest.RepositorySpec
+		wantErr string // the repository is left out with this error
+	}{
+		{name: "on", spec: manifest.RepositorySpec{Security: setup(true)},
+			wantErr: "security.code_scanning_default_setup: GitHub does not report default setup while the repository is archived (unarchive the repository first, then set it; or set it to false, or leave it out)"},
+		{name: "on, archived: true", spec: manifest.RepositorySpec{Archived: manifest.Ptr(true), Security: setup(true)},
+			wantErr: "unarchive the repository first"},
+		{name: "on, unarchived", spec: manifest.RepositorySpec{Archived: manifest.Ptr(false), Security: setup(true)},
+			wantErr: "security.code_scanning_default_setup: GitHub does not report default setup while the repository is archived, so it cannot be planned with the unarchive (leave security.code_scanning_default_setup out until archived: false is applied, then set it)"},
+		{name: "off, unarchived", spec: manifest.RepositorySpec{Archived: manifest.Ptr(false), Security: setup(false)},
+			wantErr: "cannot be planned with the unarchive"},
+		{name: "off", spec: manifest.RepositorySpec{Security: setup(false)}},
+		{name: "off, private without Code Security", spec: manifest.RepositorySpec{Security: setup(false)}},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			s := propState()
+			s.Repo.Archived = true
+			if strings.Contains(tt.name, "private") {
+				s.Repo.Visibility, s.NoCodeScanning = "private", true
+			}
+			fake := newFakeGitHub("o", "r", s)
+			p := NewProcessor(fake, manifest.NewResolver(fake))
+			repo := &manifest.Repository{Metadata: manifest.RepositoryMetadata{Owner: "o", Name: "r"}, Spec: tt.spec}
+			// Left out, not failing the run: other repositories are still planned.
+			changes, targets, err := p.Plan(context.Background(), []*manifest.Repository{repo}, PlanOptions{}, nil)
+			if err != nil || len(changes) > 0 {
+				t.Fatalf("plan = %s, %v; want no changes and no error", formatChanges(changes), err)
+			}
+			if tt.wantErr == "" {
+				if len(targets) != 1 {
+					t.Errorf("repository left out of the plan")
+				}
+				return
+			}
+			if len(targets) != 0 {
+				t.Errorf("repository planned, want it left out")
+			}
+			cur, err := p.FetchRepository(context.Background(), "o", "r", repo, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := archivedCodeScanningError(repo, cur); err == nil || !strings.Contains(err.Error(), tt.wantErr) {
+				t.Errorf("err = %v, want %q", err, tt.wantErr)
 			}
 		})
 	}

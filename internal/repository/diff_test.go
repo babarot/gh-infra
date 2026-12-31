@@ -2850,6 +2850,28 @@ func TestDiff_ArchivedOrder(t *testing.T) {
 	}
 }
 
+// GitHub hides CodeQL default setup while Actions is disabled and saves a
+// disable then: a disable goes before the plan enables Actions, and an
+// enable after it, as GitHub refuses that while Actions is disabled.
+func TestDiff_CodeScanningAroundActions(t *testing.T) {
+	desired := func(setup bool) *manifest.Repository {
+		return &manifest.Repository{
+			Metadata: manifest.RepositoryMetadata{Owner: "o", Name: "r"},
+			Spec: manifest.RepositorySpec{
+				Actions:  &manifest.Actions{Enabled: manifest.Ptr(true)},
+				Security: &manifest.Security{CodeScanningDefaultSetup: manifest.Ptr(setup)},
+			},
+		}
+	}
+	current := &CurrentState{Visibility: manifest.VisibilityPublic, Security: CurrentSecurity{CodeScanningDefaultSetup: manifest.Ptr(false), ActionsDisabled: true}}
+	if got := fields(Diff(context.Background(), desired(false), current)); !slices.Equal(got, []string{"security", "actions"}) {
+		t.Errorf("disable: changes = %v, want security before actions", got)
+	}
+	if got := fields(Diff(context.Background(), desired(true), current)); !slices.Equal(got, []string{"actions", "security"}) {
+		t.Errorf("enable: changes = %v, want actions before security", got)
+	}
+}
+
 func fields(changes []Change) []string {
 	var out []string
 	for _, c := range changes {

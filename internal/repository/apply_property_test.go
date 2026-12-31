@@ -166,6 +166,29 @@ func TestApplyProperties(t *testing.T) {
 		{name: "code scanning default setup off while Actions is disabled", noPlan: true, state: func(s *fakeState) {
 			s.Actions.Enabled = false
 		}, spec: manifest.RepositorySpec{Security: &manifest.Security{CodeScanningDefaultSetup: bptr(false)}}},
+		// GitHub hides the setting while Actions is disabled and saves a
+		// disable then: the disable is planned and sent before Actions is
+		// enabled.
+		{name: "code scanning default setup turned off, Actions enabled", state: func(s *fakeState) {
+			s.Actions.Enabled = false
+		}, spec: manifest.RepositorySpec{
+			Actions:  &manifest.Actions{Enabled: bptr(true)},
+			Security: &manifest.Security{CodeScanningDefaultSetup: bptr(false)},
+		}},
+		{name: "code scanning default setup off, Actions enabled", state: func(s *fakeState) {
+			s.Actions.Enabled, s.CodeScanningDefaultSetup = false, false
+		}, spec: manifest.RepositorySpec{
+			Actions:  &manifest.Actions{Enabled: bptr(true)},
+			Security: &manifest.Security{CodeScanningDefaultSetup: bptr(false)},
+		}},
+		// GitHub does not report it on an archived repository, so it is
+		// turned off before the archive, and false plans nothing after.
+		{name: "code scanning default setup turned off, archived", spec: manifest.RepositorySpec{
+			Archived: bptr(true), Security: &manifest.Security{CodeScanningDefaultSetup: bptr(false)},
+		}},
+		{name: "code scanning default setup off on an archived repository", noPlan: true, state: func(s *fakeState) {
+			s.Repo.Archived = true
+		}, spec: manifest.RepositorySpec{Security: &manifest.Security{CodeScanningDefaultSetup: bptr(false)}}},
 		// Turned off before the visibility change, where GitHub would refuse
 		// even a disable.
 		{name: "code scanning default setup turned off, made private", state: func(s *fakeState) {

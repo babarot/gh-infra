@@ -44,6 +44,8 @@ An archived repository refuses every other change, so `apply` unarchives before 
 
 To change a repository that is already archived, set `archived: false` in the same manifest; it is unarchived first. gh-infra does not change an archived repository otherwise, with its settings or with FileSets: `plan` reports the repository as an error, leaves it out of the plan, and exits with `1`; the other repositories are still planned and applied. GitHub makes an archived repository read-only, and while a few of its APIs (such as secrets and topics) still accept writes, gh-infra does not rely on them.
 
+GitHub does not report `security.code_scanning_default_setup` while a repository is archived, so set it only once `archived: false` is applied (see [Code Scanning Default Setup](../security/#code-scanning-default-setup)).
+
 ## Features
 
 Toggle repository features on or off:

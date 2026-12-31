@@ -15,6 +15,7 @@ spec:
 - `archived`: reversible; set `false` to unarchive
 - apply unarchives first and archives last (after the repo's other changes and its FileSets in the same run); if any of those fail, it does not archive and reports the archive as not applied
 - gh-infra never changes an already archived repo except to unarchive it (even where GitHub would accept the write, e.g. secrets, topics): such changes fail that repo at plan (`repository is archived (read-only) ...`), like a fetch failure: left out, others proceed, exit 1. Set `archived: false` to change it. FileSet changes to it fail it the same way
+- `security.code_scanning_default_setup` is not reported on an archived repo: setting it with `archived: false` fails that repo too; set it after the unarchive is applied (see `security.md`)
 - `topics`: full list, not additive merge. Omitted leaves current topics unchanged; `[]` removes all. At most 20, each 1 to 50 letters, digits or hyphens, not starting with a hyphen (else validation fails); uppercase is read as lowercase, duplicates are dropped
 
 ## Creating a Repository

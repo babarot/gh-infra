@@ -274,6 +274,27 @@ func TestImportCodeScanningNotOffered(t *testing.T) {
 	}
 }
 
+// GitHub answers 403 on an archived repository, to an admin too, and on a
+// public one: default setup is unread, not off, and the export leaves it out.
+func TestImportCodeScanningArchived(t *testing.T) {
+	for _, visibility := range []string{"public", "private"} {
+		t.Run(visibility, func(t *testing.T) {
+			s := propEnvState()
+			s.Repo.Archived, s.Repo.Visibility = true, visibility
+			current, err := NewProcessor(newFakeGitHub("o", "r", s), nil).FetchRepository(context.Background(), "o", "r", nil, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := slices.Sorted(maps.Keys(current.Unread)); !slices.Equal(got, []string{"security.code_scanning_default_setup"}) {
+				t.Errorf("unread %v, want only security.code_scanning_default_setup", got)
+			}
+			if sec := ToManifest(context.Background(), current, nil).Spec.Security; sec != nil && sec.CodeScanningDefaultSetup != nil {
+				t.Errorf("exported code scanning default setup %v, want none", *sec.CodeScanningDefaultSetup)
+			}
+		})
+	}
+}
+
 // environment returns the environment name of spec, or a zero one.
 func environment(s manifest.RepositorySpec, name string) manifest.Environment {
 	for _, e := range s.Environments {

@@ -757,6 +757,8 @@ func (f *fakeGitHub) api(body []byte, args []string) ([]byte, bool, error) {
 //   - 403 to a token that is not an admin's, and where GitHub does not offer
 //     code scanning, for a GET and for any PATCH, a disable too. The setting
 //     is kept, and reported again once the repository is public.
+//   - 403 with the same message on an archived repository, public too. The
+//     setting is kept, and reported again once it is unarchived.
 //   - While Actions is disabled, a GET reports not-configured whatever the
 //     setting is, an enable is refused with 422, and a disable is saved.
 //   - An enable answers 202 with the CodeQL Setup run, also when default
@@ -765,7 +767,7 @@ func (f *fakeGitHub) apiCodeScanningDefaultSetup(method string, body []byte) ([]
 	if f.s.NotAdmin {
 		return nil, false, fakeStatus(gh.ErrForbidden, "You are not authorized to read code scanning default setup.")
 	}
-	if f.s.Repo.Visibility != "public" && f.s.NoCodeScanning {
+	if f.s.Repo.Archived || f.s.Repo.Visibility != "public" && f.s.NoCodeScanning {
 		return nil, false, fakeStatus(gh.ErrForbidden, "Code scanning is not enabled for this repository. Please enable code scanning in the repository settings.")
 	}
 	switch method {

@@ -370,7 +370,7 @@ func (p *Processor) FetchRepository(ctx context.Context, owner, name string, des
 	if want(manifest.RepositorySpec.ManagesCodeScanningDefaultSetup) {
 		g.Go(fetchSetting("code scanning default setup", []string{"security.code_scanning_default_setup"}, func() error {
 			var err error
-			codeScanning, actionsDisabled, err = p.fetchCodeScanningDefaultSetup(ctx, owner, name, repo.Visibility, strict, administers)
+			codeScanning, actionsDisabled, err = p.fetchCodeScanningDefaultSetup(ctx, owner, name, repo.Visibility, repo.Archived, strict, administers)
 			return err
 		}))
 	}
@@ -874,25 +874,30 @@ var errCodeScanningUnreadable = errors.New("cannot read code scanning default se
 
 // fetchCodeScanningDefaultSetup returns whether CodeQL default setup is
 // configured on the repository, nil when GitHub does not offer code scanning
-// there, and, for plan (withActions) when it is not configured, whether
+// there or the repository is archived, and, for plan (withActions) when it is not configured, whether
 // GitHub Actions is disabled.
 //
-// GitHub answers 403 both where it does not offer code scanning (a
-// repository that is not public, without GitHub Code Security) and to a
-// token that does not administer the repository, so a 403 is not offered
-// only on a repository that is not public, for a token that administers it
-// (administers). While Actions is disabled, GitHub reports default setup as
-// not configured even when it is: enabling Actions brings it back (seen
-// 2026-12, a public repository of a user).
-func (p *Processor) fetchCodeScanningDefaultSetup(ctx context.Context, owner, name, visibility string, withActions bool, administers func() (bool, error)) (setup *bool, actionsDisabled bool, err error) {
+// GitHub answers 403 where it does not offer code scanning (a repository
+// that is not public, without GitHub Code Security enabled on it), on an
+// archived repository, public too, and to a token that does not administer
+// the repository. So a 403 means something only for a token that
+// administers it (administers): on an archived repository the setting is
+// unknown (nil for plan, which checks current.Archived; unreadable for
+// import), and on one that is not public it is not offered. GitHub keeps the
+// setting while the repository is archived. While Actions is disabled,
+// GitHub reports default setup as not configured even when it is: enabling
+// Actions brings it back (seen 2026-12, a public repository of a user).
+func (p *Processor) fetchCodeScanningDefaultSetup(ctx context.Context, owner, name, visibility string, archived, withActions bool, administers func() (bool, error)) (setup *bool, actionsDisabled bool, err error) {
 	out, err := p.runner.Run(ctx, "api", fmt.Sprintf("repos/%s/%s/code-scanning/default-setup", owner, name))
-	if errors.Is(err, gh.ErrForbidden) && visibility != manifest.VisibilityPublic {
+	if errors.Is(err, gh.ErrForbidden) && (archived || visibility != manifest.VisibilityPublic) {
 		admin, aerr := administers()
 		switch {
 		case aerr != nil:
 			return nil, false, aerr
 		case !admin:
 			return nil, false, err
+		case archived && !withActions:
+			return nil, false, fmt.Errorf("%w: the repository is archived", errCodeScanningUnreadable)
 		}
 		return nil, false, nil
 	}
