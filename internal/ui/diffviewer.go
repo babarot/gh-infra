@@ -14,6 +14,7 @@ import (
 // Diff text is generated at render time; Tab cycles the selected action.
 type DiffEntry struct {
 	Path           string   // display path for the initial action
+	From           string   // old path of a moved file; Path is the new one
 	RepoPath       string   // repo-relative path
 	Target         string   // repo full name, e.g. "owner/repo"
 	Icon           string   // "+", "~", "-", "⚠"
@@ -228,7 +229,7 @@ func (m *diffViewModel) calcListWidth() int {
 	maxLen := 0
 	for _, e := range m.entries {
 		// File entry width
-		if w := len(e.DisplayPath()) + overhead; w > maxLen {
+		if w := len(e.listLabel()) + overhead; w > maxLen {
 			maxLen = w
 		}
 		// Repo header width: "  owner/repo"
@@ -262,10 +263,11 @@ func (m *diffViewModel) buildRightPane(entry DiffEntry, width int) []string {
 
 	lines := []string{
 		Dim.Render("Action: " + renderAction(entry.Action, entry.DefaultAction)),
-		Dim.Render("Target: " + entry.DisplayPath()),
-		dividerMarker,
-		"",
 	}
+	if entry.From != "" {
+		lines = append(lines, Dim.Render("From:   "+entry.From))
+	}
+	lines = append(lines, Dim.Render("Target: "+entry.DisplayPath()), dividerMarker, "")
 
 	if entry.effectiveAction() == "skip" {
 		lines[0] = Dim.Render("Action: skip (will not be applied)")
@@ -279,6 +281,9 @@ func (m *diffViewModel) buildRightPane(entry DiffEntry, width int) []string {
 
 	// Show unified diff
 	diff := GenerateDiff(entry.Current, entry.Desired, entry.DisplayPath())
+	if diff == "" && entry.From != "" {
+		return append(lines, Dim.Render("(moved, content unchanged)"))
+	}
 	raw := strings.Split(diff, "\n")
 	if len(raw) > 0 && raw[len(raw)-1] == "" {
 		raw = raw[:len(raw)-1]
@@ -298,7 +303,7 @@ func (m *diffViewModel) buildListItems() []listItem {
 		}
 
 		labelWidth := m.listWidth - 8 // "  ▸ ~ " prefix + margin
-		label := truncate(e.DisplayPath(), labelWidth)
+		label := truncate(e.listLabel(), labelWidth)
 		var line string
 		if e.effectiveAction() == "skip" {
 			if i == m.cursor {
@@ -348,6 +353,16 @@ func (e DiffEntry) DisplayPath() string {
 		}
 	}
 	return e.Path
+}
+
+// listLabel names the entry where there is room for one path only: the file
+// list and the confirm prompt. A move goes by its new path there; the right
+// pane shows the old one.
+func (e DiffEntry) listLabel() string {
+	if e.From != "" {
+		return e.DisplayPath() + " (moved)"
+	}
+	return e.DisplayPath()
 }
 
 func renderAction(action, defaultAction string) string {

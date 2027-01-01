@@ -113,11 +113,14 @@ Press `d` to open a full-screen diff viewer before deciding:
 
 Each file defaults to **apply**. Use `Tab` to toggle a file to **skip** if you want to exclude it from the current run. Skipped files are shown dimmed in the viewer. The YAML manifest is not modified — this is a runtime-only decision.
 
-When you return to the confirmation prompt, any skipped files are shown as a summary:
+A file [moved with `moved_from`](../../resources/file/reconcile/#moving-a-file) is one entry, listed by its new path with `(moved)`; the right pane shows the old path and what changes in the content. Skipping it skips the whole move: the file stays at its old path.
+
+When you return to the confirmation prompt, any skipped files are listed above it:
 
 ```
-  Skipped files (this run only):
-    go.mod
+  Non-default actions:
+    go.mod -> skip
+    .github/workflows/shared-ci.yml (moved) -> skip
 
 > Apply 13 changes to 3 repositories?  y yes   n no   d diff
 ```

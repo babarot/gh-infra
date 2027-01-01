@@ -115,7 +115,8 @@ func runApply(ctx context.Context, paths []string, opts applyCommandOptions) err
 
 	// Confirm
 	if !opts.AutoApprove {
-		diffEntries := buildDiffEntries(result.FileChanges)
+		shown := shownChanges(result.FileChanges)
+		diffEntries := buildDiffEntries(shown)
 		confirmed, err := p.ConfirmWithDiff(result.ConfirmTitle(), diffEntries)
 		// Ctrl+C at the prompt interrupts the run (ctx) without an error.
 		if interrupted(ctx, err) {
@@ -128,7 +129,7 @@ func runApply(ctx context.Context, paths []string, opts applyCommandOptions) err
 			p.Message("Apply canceled.")
 			return nil
 		}
-		applySkipSelections(result.FileChanges, diffEntries)
+		applySkipSelections(result.FileChanges, shown, diffEntries)
 	}
 
 	outcome, err := infra.Apply(ctx, result, infra.ApplyOptions{
@@ -152,39 +153,46 @@ func runApply(ctx context.Context, paths []string, opts applyCommandOptions) err
 	return result.FailedTargetsError()
 }
 
-// applySkipSelections writes skip selections from the diff viewer back
-// to fileChanges, setting skipped entries to ChangeNoOp so they are not applied.
-func applySkipSelections(changes []fileset.Change, entries []ui.DiffEntry) {
-	type key struct{ target, path string }
-	skipped := make(map[key]bool, len(entries))
-	for _, e := range entries {
-		if e.Action == "skip" {
-			skipped[key{e.Target, e.Path}] = true
+// shownChanges returns the changes the diff viewer lists: as the plan shows
+// them, so a move is one change.
+func shownChanges(changes []fileset.Change) []fileset.Change {
+	var shown []fileset.Change
+	for _, c := range fileset.ForDisplay(changes) {
+		if c.Type != fileset.ChangeNoOp {
+			shown = append(shown, c)
 		}
 	}
-	for i := range changes {
-		if skipped[key{changes[i].Target, changes[i].Path}] {
-			changes[i].Type = fileset.ChangeNoOp
+	return shown
+}
+
+// applySkipSelections writes skip selections from the diff viewer back to
+// changes, so that what was skipped is not applied. entries are what
+// buildDiffEntries returned for shown.
+func applySkipSelections(changes, shown []fileset.Change, entries []ui.DiffEntry) {
+	for i, e := range entries {
+		if e.Action == "skip" {
+			fileset.Skip(changes, shown[i])
 		}
 	}
 }
 
-func buildDiffEntries(changes []fileset.Change) []ui.DiffEntry {
-	var entries []ui.DiffEntry
-	for _, c := range changes {
+// buildDiffEntries returns the diff viewer's entry for each of shown, in the
+// same order.
+func buildDiffEntries(shown []fileset.Change) []ui.DiffEntry {
+	entries := make([]ui.DiffEntry, 0, len(shown))
+	for _, c := range shown {
 		var icon string
 		switch c.Type {
 		case fileset.ChangeCreate:
 			icon = ui.IconAdd
-		case fileset.ChangeUpdate:
+		case fileset.ChangeUpdate, fileset.ChangeMove:
 			icon = ui.IconChange
 		case fileset.ChangeDelete:
 			icon = ui.IconRemove
-		default:
-			continue
 		}
 		entries = append(entries, ui.DiffEntry{
 			Path:           c.Path,
+			From:           c.From,
 			Target:         c.Target,
 			Icon:           icon,
 			Current:        c.Current,

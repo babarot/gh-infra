@@ -1,6 +1,7 @@
 package ui
 
 import (
+	"strings"
 	"testing"
 
 	tea "charm.land/bubbletea/v2"
@@ -70,5 +71,18 @@ func TestConfirmModels_CtrlCInterrupts(t *testing.T) {
 				t.Errorf("%s, %s: confirmed, want not", kind, tt.name)
 			}
 		}
+	}
+}
+
+// The prompt names a skipped move as the diff viewer's list does.
+func TestConfirmDiff_SkippedMove(t *testing.T) {
+	DisableStyles()
+	m := newConfirmDiffModel("Apply?", []DiffEntry{
+		{Path: "new.yml", From: "old.yml", Action: "skip", DefaultAction: "apply"},
+		{Path: "a.yml", Action: "skip", DefaultAction: "apply"},
+	})
+	want := "    new.yml (moved) -> skip\n    a.yml -> skip\n"
+	if got := m.View().Content; !strings.Contains(got, want) {
+		t.Errorf("prompt = %q, want it to contain %q", got, want)
 	}
 }

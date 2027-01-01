@@ -229,3 +229,38 @@ func TestForDisplay(t *testing.T) {
 		})
 	}
 }
+
+// Skip leaves out what one shown change stands for: a move whole, and
+// nothing of another entry.
+func TestSkip(t *testing.T) {
+	files := []manifest.FileEntry{{Path: "ci.yml", Content: "a"}, {Path: newCI, Content: "ci", MovedFrom: oldCI}}
+	for _, tt := range []struct {
+		name  string
+		exist map[string]string
+		want  []string // the changes left after skipping each shown change alone
+	}{
+		{"move", map[string]string{oldCI: "ci"}, []string{
+			"noop ci.yml\ncreate " + newCI + "\ndelete " + oldCI,
+			"create ci.yml\nnoop " + newCI + "\nnoop " + oldCI,
+		}},
+		{"new path exists", map[string]string{oldCI: "ci", newCI: "stale"}, []string{
+			"noop ci.yml\nupdate " + newCI + "\ndelete " + oldCI,
+			"create ci.yml\nnoop " + newCI + "\ndelete " + oldCI,
+			"create ci.yml\nupdate " + newCI + "\nnoop " + oldCI,
+		}},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			for i, want := range tt.want {
+				changes, _ := planMove(t, files, tt.exist, nil)
+				shown := ForDisplay(changes)
+				if len(shown) != len(tt.want) {
+					t.Fatalf("%d shown changes, want %d", len(shown), len(tt.want))
+				}
+				Skip(changes, shown[i])
+				if got := summary(changes); got != want {
+					t.Errorf("skip %s:\n%s\nwant:\n%s", shown[i].Path, got, want)
+				}
+			}
+		})
+	}
+}
