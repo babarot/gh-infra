@@ -74,7 +74,7 @@ jobs:
           repository: babarot/nur-packages
       - name: Run tagpr
         if: steps.head.outputs.latest == 'true'
-        uses: Songmu/tagpr@047aec4b6c0ce166f52958b5a97f5a3d927fd65b # v1.22.0
+        uses: Songmu/tagpr@73186501bab29a71f1a712b7b2268ee84ba29ed4 # v1.22.1
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         id: run-tagpr
@@ -108,7 +108,7 @@ jobs:
           cache: false
       - name: Install Nix
         # GoReleaser needs nix-hash to publish to babarot/nur-packages
-        uses: cachix/install-nix-action@382a9ed9481c7c1f94f68b72ef105b3417c73877 # v32.1.0
+        uses: cachix/install-nix-action@f0447bf06aa65bf41cbcb8dc59be1676534b620c # v32.1.1
       - name: Run GoReleaser
         uses: goreleaser/goreleaser-action@a4f02ab5355a589de60d917a659ce617ed19b3de # v7.3.0
         with:
