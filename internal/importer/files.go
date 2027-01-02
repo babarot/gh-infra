@@ -30,7 +30,7 @@ func DiffFiles(ctx context.Context, runner gh.Runner, fileSets []*manifest.FileD
 		fs := doc.Resource
 		for repoIdx, repo := range fs.Spec.Repositories {
 			fullName := fs.Metadata.Owner + "/" + repo.Name
-			if opts.FilterRepo != "" && fullName != opts.FilterRepo {
+			if opts.FilterRepo != "" && !manifest.SameRepo(fullName, opts.FilterRepo) {
 				continue
 			}
 

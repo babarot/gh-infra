@@ -98,14 +98,14 @@ func runImportInto(ctx context.Context, args []string, intoPath string, autoAppr
 	if !diff.HasChanges() {
 		if diff.HasWarnings() {
 			diff.Printer().Message("\nNo changes to write. See the warnings above.")
-			return nil
+			return diff.FailedTargetsError()
 		}
-		if diff.Skipped > 0 {
+		if len(diff.FailedTargets) > 0 {
 			diff.Printer().Message("\nNo changes detected. Some repositories were skipped due to errors above.")
 		} else {
 			diff.Printer().Message("\nNo changes detected")
 		}
-		return nil
+		return diff.FailedTargetsError()
 	}
 
 	p := diff.Printer()
@@ -136,7 +136,9 @@ func runImportInto(ctx context.Context, args []string, intoPath string, autoAppr
 	if ctx.Err() != nil {
 		return interruptedExit(ctx)
 	}
-	return nil
+	// The repositories that were left out fail the command, although the
+	// others were written, as for plan and apply.
+	return diff.FailedTargetsError()
 }
 
 // confirmImport asks before writing, applying the file actions chosen in the

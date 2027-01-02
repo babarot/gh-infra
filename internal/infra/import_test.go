@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/babarot/gh-infra/internal/gh"
+	"github.com/babarot/gh-infra/internal/ui"
 )
 
 // labelsForbidden answers as importRunner does, except that the labels of
@@ -39,6 +40,8 @@ func captureOutput(t *testing.T, f func()) (stdout, stderr string) {
 	}
 	oldOut, oldErr := os.Stdout, os.Stderr
 	os.Stdout, os.Stderr = outW, errW
+	// The package printer took the real ones when it was made.
+	defer ui.SetDefaultPrinter(ui.NewStandardPrinter())()
 	outDone, errDone := make(chan struct{}), make(chan struct{})
 	go read(outR, &stdout, outDone)
 	go read(errR, &stderr, errDone)
@@ -105,5 +108,23 @@ func TestImportSelectedFields(t *testing.T) {
 	}
 	if !strings.Contains(stderr, "labels could not be read and are left out") {
 		t.Errorf("no warning about the selected field:\n%s", stderr)
+	}
+}
+
+// A repository named twice, in any case, is fetched and exported once. Two
+// rows of one name would also keep the spinner from ending.
+func TestImport_RepositoryNamedTwice(t *testing.T) {
+	var runErr error
+	stdout, stderr := captureOutput(t, func() {
+		runErr = Import(context.Background(), &importRunner{}, []string{"o/a", "o/b", "o/a", "O/A"}, []string{"description"})
+	})
+	if runErr != nil {
+		t.Fatal(runErr)
+	}
+	if strings.Count(stdout, "kind: Repository") != 2 || strings.Count(stdout, "name: a\n") != 1 || strings.Contains(stdout, "name: A") {
+		t.Errorf("want o/a and o/b once each:\n%s", stdout)
+	}
+	if strings.Count(strings.ToLower(stderr), "o/a...") != 1 || !strings.Contains(stderr, "2 repositories") {
+		t.Errorf("want one row for o/a:\n%s", stderr)
 	}
 }

@@ -23,7 +23,7 @@ Every command follows this skeleton (adapt, don't rearrange):
 7. **`tracker.PrintErrors()`** — renders per-target error blocks. See the table below for the one exception.
 8. **`p.Separator()`** — before body output.
 9. **Body output** — plan table, apply results, YAML dump, or import plan.
-10. **Summary / Message** — `p.Summary(...)` on success; `p.Message(...)` for no-op terminal states. Distinguish "no changes" from "no changes because some targets were skipped" (see below). `apply` prints its body and summary (`Apply interrupted: ...`) after an interrupt too, with a result for every change (ADR-025); the other commands print none, since they changed nothing on GitHub.
+10. **Summary / Message** — `p.Summary(...)` on success, and after failures with a title that says so (`Apply finished with errors: ...`, `Import finished with errors: ...`), never `... complete!`; `p.Message(...)` for no-op terminal states. Distinguish "no changes" from "no changes because some targets were skipped" (see below). `apply` prints its body and summary (`Apply interrupted: ...`) after an interrupt too, with a result for every change (ADR-025); the other commands print none, since they changed nothing on GitHub.
 
 ## Error reporting discipline
 
@@ -66,7 +66,15 @@ if !result.HasChanges {
 }
 ```
 
-`import --into` follows the same pattern via `ImportDiff.Skipped`. If you add a new command that can return "no changes", wire an equivalent counter through its result type.
+`import --into` follows the same pattern via `ImportDiff.FailedTargets`. If you add a new command that can return "no changes", wire an equivalent counter through its result type.
+
+### Exit status after a failed target
+
+A repository left out as a whole fails the command, after the others were handled: `plan`, `apply`, `import` and `import --into` return `failedTargetsError(verb, names)` (`internal/infra/plan.go`), which is printed as `Error: could not <verb> N repositories: ...` with exit status 1. A single setting or file that `import` leaves out with a warning does not fail it (ADR-018, point 3). Declining the confirmation exits 0, and an interrupt wins over both (130 or 143).
+
+### stdout that is a document
+
+When stdout is read by a program (the YAML of `import`, `plan` and `apply` with `-o json`, `plan -o markdown`), nothing else may go there. Without a terminal `tracker.Error` prints a line on stdout through `ui.DefaultPrinter`, so such a command replaces that printer with `ui.SetDefaultPrinter` before `startRefresh`. `import` discards its stdout but keeps `os.Stderr` as its stderr: the spinner looks for its terminal there, and `PrintErrors` writes there. `import --into` prints a plan for people, as `plan` does, and keeps the default printer.
 
 ## Path display
 
@@ -98,7 +106,7 @@ it.
 | `p.Message(msg)` | stdout | Terminal no-op messages ("No changes. ...") |
 | `p.Summary(msg)` | stderr | Final completion line ("Plan: ...", "Apply complete! ...") |
 | `p.Warning(name, detail)` | stderr | Single-line yellow warning. Use only outside the spinner window. |
-| `p.Error(name, detail)` | stdout | Single-line red error. Rarely used directly — prefer the tracker path. |
+| `p.Error(name, detail)` | stdout | Single-line red error. Rarely used directly — prefer the tracker path, which calls it without a terminal (not in `import`, see "stdout that is a document"). |
 | `p.ErrorReport(name, detail)` | stderr | Multi-line per-target error block with soft word-wrap. Invoked by `tracker.PrintErrors`. |
 
 ## Checklist when touching these commands

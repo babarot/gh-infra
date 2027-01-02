@@ -63,3 +63,47 @@ func TestDiff_CanceledWhileFetchingFiles(t *testing.T) {
 		t.Fatalf("err = %v, want context.Canceled", err)
 	}
 }
+
+// removeRunner deletes the manifest during the fetch, so that it cannot be
+// read when the diff is made.
+type removeRunner struct {
+	cancelOnFileRunner
+	path string
+}
+
+func (r removeRunner) Run(ctx context.Context, args ...string) ([]byte, error) {
+	_ = os.Remove(r.path)
+	return r.cancelOnFileRunner.Run(ctx, args...)
+}
+
+// reportTracker records which targets were reported as failed, and how.
+type reportTracker struct {
+	noopRefreshTracker
+	errors, fails []string
+}
+
+func (r *reportTracker) Error(name string, _ error) { r.errors = append(r.errors, name) }
+func (r *reportTracker) Fail(name string)           { r.fails = append(r.fails, name) }
+
+// An error that stops the import is returned, and the command prints it: the
+// tracker must not print it too.
+func TestDiff_ReturnedErrorIsNotReportedTwice(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "m.yaml")
+	doc := "apiVersion: gh-infra/v1\nkind: Repository\nmetadata: {owner: o, name: r}\nspec: {description: local}\n"
+	if err := os.WriteFile(path, []byte(doc), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	parsed := parseDir(t, path)
+	tracker := &reportTracker{}
+	_, err := Diff(context.Background(), DiffOptions{
+		Targets: []TargetMatches{{Target: Target{Owner: "o", Name: "r"}, Matches: FindMatches(parsed, "o/r")}},
+		Runner:  removeRunner{cancelOnFileRunner{cancel: func() {}}, path},
+		Tracker: tracker,
+	})
+	if !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("err = %v, want that the manifest cannot be read", err)
+	}
+	if len(tracker.errors) != 0 || strings.Join(tracker.fails, ",") != "o/r" {
+		t.Errorf("tracker got errors for %v and fails for %v; want only a fail for o/r", tracker.errors, tracker.fails)
+	}
+}

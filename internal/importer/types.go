@@ -25,6 +25,9 @@ func (t Target) FullName() string {
 // Repositories and RepositorySets are separated because their YAML write-back
 // paths differ ($.spec vs $.repositories[N].spec).
 type Matches struct {
+	// Target is the repository as the first match spells it (a Repository
+	// or RepositorySet before a FileSet).
+	Target         Target
 	Repositories   []*manifest.RepositoryDocument
 	RepositorySets []*manifest.RepositoryDocument
 	FileSets       []*manifest.FileDocument

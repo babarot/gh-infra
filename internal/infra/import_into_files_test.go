@@ -161,7 +161,7 @@ func TestImportInto_FilesThenPlanHasNoChanges(t *testing.T) {
 					}
 				}
 			})
-			if d, out := importAll(t, runner, "o/a", dir); d.HasChanges() || d.HasWarnings() || d.Skipped > 0 {
+			if d, out := importAll(t, runner, "o/a", dir); d.HasChanges() || d.HasWarnings() || len(d.FailedTargets) > 0 {
 				t.Errorf("a second import finds:\n%s", out)
 			}
 			if after := readTree(t, dir); !maps.Equal(after, written) {

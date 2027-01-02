@@ -162,6 +162,7 @@ jobs:
 ```
 
 - `import --into` only edits the checkout. `--auto-approve` writes each file with its [default action](../../commands/import/#without-a-terminal); review the pull request before merging.
+- When a repository could not be imported, the import step [exits with `1`](../../commands/import/#exit-status) and no pull request is opened, also when the manifests declare a repository that `apply` has not created yet. To open one with what was imported and still see the job fail, add `if: ${{ !cancelled() }}` to the last step.
 - `--into` takes one path; run it once per manifest directory (for example also `--into=./files/`).
 - The pull request is opened with `GH_INFRA_TOKEN`, so it runs the [plan workflow](#plan-on-pull-request). One opened with the workflow's `GITHUB_TOKEN` would not trigger other workflows.
 

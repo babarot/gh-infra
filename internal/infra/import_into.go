@@ -17,8 +17,12 @@ import (
 type ImportDiff struct {
 	Plan    *importer.Result
 	Matched bool // false when no targets matched any manifest resource
-	Skipped int  // number of targets skipped due to fetch/validation errors
 	printer ui.Printer
+
+	// FailedTargets lists the repositories left out as a whole, since they
+	// or a file of theirs could not be read. A setting or file that is only
+	// left as in the manifest is a warning of Plan instead.
+	FailedTargets []string
 
 	shownFiles int // file changes listed in the plan, before any selection
 }
@@ -38,6 +42,12 @@ func (d *ImportDiff) HasChanges() bool {
 		return false
 	}
 	return d.Plan.HasChanges()
+}
+
+// FailedTargetsError returns an error naming the repositories that were left
+// out, or nil if every repository was imported.
+func (d *ImportDiff) FailedTargetsError() error {
+	return failedTargetsError("import", d.FailedTargets)
 }
 
 // HasWarnings reports whether import found repository or file state it
@@ -149,7 +159,8 @@ func (d *ImportDiff) MarkSkips(entries []ui.DiffEntry) {
 // the plan it left alone (skipped by default, by choice, or not writable).
 type ImportWriteResult struct {
 	importer.WriteResult
-	Skipped int
+	Skipped       int
+	FailedTargets int // repositories left out of the import
 }
 
 func (d *ImportDiff) Write() (ImportWriteResult, error) {
@@ -159,7 +170,11 @@ func (d *ImportDiff) Write() (ImportWriteResult, error) {
 	}
 	// Count against the plan as shown: applying a skip turns a change into
 	// a no-op, which would no longer look like a listed file.
-	return ImportWriteResult{WriteResult: written, Skipped: max(d.shownFiles-written.FileChanges, 0)}, nil
+	return ImportWriteResult{
+		WriteResult:   written,
+		Skipped:       max(d.shownFiles-written.FileChanges, 0),
+		FailedTargets: len(d.FailedTargets),
+	}, nil
 }
 
 // Summary is the closing line for the write.
@@ -173,6 +188,13 @@ func (r ImportWriteResult) Summary() string {
 	}
 	if r.Sources > 0 {
 		parts = append(parts, plural(r.Sources, "source file"))
+	}
+	if r.FailedTargets > 0 {
+		msg := importFailedTitle() + " updated " + strings.Join(parts, " and ")
+		if r.Skipped > 0 {
+			msg += fmt.Sprintf(", %s skipped", plural(r.Skipped, "file"))
+		}
+		return msg + fmt.Sprintf(", %s skipped.", repositories(r.FailedTargets))
 	}
 	msg := "Import complete! Updated " + strings.Join(parts, " and ") + "."
 	if r.Skipped > 0 {
@@ -223,7 +245,7 @@ func ImportInto(ctx context.Context, runner gh.Runner, args []string, into strin
 			printer.Warning(tm.Target.FullName(), "not found in manifests, skipping")
 			continue
 		}
-		matched = append(matched, importer.TargetMatches{Target: tm.Target, Matches: matches})
+		matched = append(matched, importer.TargetMatches{Target: matches.Target, Matches: matches})
 	}
 
 	if len(matched) == 0 {
@@ -264,10 +286,10 @@ func ImportInto(ctx context.Context, runner gh.Runner, args []string, into strin
 	}
 
 	result := &ImportDiff{
-		Plan:    plan,
-		Matched: true,
-		Skipped: len(tracker.Errors()),
-		printer: printer,
+		Plan:          plan,
+		Matched:       true,
+		FailedTargets: failedTargets(tracker.Errors()),
+		printer:       printer,
 	}
 	for _, c := range plan.FileChanges {
 		if isListedChange(c) {

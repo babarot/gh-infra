@@ -3,6 +3,10 @@ package infra
 import (
 	"context"
 	"fmt"
+	"io"
+	"os"
+	"slices"
+	"strconv"
 	"strings"
 
 	goyaml "github.com/babarot/go-yaml/v2"
@@ -17,7 +21,8 @@ import (
 
 // Import fetches current state of the given repositories and outputs them as YAML to stdout.
 // All display is handled internally. runner runs every gh call.
-// Canceling ctx stops it with context.Canceled.
+// Canceling ctx stops it with context.Canceled. When repositories could not be
+// imported, the others are still output and the error names those that were not.
 func Import(ctx context.Context, runner gh.Runner, args, fields []string) error {
 	fields, err := validateImportFields(fields)
 	if err != nil {
@@ -50,6 +55,10 @@ func Import(ctx context.Context, runner gh.Runner, args, fields []string) error 
 			FailLabel: names[i],
 		}
 	}
+	// stdout is for the YAML only. Without a terminal the tracker would print
+	// each error there as it happens; PrintErrors reports them on stderr.
+	restore := ui.SetDefaultPrinter(ui.NewStandardPrinterWith(io.Discard, os.Stderr))
+	defer restore()
 	tracker, ctx, stop := startRefresh(ctx, runner, heading, tasks)
 	defer stop()
 
@@ -103,10 +112,11 @@ func Import(ctx context.Context, runner gh.Runner, args, fields []string) error 
 	// Collect YAML docs for successful targets; failures are already reported
 	// by tracker.PrintErrors above.
 	var yamlDocs [][]byte
-	var succeeded, failed int
-	for _, r := range results {
+	var succeeded int
+	var failed []string
+	for i, r := range results {
 		if r.err != nil {
-			failed++
+			failed = append(failed, names[i])
 		} else {
 			yamlDocs = append(yamlDocs, r.data)
 			succeeded++
@@ -123,24 +133,34 @@ func Import(ctx context.Context, runner gh.Runner, args, fields []string) error 
 		fmt.Fprint(out, string(doc))
 	}
 
-	summaryMsg := fmt.Sprintf("Import complete! %s exported", ui.Bold.Render(fmt.Sprintf("%d", succeeded)))
-	if failed > 0 {
-		summaryMsg += fmt.Sprintf(", %s failed", ui.Bold.Render(fmt.Sprintf("%d", failed)))
+	if len(failed) > 0 {
+		p.Summary(fmt.Sprintf("%s %d exported, %d failed.", importFailedTitle(), succeeded, len(failed)))
+	} else {
+		p.Summary(fmt.Sprintf("Import complete! %s exported.", ui.Bold.Render(strconv.Itoa(succeeded))))
 	}
-	summaryMsg += "."
-	p.Summary(summaryMsg)
 	printAPIUsage(p, apiUsage(runner))
 
-	return nil
+	return failedTargetsError("import", failed)
 }
 
-// parseArgs parses owner/repo arguments into targets.
+// importFailedTitle starts the closing line of an import that left
+// repositories out, as apply's does after a failure.
+func importFailedTitle() string { return ui.Red.Render("Import finished with errors:") }
+
+// parseArgs parses owner/repo arguments into targets. A repository named more
+// than once, in any case, is one target, spelled as the first: the spinner
+// needs one row per name to end.
 func parseArgs(args []string) ([]importer.TargetMatches, error) {
 	var targets []importer.TargetMatches
 	for _, arg := range args {
 		parts := strings.SplitN(arg, "/", 2)
 		if len(parts) != 2 || parts[0] == "" || parts[1] == "" {
 			return nil, fmt.Errorf("invalid target: %q (expected owner/repo)", arg)
+		}
+		if slices.ContainsFunc(targets, func(t importer.TargetMatches) bool {
+			return manifest.SameRepo(t.Target.FullName(), arg)
+		}) {
+			continue
 		}
 		targets = append(targets, importer.TargetMatches{
 			Target: importer.Target{Owner: parts[0], Name: parts[1]},
