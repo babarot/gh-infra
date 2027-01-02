@@ -16,9 +16,15 @@ type ExitError struct {
 	Stderr   string
 	Stdout   string // for classifying errors (e.g. GraphQL rate limits); not shown
 	APIError *APIError
+	// TimedOut says that the runner stopped gh, which had not ended within
+	// the time one command may take.
+	TimedOut bool
 }
 
 func (e *ExitError) Error() string {
+	if e.TimedOut {
+		return fmt.Sprintf("no answer from GitHub within %d minutes", int(callTimeout.Minutes()))
+	}
 	if e.APIError != nil {
 		return fmt.Sprintf("%s (HTTP %d)", e.APIError.summary(), e.APIError.Status)
 	}
@@ -65,7 +71,7 @@ var (
 	ErrValidation   = errors.New("gh: validation failed (422)")
 	ErrConflict     = errors.New("gh: conflict (409)")
 	ErrNotInstalled = errors.New("gh: command not found")
-	ErrNotAuthed    = errors.New("gh: not authenticated, run 'gh auth login'")
+	ErrNotAuthed    = errors.New("gh: not authenticated, run 'gh auth login' or set GH_TOKEN")
 )
 
 // IsRepoNotFound reports whether err says the repository does not exist.

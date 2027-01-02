@@ -27,9 +27,28 @@ const (
 	// waited for.
 	outputWaitDelay = 2 * time.Second
 
+	// callTimeout is how long one gh process may run, all of its requests
+	// included. It is long enough to send the largest file GitHub takes
+	// (100 MB) over a slow line; without it, a request that is never answered
+	// would hold its slot forever.
+	callTimeout = 5 * time.Minute
+
+	// maxTimeoutRetries is how many times a command that callTimeout ended is
+	// sent again. It is less than for other lost answers, since each try
+	// takes that long.
+	maxTimeoutRetries = 1
+
+	// exitNotAuthed is gh's exit code when there is no token to use (gh help
+	// exit-codes).
+	exitNotAuthed = 4
+
 	// DefaultConcurrency is how many gh processes run at once by default.
 	DefaultConcurrency = 8
 )
+
+// rateLimitTimeout is callTimeout for gh api rate_limit, which a run can do
+// without. A variable for tests.
+var rateLimitTimeout = 30 * time.Second
 
 // Runner abstracts gh command execution for testability.
 type Runner interface {
@@ -42,7 +61,8 @@ type Runner interface {
 	// success (a create, a delete). body is its stdin, nil for none. When
 	// GitHub's answer is lost or is a 5xx, or a signal ends gh, the error is
 	// ErrOutcomeUnknown. Run and RunWithStdin send a command again after its
-	// answer is lost (ADR-019).
+	// answer is lost (ADR-019); a write that never gets one is
+	// ErrOutcomeUnknown through a WriteWatch (ADR-028).
 	RunOnce(ctx context.Context, body []byte, args ...string) ([]byte, error)
 }
 
@@ -67,6 +87,7 @@ type GHRunner struct {
 	clock      func() time.Time
 	sleep      func(ctx context.Context, d time.Duration) error
 	fetchReset func(ctx context.Context) (time.Time, bool)
+	limit      func(ctx context.Context) (context.Context, context.CancelFunc) // ends one gh process
 }
 
 // NewRunner returns a runner that runs at most DefaultConcurrency gh
@@ -88,6 +109,9 @@ func NewRunnerWithConcurrency(dryRun bool, concurrency int) *GHRunner {
 		clock:      time.Now,
 		sleep:      sleepContext,
 		fetchReset: fetchRateLimitReset,
+		limit: func(ctx context.Context) (context.Context, context.CancelFunc) {
+			return context.WithTimeout(ctx, callTimeout)
+		},
 	}
 }
 
@@ -172,9 +196,14 @@ func (r *GHRunner) runInternal(ctx context.Context, body []byte, args []string, 
 	var waited time.Duration // rate limit waits of this call
 	attempt := 1             // tries that did not end in a rate limit
 	var lost error           // the last try whose answer was lost
+	timeouts := 0            // tries that callTimeout ended
 	for {
 		if err := r.acquireOpen(ctx, &waited); err != nil {
-			return nil, endedAfter(lost, err)
+			err = endedAfter(lost, err)
+			if lost != nil {
+				err = unansweredError{err}
+			}
+			return nil, err
 		}
 		r.usage.call()
 		out, err := r.exec(ctx, body, args, cmdStr)
@@ -198,15 +227,18 @@ func (r *GHRunner) runInternal(ctx context.Context, body []byte, args []string, 
 			if _, ran := errors.AsType[*ExitError](err); !ran {
 				return nil, endedAfter(lost, err)
 			}
-			return nil, unwrapUnrecoverable(err)
+			return nil, unansweredAfter(lost, unwrapUnrecoverable(err))
 		}
 
 		if limited {
 			continue
 		}
 
-		if once && !notSent(err) || !retry.IsRecoverable(err) || !isRetryable(err) || attempt >= int(r.MaxRetries) {
-			return nil, unwrapUnrecoverable(err)
+		if e, ok := errors.AsType[*ExitError](err); ok && e.TimedOut {
+			timeouts++
+		}
+		if timeouts > maxTimeoutRetries || once && !notSent(err) || !retry.IsRecoverable(err) || !isRetryable(err) || attempt >= int(r.MaxRetries) {
+			return nil, unansweredAfter(lost, unwrapUnrecoverable(err))
 		}
 		delay := defaultRetryDelay << (attempt - 1)
 		logger.Warn("retrying", "attempt", attempt+1, "cmd", cmdStr, "err", err, "delay", delay)
@@ -244,7 +276,15 @@ func unwrapUnrecoverable(err error) error {
 func (r *GHRunner) exec(ctx context.Context, body []byte, args []string, cmdStr string) ([]byte, error) {
 	logger.Debug("exec", "cmd", cmdStr)
 
-	cmd := exec.CommandContext(ctx, "gh", args...)
+	callCtx, cancel := r.limit(ctx)
+	defer cancel()
+	cmd := exec.CommandContext(callCtx, "gh", args...)
+	timedOut := false
+	cmd.Cancel = func() error {
+		err := cmd.Process.Kill()
+		timedOut = err == nil && ctx.Err() == nil
+		return err
+	}
 	if body != nil {
 		cmd.Stdin = bytes.NewReader(body)
 	}
@@ -295,14 +335,16 @@ func (r *GHRunner) exec(ctx context.Context, body []byte, args []string, cmdStr 
 
 	logger.Warn("command failed", "cmd", cmdStr, "exit", exitCode, "stderr", truncate(stderr, 500))
 
+	if timedOut {
+		return nil, &ExitError{Cmd: cmdStr, ExitCode: exitCode, TimedOut: true}
+	}
+
 	return nil, buildCommandError(cmdStr, exitCode, stdout, stderr)
 }
 
 func buildCommandError(cmdStr string, exitCode int, stdout, stderr string) error {
-	// Auth failures are emitted as plain stderr text, so detect them before
-	// attempting API error normalization.
-	if strings.Contains(stderr, "not logged in") ||
-		strings.Contains(stderr, "gh auth login") {
+	// Nothing was sent. A token GitHub refuses is a 401 instead.
+	if exitCode == exitNotAuthed {
 		return retry.Unrecoverable(ErrNotAuthed)
 	}
 
@@ -359,16 +401,19 @@ func parseAPIErrorFromStreams(stdout, stderr string) *APIError {
 }
 
 // isRetryable reports whether the same command may succeed a moment later:
-// GitHub answered with a 5xx, or the request got no answer.
+// GitHub answered with a 5xx, or the request got no answer that gh could read.
 func isRetryable(err error) bool {
 	e, ok := errors.AsType[*ExitError](err)
 	if !ok {
 		return false
 	}
+	if e.TimedOut {
+		return true
+	}
 	if status := answeredStatus(e); status > 0 {
 		return status >= 500
 	}
-	if graphQLTimeout.MatchString(e.Stderr) {
+	if unreadable(e.Stderr) || graphQLTimeout.MatchString(e.Stderr) {
 		return true
 	}
 	text := names.ReplaceAllString(e.Stderr, "")

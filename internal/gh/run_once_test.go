@@ -71,6 +71,12 @@ func TestRunOnce(t *testing.T) {
 		{name: "502 of a gh command", stderr: "HTTP 502: Server Error (" + url + ")", want: unknown},
 		{name: "504 of a gh command", stderr: "HTTP 504: 504 Gateway Timeout (" + url + ")", want: unknown},
 		{name: "killed by a signal", kill: true, want: unknown},
+		{name: "a 5xx that is HTML", stderr: "invalid character '<' looking for beginning of value", want: unknown},
+		{name: "a 5xx with nothing in it", stderr: "unexpected end of JSON input", want: unknown},
+		{name: "a 5xx of another type", stderr: "json: cannot unmarshal array into Go value of type struct { Message string; Errors jsontext.Value }", want: unknown},
+		{name: "a 5xx with more after the JSON", stderr: "invalid character '<' after top-level value", want: unknown},
+		{name: "an unreadable answer after a page that names a status", stdout: `{"message":"Not Found","status":"404"}`, stderr: "invalid character '<' looking for beginning of value", want: unknown},
+		{name: "an unreadable answer with gh's words before it", stderr: `failed to set variable "V": invalid character '<' looking for beginning of value`, want: unknown},
 
 		{name: "connection refused", stderr: `Post "` + url + `": dial tcp 127.0.0.1:443: connect: connection refused`, want: resent},
 		{name: "connecting timed out", stderr: `Post "` + url + `": dial tcp 127.0.0.1:443: i/o timeout`, want: resent},
@@ -85,6 +91,9 @@ func TestRunOnce(t *testing.T) {
 
 		{name: "validation failed", stdout: `{"message":"Validation Failed","status":"422"}`, stderr: "gh: Validation Failed (HTTP 422)", want: failed},
 		{name: "refused with timeout in the message", stdout: `{"message":"timeout is not a number","status":"422"}`, stderr: "gh: timeout is not a number (HTTP 422)", want: failed},
+		{name: "a label named like an unreadable answer exists", stderr: `label with name "x: invalid character 'a' after b" already exists`, want: failed},
+		{name: "gh's own failure ends like an unreadable answer", stderr: "could not use a file:\ninvalid character '<' looking for beginning of value", want: failed},
+		{name: "GitHub's words are like an unreadable answer", stderr: "gh: unexpected end of JSON input", want: failed},
 		{name: "a label named timeout exists", stderr: "label with name \"timeout\" already exists; use `--force` to update its color and description", want: failed},
 		{name: "a label named EOF exists", stderr: `label with name "a \"EOF\" b" already exists`, want: failed},
 		{name: "a label named HTTP 502 exists", stderr: `label with name "HTTP 502" already exists`, want: failed},
@@ -123,11 +132,13 @@ func TestRunOnce(t *testing.T) {
 
 // Run still sends again what RunOnce does not.
 func TestRunResendsAfterALostAnswer(t *testing.T) {
-	calls := answeringGH(t, "", `Put "https://api.github.com/x": EOF`, false)
-	r := NewRunner(false)
-	(&fakeTime{}).install(r)
-	if _, err := r.Run(context.Background(), "api", "x", "--method", "PUT"); err != nil || calls() != 2 {
-		t.Errorf("err = %v after %d calls, want success on the second", err, calls())
+	for _, stderr := range []string{`Put "https://api.github.com/x": EOF`, "invalid character '<' looking for beginning of value"} {
+		calls := answeringGH(t, "", stderr, false)
+		r := NewRunner(false)
+		(&fakeTime{}).install(r)
+		if _, err := r.Run(context.Background(), "api", "x", "--method", "PUT"); err != nil || calls() != 2 {
+			t.Errorf("%s: err = %v after %d calls, want success on the second", stderr, err, calls())
+		}
 	}
 }
 

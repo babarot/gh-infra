@@ -69,4 +69,4 @@ Rejected:
 
 - A write that is sent again and still has no answer after the last try, or
   is answered with a 5xx, fails without saying that it may have been made.
-  Applying it again sets the same value.
+  Applying it again sets the same value. ADR-028 decides this.

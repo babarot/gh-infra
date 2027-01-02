@@ -179,6 +179,8 @@ func (r *GHRunner) primaryReset(ctx context.Context) time.Time {
 // fetchRateLimitReset reads the latest reset time among the resources with
 // no requests left. `gh api rate_limit` does not count against the limit.
 func fetchRateLimitReset(ctx context.Context) (time.Time, bool) {
+	ctx, cancel := context.WithTimeout(ctx, rateLimitTimeout)
+	defer cancel()
 	var out bytes.Buffer
 	cmd := exec.CommandContext(ctx, "gh", "api", "rate_limit")
 	cmd.Stdout = &out

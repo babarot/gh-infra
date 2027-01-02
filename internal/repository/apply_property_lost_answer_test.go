@@ -14,7 +14,8 @@ import (
 // GitHub makes a change and its answer is lost. A write whose second answer
 // would be a failure is made once and reported as outcome unknown, whatever
 // kind of change it is, and the next plan shows that it was made. The changes
-// after it are not tried, so each apply goes on to the next one. The writes that are
+// after it are not tried, so each apply goes on to the next one. The same holds
+// for a write that is sent again and never answered (resent). The other writes
 // sent again are covered by every other property test: the fake makes each of
 // them twice (handleResent).
 func TestApplyPropertiesLostAnswer(t *testing.T) {
@@ -26,6 +27,8 @@ func TestApplyPropertiesLostAnswer(t *testing.T) {
 		spec  manifest.RepositorySpec
 		recon *manifest.RepositoryReconcile
 		lost  int // changes made whose answer is lost
+		// resent loses the answers to the writes that are sent again too.
+		resent bool
 	}{
 		{name: "labels created, renamed and deleted", lost: 3, recon: &manifest.RepositoryReconcile{Labels: authoritative},
 			spec: manifest.RepositorySpec{Labels: []manifest.Label{
@@ -56,6 +59,9 @@ func TestApplyPropertiesLostAnswer(t *testing.T) {
 				Name: "new", Enforcement: "active",
 				Rules: manifest.ActionsPolicyRules{RestrictActionEvents: &manifest.ActionsPolicyEvents{AllowedEvents: []string{"push"}}},
 			}}}},
+		{name: "settings sent again", lost: 3, resent: true, spec: manifest.RepositorySpec{
+			Description: ptr("new"), Topics: []string{"new"}, Features: &manifest.Features{Wiki: bptr(false)},
+		}},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			s := propState()
@@ -64,7 +70,7 @@ func TestApplyPropertiesLostAnswer(t *testing.T) {
 			}
 			ctx := context.Background()
 			fake := newFakeGitHub("o", "r", s)
-			fake.loseAnswers = true
+			fake.loseAnswers, fake.loseResent = true, tt.resent
 			p := NewProcessor(fake, manifest.NewResolver(fake))
 			repos := []*manifest.Repository{{
 				Metadata: manifest.RepositoryMetadata{Owner: "o", Name: "r"}, Reconcile: tt.recon, Spec: tt.spec,
