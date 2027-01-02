@@ -11,7 +11,7 @@ gh infra plan ./repos/ --output json
 gh infra apply ./repos/ --output json --auto-approve
 ```
 
-With `--output json`, stdout has only the JSON document; the progress, the plan table and the summary are not printed. `apply` needs `--auto-approve`, since the confirmation prompt cannot be shown. Exit status is the same as with text output.
+With `--output json`, stdout has only the JSON document; the progress, the plan table and the summary are not printed. `apply` needs `--auto-approve`, since the confirmation prompt cannot be shown. Exit status is the same as with text output, also when the paths hold no manifests: `plan --detailed-exitcode` then exits with `1` and prints a document with `no_manifests`.
 
 ## Document
 
@@ -71,6 +71,7 @@ With `--output json`, stdout has only the JSON document; the progress, the plan 
 | `changes` | One entry per change, in the order `plan` prints them. The counts in `summary` match these entries |
 | `warnings` | Deprecations found while parsing, and notes such as a commit that will not be signed. `target` is set when it is about one repository |
 | `errors` | Repositories that could not be planned, with the error. They are left out of `changes` |
+| `no_manifests` | `true` when the paths hold no manifests, which tells "nothing to plan" from "planned, no changes". `warnings` then says where it looked. Left out otherwise |
 | `changed_since` | Only with `--changed-since`: `ref`, and `selected` / `total`, the number of resources planned and found (each RepositorySet entry counts once, before `--repo`). `selected` is `0` when nothing changed, which tells "nothing was planned" from "planned, no changes" |
 | `interrupted` | `apply` only: `true` when the run was [interrupted](../apply/#interrupting) while applying. Left out otherwise |
 | `api` | GitHub API usage of the run: `calls` (gh processes run, retries included; one call can make several HTTP requests with `--paginate`), `waited_seconds` for rate limits, and `remaining` with `core` (REST) and `graphql`, each `remaining`, `limit` and `reset` (RFC 3339). `remaining` is left out when `gh api rate_limit` is not available, and after an interrupt |

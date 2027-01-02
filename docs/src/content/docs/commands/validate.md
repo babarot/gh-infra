@@ -34,7 +34,7 @@ Files are rendered as `plan` renders them, templates and [patches](../../resourc
 
 The references in secret values are checked for their form, not for whether the variables are set (see [Secrets](../../resources/repository/secrets-variables/#secrets)).
 
-YAML files that are not gh-infra manifests are silently skipped. Use `--fail-on-unknown` to treat them as errors.
+YAML files that are not gh-infra manifests are silently skipped, whether they hold a mapping, a list or something else. A list with a gh-infra manifest in it is an error, since a manifest is a document of its own. Use `--fail-on-unknown` to treat every such file as an error.
 
 ## Flags
 

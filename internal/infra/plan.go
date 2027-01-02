@@ -19,7 +19,8 @@ import (
 )
 
 // ErrNoResources is returned by Plan when the paths hold no gh-infra
-// manifests. The message has already been printed.
+// manifests, with a result that holds the message, which text output has
+// already printed.
 var ErrNoResources = errors.New("no resources found")
 
 // ErrAlreadyReported marks an error whose detail was already shown, per
@@ -79,6 +80,9 @@ type PlanResult struct {
 	// Warnings are the warnings from parsing the manifests.
 	Warnings []string
 
+	// NoManifests is set when the paths hold no manifests (ErrNoResources).
+	NoManifests bool
+
 	// ChangedSince is what --changed-since selected; nil without the flag.
 	ChangedSince *ChangedSince
 
@@ -112,6 +116,11 @@ func Plan(ctx context.Context, opts PlanOptions) (*PlanResult, error) {
 		return nil, err
 	}
 
+	displayPaths := make([]string, len(paths))
+	for i, path := range paths {
+		displayPaths[i] = tildePath(path)
+	}
+
 	runner := opts.Runner
 	if runner == nil {
 		runner = gh.NewRunner(false)
@@ -136,7 +145,7 @@ func Plan(ctx context.Context, opts PlanOptions) (*PlanResult, error) {
 		}
 		total, selected = countResources(all), countResources(parsed)
 		changedSince = &ChangedSince{Ref: opts.ChangedSince, Selected: selected, Total: total}
-		if selected == 0 {
+		if selected == 0 && total > 0 {
 			p.Message(fmt.Sprintf("No manifests changed since %s.", opts.ChangedSince))
 			return &PlanResult{Parsed: parsed, ChangedSince: changedSince, runner: runner}, nil
 		}
@@ -162,8 +171,9 @@ func Plan(ctx context.Context, opts PlanOptions) (*PlanResult, error) {
 	}
 
 	if len(parsed.Repositories) == 0 && len(parsed.FileSets) == 0 {
-		p.Message("No resources found in " + strings.Join(paths, ", "))
-		return nil, ErrNoResources
+		msg := "No resources found in " + strings.Join(displayPaths, ", ")
+		p.Message(msg)
+		return &PlanResult{Parsed: parsed, Warnings: append(parsed.Warnings, msg), NoManifests: true, ChangedSince: changedSince, runner: runner}, ErrNoResources
 	}
 
 	if changedSince != nil && opts.FilterRepo != "" && !targetsRepo(parsed, opts.FilterRepo) {
@@ -187,10 +197,6 @@ func Plan(ctx context.Context, opts PlanOptions) (*PlanResult, error) {
 	eng := newEngine(runner, resolver, p)
 	eng.quiet = isMachineOutput(opts.Output)
 
-	displayPaths := make([]string, len(paths))
-	for i, path := range paths {
-		displayPaths[i] = tildePath(path)
-	}
 	p.Phase(fmt.Sprintf("Reading desired state from %s ...", strings.Join(displayPaths, ", ")))
 	if opts.ChangedSince != "" {
 		p.Phase(fmt.Sprintf("Planning %d of %d resources changed since %s ...", selected, total, opts.ChangedSince))

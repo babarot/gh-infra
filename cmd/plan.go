@@ -150,6 +150,9 @@ func finishPlan(ctx context.Context, result *infra.PlanResult, err error, opts p
 			return interruptedExit(ctx)
 		case errors.Is(err, infra.ErrNoResources):
 			// Already reported; an empty path is not "no changes".
+			if err := writePlanDocument(result, opts); err != nil {
+				return err
+			}
 			if opts.DetailedExitCode {
 				return &ExitError{Code: 1}
 			}
@@ -158,15 +161,8 @@ func finishPlan(ctx context.Context, result *infra.PlanResult, err error, opts p
 		return err
 	}
 
-	switch opts.Output {
-	case infra.OutputJSON:
-		if err := result.PlanDocument(opts.ShowDiff).Write(os.Stdout); err != nil {
-			return err
-		}
-	case infra.OutputMarkdown:
-		if err := result.PlanDocument(opts.ShowDiff).WriteMarkdown(os.Stdout); err != nil {
-			return err
-		}
+	if err := writePlanDocument(result, opts); err != nil {
+		return err
 	}
 
 	// A plan that skipped repositories is incomplete, so fail even when the
@@ -186,6 +182,18 @@ func finishPlan(ctx context.Context, result *infra.PlanResult, err error, opts p
 		return &ExitError{Code: 2}
 	case opts.CI:
 		return &ExitError{Code: 1}
+	}
+	return nil
+}
+
+// writePlanDocument prints the document of a machine-readable output, and
+// nothing for text.
+func writePlanDocument(result *infra.PlanResult, opts planCommandOptions) error {
+	switch opts.Output {
+	case infra.OutputJSON:
+		return result.PlanDocument(opts.ShowDiff).Write(os.Stdout)
+	case infra.OutputMarkdown:
+		return result.PlanDocument(opts.ShowDiff).WriteMarkdown(os.Stdout)
 	}
 	return nil
 }

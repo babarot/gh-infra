@@ -95,6 +95,9 @@ func runApply(ctx context.Context, paths []string, opts applyCommandOptions) err
 			return interruptedExit(ctx)
 		}
 		if errors.Is(err, infra.ErrNoResources) {
+			if jsonOutput {
+				return result.ApplyDocument(nil).Write(os.Stdout)
+			}
 			return nil
 		}
 		return err

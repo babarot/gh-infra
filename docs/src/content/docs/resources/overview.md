@@ -96,6 +96,8 @@ spec:
 
 You can mix any resource kinds within a single file. Each document is parsed independently, so they do not share YAML anchors or other state.
 
+A block scalar (`|` or `>`) reads the same whether or not another document follows: its value ends with a line break, also at the end of a document. Write `|-` or `>-` for a value without it.
+
 :::tip
 Multi-document YAML works well for pairing a Repository with its File resource — everything about a single repo lives in one place.
 :::

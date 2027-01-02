@@ -86,7 +86,7 @@ func ParseAll(path string, opts ...ParseOptions) (*ParseResult, error) {
 	}
 	info, err := os.Stat(path)
 	if err != nil {
-		return nil, err
+		return nil, displayPathError(err)
 	}
 
 	if !info.IsDir() {
@@ -95,7 +95,7 @@ func ParseAll(path string, opts ...ParseOptions) (*ParseResult, error) {
 
 	entries, err := os.ReadDir(path)
 	if err != nil {
-		return nil, fmt.Errorf("read dir %s: %w", path, err)
+		return nil, fmt.Errorf("read dir %s: %w", DisplayPath(path), displayPathError(err))
 	}
 
 	result := &ParseResult{}
@@ -123,13 +123,13 @@ func ParseAll(path string, opts ...ParseOptions) (*ParseResult, error) {
 func parseFileAll(path string, opt ParseOptions) (*ParseResult, error) {
 	f, err := os.Open(path)
 	if err != nil {
-		return nil, fmt.Errorf("open %s: %w", path, err)
+		return nil, fmt.Errorf("open %s: %w", DisplayPath(path), displayPathError(err))
 	}
 	defer f.Close()
 
 	data, err := io.ReadAll(f)
 	if err != nil {
-		return nil, fmt.Errorf("read %s: %w", path, err)
+		return nil, fmt.Errorf("read %s: %w", DisplayPath(path), displayPathError(err))
 	}
 
 	docs := splitDocuments(data)
@@ -150,19 +150,31 @@ func parseFileAll(path string, opt ParseOptions) (*ParseResult, error) {
 	return result, nil
 }
 
-// splitDocuments splits YAML data on "---" document separators,
-// returning one []byte per document. Empty documents are skipped.
+// splitDocuments splits YAML data at each line starting with "---", returning
+// one []byte per document. Empty documents are skipped. A document keeps its
+// last line break, which a block scalar at its end is read with. Blank lines
+// and spaces stand in for what is before it, so that errors give positions in
+// the file.
 func splitDocuments(data []byte) [][]byte {
-	sep := []byte("\n---")
-	parts := bytes.Split(data, sep)
-
 	var docs [][]byte
-	for _, part := range parts {
-		trimmed := bytes.TrimSpace(part)
-		if len(trimmed) == 0 {
-			continue
+	for start := 0; start < len(data); {
+		end := len(data)
+		if i := bytes.Index(data[start:], []byte("\n---")); i >= 0 {
+			end = start + i + 1
 		}
-		docs = append(docs, part)
+		part := data[start:end]
+		separator := ""
+		if start > 0 {
+			part = part[len("---"):]
+			if bytes.IndexAny(part, " \t\r\n") == 0 {
+				separator = "   "
+			}
+		}
+		if len(bytes.TrimSpace(part)) > 0 {
+			lines := strings.Repeat("\n", bytes.Count(data[:start], []byte("\n")))
+			docs = append(docs, append([]byte(lines+separator), part...))
+		}
+		start = end
 	}
 	return docs
 }
@@ -183,14 +195,14 @@ func CheckRepositories(data []byte, docIndex int) error {
 }
 
 // parseDocument parses a single YAML document within a file.
-// docNum is the 1-based document index, used for error messages.
+// docNum is the 1-based document index.
 func parseDocument(data []byte, path string, docNum int, opt ParseOptions) (*ParseResult, error) {
 	var doc Document
 	if err := yaml.Unmarshal(data, &doc); err != nil {
-		if len(splitDocuments(data)) <= 1 {
-			return nil, fmt.Errorf("parse %s: %w", path, err)
+		if !opt.FailOnUnknown && isOtherYAML(data) {
+			return &ParseResult{}, nil
 		}
-		return nil, fmt.Errorf("parse %s (document %d): %w", path, docNum, err)
+		return nil, fmt.Errorf("parse %s: %w", DisplayPath(path), err)
 	}
 
 	result := &ParseResult{}
@@ -222,7 +234,7 @@ func parseDocument(data []byte, path string, docNum int, opt ParseOptions) (*Par
 		result.Warnings = append(result.Warnings, warnings...)
 	case KindFile:
 		if opt.Resolver == nil {
-			return nil, fmt.Errorf("%s: ParseOptions.Resolver is required for File kind", path)
+			return nil, fmt.Errorf("%s: ParseOptions.Resolver is required for File kind", DisplayPath(path))
 		}
 		fs, warnings, deps, err := parseFile(opt.context(), data, path, opt.resolver())
 		if err != nil {
@@ -233,7 +245,7 @@ func parseDocument(data []byte, path string, docNum int, opt ParseOptions) (*Par
 		result.Warnings = append(result.Warnings, warnings...)
 	case KindFileSet:
 		if opt.Resolver == nil {
-			return nil, fmt.Errorf("%s: ParseOptions.Resolver is required for FileSet kind", path)
+			return nil, fmt.Errorf("%s: ParseOptions.Resolver is required for FileSet kind", DisplayPath(path))
 		}
 		fs, warnings, deps, err := parseFileSet(opt.context(), data, path, opt.resolver())
 		if err != nil {
@@ -244,7 +256,7 @@ func parseDocument(data []byte, path string, docNum int, opt ParseOptions) (*Par
 		result.Warnings = append(result.Warnings, warnings...)
 	default:
 		if opt.FailOnUnknown {
-			return nil, fmt.Errorf("%s: unknown kind %q", path, doc.Kind)
+			return nil, fmt.Errorf("%s: unknown kind %q", DisplayPath(path), doc.Kind)
 		}
 	}
 
@@ -260,19 +272,40 @@ func parseDocument(data []byte, path string, docNum int, opt ParseOptions) (*Par
 		target = new(FileSet)
 	}
 	if target != nil {
-		result.Warnings = append(result.Warnings, unquotedScalarWarnings(data, path, target)...)
+		result.Warnings = append(result.Warnings, unquotedScalarWarnings(data, DisplayPath(path), target)...)
 	}
 
 	return result, nil
 }
 
+// isOtherYAML reports whether the root of a document is not a mapping, so that
+// it is no manifest but the file of another tool. A list with a manifest in it
+// is a manifest written wrong.
+func isOtherYAML(data []byte) bool {
+	var root any
+	if err := yaml.Unmarshal(data, &root); err != nil {
+		return false
+	}
+	switch root := root.(type) {
+	case map[string]any:
+		return false
+	case []any:
+		return !slices.ContainsFunc(root, func(item any) bool {
+			m, _ := item.(map[string]any)
+			apiVersion, _ := m["apiVersion"].(string)
+			return strings.HasPrefix(apiVersion, "gh-infra/")
+		})
+	}
+	return true
+}
+
 func parseRepository(data []byte, path string) ([]*Repository, []string, error) {
 	var repo Repository
 	if err := yaml.NewDecoder(bytes.NewReader(data), yaml.DisallowUnknownField()).Decode(&repo); err != nil {
-		return nil, nil, fmt.Errorf("parse Repository in %s: %w", path, err)
+		return nil, nil, fmt.Errorf("parse Repository in %s: %w", DisplayPath(path), err)
 	}
 	if err := repo.Validate(); err != nil {
-		return nil, nil, fmt.Errorf("%s: %w", path, err)
+		return nil, nil, fmt.Errorf("%s: %w", DisplayPath(path), err)
 	}
 	return []*Repository{&repo}, repositoryWarnings(repo.Spec), nil
 }
@@ -280,7 +313,7 @@ func parseRepository(data []byte, path string) ([]*Repository, []string, error) 
 func parseRepositorySet(data []byte, path string, docIndex int) ([]*Repository, []*RepositoryDocument, []string, error) {
 	var set RepositorySet
 	if err := yaml.NewDecoder(bytes.NewReader(data), yaml.DisallowUnknownField()).Decode(&set); err != nil {
-		return nil, nil, nil, fmt.Errorf("parse RepositorySet in %s: %w", path, err)
+		return nil, nil, nil, fmt.Errorf("parse RepositorySet in %s: %w", DisplayPath(path), err)
 	}
 
 	var warnings []string
@@ -296,7 +329,7 @@ func parseRepositorySet(data []byte, path string, docIndex int) ([]*Repository, 
 	// would otherwise go unchecked.
 	if set.Defaults != nil {
 		if err := set.Defaults.Validate(); err != nil {
-			return nil, nil, nil, fmt.Errorf("%s: %w", path, err)
+			return nil, nil, nil, fmt.Errorf("%s: %w", DisplayPath(path), err)
 		}
 	}
 	// Check each entry before merging too: merging keys collections, so a
@@ -305,7 +338,7 @@ func parseRepositorySet(data []byte, path string, docIndex int) ([]*Repository, 
 	// ignoring case.
 	for i := range set.Repositories {
 		if err := set.Repositories[i].Validate(); err != nil {
-			return nil, nil, nil, fmt.Errorf("%s: %w", path, err)
+			return nil, nil, nil, fmt.Errorf("%s: %w", DisplayPath(path), err)
 		}
 	}
 
@@ -325,7 +358,7 @@ func parseRepositorySet(data []byte, path string, docIndex int) ([]*Repository, 
 			Spec:      mergeSpecs(set.Defaults, entry.Spec),
 		}
 		if err := repo.Validate(); err != nil {
-			return nil, nil, nil, fmt.Errorf("%s: %w", path, err)
+			return nil, nil, nil, fmt.Errorf("%s: %w", DisplayPath(path), err)
 		}
 		warnings = append(warnings, emptyOverrideWarnings(set.Defaults, entry.Spec, repo)...)
 		repos = append(repos, repo)
@@ -345,11 +378,11 @@ func parseRepositorySet(data []byte, path string, docIndex int) ([]*Repository, 
 func parseFile(ctx context.Context, data []byte, path string, resolver *SourceResolver) (*FileSet, []string, []string, error) {
 	var f File
 	if err := yaml.NewDecoder(bytes.NewReader(data), yaml.DisallowUnknownField()).Decode(&f); err != nil {
-		return nil, nil, nil, fmt.Errorf("parse File in %s: %w", path, err)
+		return nil, nil, nil, fmt.Errorf("parse File in %s: %w", DisplayPath(path), err)
 	}
 
 	if err := f.Validate(); err != nil {
-		return nil, nil, nil, fmt.Errorf("%s: %w", path, err)
+		return nil, nil, nil, fmt.Errorf("%s: %w", DisplayPath(path), err)
 	}
 
 	// Expand File into a FileSet with a single repository entry.
@@ -370,7 +403,7 @@ func parseFile(ctx context.Context, data []byte, path string, resolver *SourceRe
 	}
 
 	if err := fs.Validate(); err != nil {
-		return nil, nil, nil, fmt.Errorf("%s: %w", path, err)
+		return nil, nil, nil, fmt.Errorf("%s: %w", DisplayPath(path), err)
 	}
 
 	deps := localDeps(fs.Spec.Files, filepath.Dir(path))
@@ -379,11 +412,11 @@ func parseFile(ctx context.Context, data []byte, path string, resolver *SourceRe
 	setOrigins(fs.Spec.Files, false)
 	resolved, err := resolver.ResolveFiles(ctx, fs.Spec.Files, filepath.Dir(path))
 	if err != nil {
-		return nil, nil, nil, fmt.Errorf("%s: File %q: %w", path, f.Metadata.FullName(), err)
+		return nil, nil, nil, fmt.Errorf("%s: File %q: %w", DisplayPath(path), f.Metadata.FullName(), err)
 	}
 	fs.Spec.Files = resolved
 	if err := checkFilePaths(fs.Spec.Files); err != nil {
-		return nil, nil, nil, fmt.Errorf("%s: %w", path, err)
+		return nil, nil, nil, fmt.Errorf("%s: %w", DisplayPath(path), err)
 	}
 
 	// Collect deprecation warnings
@@ -397,12 +430,12 @@ func parseFile(ctx context.Context, data []byte, path string, resolver *SourceRe
 func parseFileSet(ctx context.Context, data []byte, path string, resolver *SourceResolver) (*FileSet, []string, []string, error) {
 	var fs FileSet
 	if err := yaml.NewDecoder(bytes.NewReader(data), yaml.DisallowUnknownField()).Decode(&fs); err != nil {
-		return nil, nil, nil, fmt.Errorf("parse FileSet in %s: %w", path, err)
+		return nil, nil, nil, fmt.Errorf("parse FileSet in %s: %w", DisplayPath(path), err)
 	}
 	fs.SourcePath = path
 
 	if err := fs.Validate(); err != nil {
-		return nil, nil, nil, fmt.Errorf("%s: %w", path, err)
+		return nil, nil, nil, fmt.Errorf("%s: %w", DisplayPath(path), err)
 	}
 
 	deps := localDeps(fs.Spec.Files, filepath.Dir(path))
@@ -414,15 +447,15 @@ func parseFileSet(ctx context.Context, data []byte, path string, resolver *Sourc
 	setOrigins(fs.Spec.Files, false)
 	resolved, err := resolver.ResolveFiles(ctx, fs.Spec.Files, filepath.Dir(path))
 	if err != nil {
-		return nil, nil, nil, fmt.Errorf("%s: FileSet %q: %w", path, fs.Identity(), err)
+		return nil, nil, nil, fmt.Errorf("%s: FileSet %q: %w", DisplayPath(path), fs.Identity(), err)
 	}
 	fs.Spec.Files = resolved
 	if err := checkFilePaths(fs.Spec.Files); err != nil {
-		return nil, nil, nil, fmt.Errorf("%s: %w", path, err)
+		return nil, nil, nil, fmt.Errorf("%s: %w", DisplayPath(path), err)
 	}
 
 	if err := checkOverrides(fs.Spec.Repositories); err != nil {
-		return nil, nil, nil, fmt.Errorf("%s: %w", path, err)
+		return nil, nil, nil, fmt.Errorf("%s: %w", DisplayPath(path), err)
 	}
 	for i, repo := range fs.Spec.Repositories {
 		if len(repo.Overrides) == 0 {
@@ -431,7 +464,7 @@ func parseFileSet(ctx context.Context, data []byte, path string, resolver *Sourc
 		setOrigins(repo.Overrides, true)
 		resolved, err := resolver.ResolveFiles(ctx, repo.Overrides, filepath.Dir(path))
 		if err != nil {
-			return nil, nil, nil, fmt.Errorf("%s: FileSet %q: resolve overrides for %s: %w", path, fs.Identity(), repo.Name, err)
+			return nil, nil, nil, fmt.Errorf("%s: FileSet %q: resolve overrides for %s: %w", DisplayPath(path), fs.Identity(), repo.Name, err)
 		}
 		fs.Spec.Repositories[i].Overrides = resolved
 	}
@@ -441,7 +474,7 @@ func parseFileSet(ctx context.Context, data []byte, path string, resolver *Sourc
 	if resolver == nil || !resolver.skipRemote {
 		for _, repo := range fs.Spec.Repositories {
 			if _, err := fs.FilesFor(repo); err != nil {
-				return nil, nil, nil, fmt.Errorf("%s: %w", path, err)
+				return nil, nil, nil, fmt.Errorf("%s: %w", DisplayPath(path), err)
 			}
 		}
 	}

@@ -66,7 +66,6 @@ func TestEdits_RefuseWhatWouldNotReadBack(t *testing.T) {
 		{"key a merge key gives", "x: &a\n  d: 1\nspec:\n  <<: *a\n  e: 2\n", func(b []byte) ([]byte, error) { return Merge(b, 0, "$.spec", map[string]any{"d": 2}) }, "spec.d comes from a merge key (<<)"},
 		{"key from a merge key", "x: &a\n  d: 1\nspec:\n  <<: *a\n  e: 2\n", func(b []byte) ([]byte, error) { return Delete(b, 0, "$.spec.d") }, "spec.d would be read as another value"},
 		{"anchored mapping", "spec: &a\n  d: x\n", merge("y"), "spec is not a plain mapping"},
-		{"block scalar no longer last", "spec:\n  k: |\n    l1\n---\nb: 1\n", merge("x"), "spec.k would be read as another value"},
 		{"separator only the manifest parser sees", "spec:\n  d: a\n---\n----\n", merge("x"), "document 1 of the file cannot be found"},
 		{"no such document", "spec:\n  d: a\n---\n---\n", func(b []byte) ([]byte, error) { return Merge(b, 1, "$.spec", map[string]any{"d": "x"}) }, "document 2 of the file cannot be found"},
 	} {
@@ -167,5 +166,17 @@ func TestCheckOthers(t *testing.T) {
 		if got != tt.want {
 			t.Errorf("%s: %q, want %q", tt.name, got, tt.want)
 		}
+	}
+}
+
+// A value that ends with a line break can end a document that another one
+// follows.
+func TestMerge_LastValueOfADocument(t *testing.T) {
+	out, err := Merge([]byte("spec:\n  d: a\n---\nb: 1\n"), 0, "$.spec", map[string]any{"d": "a\nb\n"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := "spec:\n  d: |\n    a\n    b\n---\nb: 1\n"; string(out) != want {
+		t.Errorf("got %q, want %q", out, want)
 	}
 }

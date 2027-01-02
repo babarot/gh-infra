@@ -21,6 +21,8 @@ func (d Document) WriteMarkdown(w io.Writer) error {
 
 	cs := d.ChangedSince
 	switch {
+	case d.NoManifests:
+		b.WriteString("### Plan: no manifests found\n")
 	case cs != nil && cs.Selected == 0:
 		fmt.Fprintf(&b, "### Plan: no manifests changed since %s\n", code(cs.Ref))
 	case len(d.Changes) == 0 && len(d.Errors) == 0:

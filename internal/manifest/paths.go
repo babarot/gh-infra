@@ -1,7 +1,9 @@
 package manifest
 
 import (
+	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
@@ -39,7 +41,7 @@ func ResolvePaths(args []string) ([]string, error) {
 	for i := 0; i < len(unique); i++ {
 		for j := i + 1; j < len(unique); j++ {
 			if isSubpath(unique[i], unique[j]) || isSubpath(unique[j], unique[i]) {
-				return nil, fmt.Errorf("overlapping paths: %s and %s", unique[i], unique[j])
+				return nil, fmt.Errorf("overlapping paths: %s and %s", DisplayPath(unique[i]), DisplayPath(unique[j]))
 			}
 		}
 	}
@@ -64,6 +66,9 @@ func isSubpath(parent, child string) bool {
 // original path is returned unchanged. Callers should use this only for
 // display; filesystem operations must use the original path.
 func DisplayPath(path string) string {
+	if path == "" {
+		return path
+	}
 	home, err := os.UserHomeDir()
 	if err != nil || home == "" {
 		return path
@@ -80,4 +85,14 @@ func DisplayPath(path string) string {
 		return "~" + string(filepath.Separator) + abs[len(prefix):]
 	}
 	return path
+}
+
+// displayPathError returns err, of a file operation, with its path as
+// DisplayPath gives it.
+func displayPathError(err error) error {
+	var pathErr *fs.PathError
+	if !errors.As(err, &pathErr) {
+		return err
+	}
+	return &fs.PathError{Op: pathErr.Op, Path: DisplayPath(pathErr.Path), Err: pathErr.Err}
 }

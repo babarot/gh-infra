@@ -23,7 +23,7 @@ One or more paths can be given. When multiple paths are provided, manifests from
 
 Overlapping paths (e.g., `.` and `./repos/`) are rejected to prevent duplicate processing.
 
-YAML files that are not gh-infra manifests are silently skipped. Use `--fail-on-unknown` to treat them as errors.
+YAML files that are not gh-infra manifests are silently skipped, whether they hold a mapping, a list or something else. A list with a gh-infra manifest in it is an error, since a manifest is a document of its own. Use `--fail-on-unknown` to treat every such file as an error.
 
 ## Flags
 
@@ -84,7 +84,7 @@ The block is exactly what each repository would show on its own. Some of what `a
 | Code | Meaning |
 |------|---------|
 | `0` | Plan computed for every repository (with `--detailed-exitcode`: and no changes) |
-| `1` | An error, or the current state of one or more repositories could not be fetched, or `--repo` is empty or in no manifest. With `--detailed-exitcode`, also paths with no manifests |
+| `1` | An error, or the current state of one or more repositories could not be fetched, or `--repo` is empty or in no manifest. With `--detailed-exitcode`, also paths with no manifests, with or without `--changed-since` |
 | `2` | Changes detected (`--detailed-exitcode` only) |
 | `130`, `143` | Interrupted by SIGINT (`130`, also Ctrl+C) or SIGTERM (`143`), with or without `--detailed-exitcode` |
 
