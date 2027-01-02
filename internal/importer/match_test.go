@@ -132,3 +132,26 @@ func TestFindMatches_Multiple(t *testing.T) {
 		t.Error("HasFiles should be true")
 	}
 }
+
+func TestFindMatches_IgnoresCase(t *testing.T) {
+	set := &manifest.FileDocument{Resource: &manifest.FileSet{
+		Metadata: manifest.FileSetMetadata{Owner: "ORG"},
+		Spec:     manifest.FileSetSpec{Repositories: []manifest.FileSetRepository{{Name: "repo-a"}}},
+	}}
+	repo := &manifest.RepositoryDocument{Resource: &manifest.Repository{
+		Metadata: manifest.RepositoryMetadata{Owner: "Org", Name: "Repo-A"},
+	}}
+
+	m := FindMatches(&manifest.ParseResult{RepositoryDocs: []*manifest.RepositoryDocument{repo}, FileDocs: []*manifest.FileDocument{set}}, "org/repo-a")
+	if len(m.Repositories) != 1 || len(m.FileSets) != 1 {
+		t.Fatalf("matched %d repositories and %d FileSets, want one each", len(m.Repositories), len(m.FileSets))
+	}
+	if m.Target.FullName() != "Org/Repo-A" {
+		t.Errorf("Target = %s, want the spelling of the Repository", m.Target.FullName())
+	}
+
+	m = FindMatches(&manifest.ParseResult{FileDocs: []*manifest.FileDocument{set}}, "org/repo-a")
+	if m.Target.FullName() != "ORG/repo-a" {
+		t.Errorf("Target = %s, want the spelling of the FileSet", m.Target.FullName())
+	}
+}

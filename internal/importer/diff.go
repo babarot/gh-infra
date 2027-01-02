@@ -38,6 +38,9 @@ type fetchResult struct {
 // Phase 2 computes diffs and patches manifests sequentially, because
 // manifestBytes is a shared write-back cache that accumulates patches
 // across targets referencing the same file.
+//
+// An error that stops the whole diff is returned, and the tracker only marks
+// its target as failed, since the command prints the error it returns.
 func Diff(ctx context.Context, opts DiffOptions) (*Result, error) {
 	tracker := opts.Tracker
 	if tracker == nil {
@@ -194,9 +197,15 @@ func Diff(ctx context.Context, opts DiffOptions) (*Result, error) {
 			}
 		}
 
+		// The files were rendered with the name as their FileSet spells it.
+		// From here on it only names the repository, as its other changes do.
+		for i := range fileChanges {
+			fileChanges[i].Target = fullName
+		}
+
 		// Ensure manifest bytes are loaded for all relevant source paths.
 		if err := ensureManifestBytes(manifestBytes, f.tm.Matches); err != nil {
-			completeError(fullName, err)
+			completeFail(fullName)
 			completeRemaining()
 			return nil, err
 		}
@@ -211,7 +220,7 @@ func Diff(ctx context.Context, opts DiffOptions) (*Result, error) {
 			})
 			if err != nil {
 				err := fmt.Errorf("plan repository %s: %w", fullName, err)
-				completeError(fullName, err)
+				completeFail(fullName)
 				completeRemaining()
 				return nil, err
 			}
@@ -230,7 +239,7 @@ func Diff(ctx context.Context, opts DiffOptions) (*Result, error) {
 			})
 			if err != nil {
 				err := fmt.Errorf("plan repositoryset %s: %w", fullName, err)
-				completeError(fullName, err)
+				completeFail(fullName)
 				completeRemaining()
 				return nil, err
 			}

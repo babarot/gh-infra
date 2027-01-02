@@ -711,6 +711,8 @@ func TestImportWriteResult_Summary(t *testing.T) {
 		{ImportWriteResult{Skipped: 1}, "Nothing to write: 1 file skipped (see above)."},
 		{ImportWriteResult{WriteResult: importer.WriteResult{Manifests: 1}}, "Import complete! Updated 1 manifest."},
 		{ImportWriteResult{WriteResult: importer.WriteResult{Manifests: 2, Sources: 1}, Skipped: 3}, "Import complete! Updated 2 manifests and 1 source file. 3 files skipped."},
+		{ImportWriteResult{WriteResult: importer.WriteResult{Manifests: 1}, FailedTargets: 1}, "Import finished with errors: updated 1 manifest, 1 repository skipped."},
+		{ImportWriteResult{WriteResult: importer.WriteResult{Manifests: 2, Sources: 1}, Skipped: 1, FailedTargets: 2}, "Import finished with errors: updated 2 manifests and 1 source file, 1 file skipped, 2 repositories skipped."},
 	} {
 		if got := tt.r.Summary(); got != tt.want {
 			t.Errorf("Summary() = %q, want %q", got, tt.want)

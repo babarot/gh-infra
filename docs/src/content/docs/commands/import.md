@@ -19,6 +19,8 @@ gh infra import <owner/repo> [owner/repo ...]
 
 When using `--into`, arguments are optional. If omitted, all repositories defined in the manifests are targeted.
 
+Names are compared without case, as GitHub does: `Babarot/My-Project` matches `babarot/my-project` in a manifest, and a repository given more than once is imported once.
+
 ## Flags
 
 | Flag | Description |
@@ -27,6 +29,33 @@ When using `--into`, arguments are optional. If omitted, all repositories define
 | `--into <path>` | Pull GitHub state into existing local manifests (directory or file path) |
 | `--concurrency <n>` | Maximum number of `gh` processes (GitHub API calls) at once, across the whole command. Default `8`, or `GH_INFRA_CONCURRENCY`. Lower it if you hit GitHub's secondary rate limit or network timeouts |
 | `--auto-approve` | With `--into`, write without asking, using each file's default action (see [Without a terminal](#without-a-terminal)) |
+
+## Exit status
+
+`import` exits with `1` if a repository could not be imported, with or without `--into`, and its last line names it. The other repositories are still exported, or written to the manifests:
+
+```console
+$ gh infra import babarot/my-project babarot/typo > out.yaml
+...
+  babarot/typo:
+    repository not found on GitHub
+
+Import finished with errors: 1 exported, 1 failed.
+GitHub API: 24 calls
+Error: could not import 1 repository: babarot/typo
+```
+
+Here `out.yaml` has the manifest of `babarot/my-project` only. Errors go to stderr, never into the YAML on stdout.
+
+| Exit status | Meaning |
+|---|---|
+| `0` | Every repository was imported. Single settings or files may have been left out with a warning (see [Repositories That Cannot Be Read](#repositories-that-cannot-be-read) and [Changes That Cannot Be Written](#changes-that-cannot-be-written)) |
+| `1` | A repository was left out as a whole, or the import failed |
+| `130`, `143` | The import was interrupted |
+
+A repository that is in the manifests but not on GitHub counts as one that could not be imported. So `gh infra import --into=repos/` exits with `1` as long as `repos/` declares a repository that `apply` has not created yet, or that was deleted on GitHub. To skip it, name the repositories to import.
+
+If you answer `n` at the confirmation of `--into`, nothing is written and the exit status is `0`. A name that is in none of the manifests is skipped with a warning, which does not change the exit status.
 
 ## Examples
 
@@ -292,7 +321,7 @@ Skipped files are shown in the plan output with a warning icon and the skip reas
 
 ### Repositories That Cannot Be Read
 
-A file that does not exist on GitHub has nothing to import. When a repository, or a file of it, cannot be read for another reason (no permission for the repository or its contents, a server error, a rate limit that resets too late), the repository is reported as an error and left out: none of its settings or files are written, and the other repositories are still imported. A path that is no readable file on GitHub, such as a submodule, is only skipped with the reason. The run ends with `Some repositories were skipped due to errors above.` when nothing else changed. An invalid token (401), or a 403 when reading a repository's settings, stops the import before anything is written.
+A file that does not exist on GitHub has nothing to import. When a repository, or a file of it, cannot be read for another reason (no permission for the repository or its contents, a server error, a rate limit that resets too late), the repository is reported as an error and left out: none of its settings or files are written, and the other repositories are still imported. A path that is no readable file on GitHub, such as a submodule, is only skipped with the reason. The run ends with `Some repositories were skipped due to errors above.` when nothing else changed, and exits with `1` either way (see [Exit status](#exit-status)). An invalid token (401), or a 403 when reading a repository's settings, stops the import before anything is written.
 
 A list, the Actions settings or a setting read on its own that cannot be read (a 403, 404 or 422, or a response that does not parse) is not read as none or at its default. `import` leaves it out of the YAML and says so on stderr, after the progress and before the YAML:
 
@@ -328,7 +357,7 @@ Write such a setting by hand. Until then, the next import shows the warning agai
 - in a `RepositorySet`, a setting that the manifest would not be valid with, because of another one in the `defaults` that an entry cannot drop
 - a variable that the `defaults` of a `RepositorySet` leave empty and GitHub does not have: the entry has to keep its value for the manifest to be valid
 
-A change to inline content or to `patches:` that cannot be written is skipped, with its reason in the plan. When the change can also be written to a local source file, it is skipped by default and `Tab` selects `write`. The command still ends with exit code 0.
+A change to inline content or to `patches:` that cannot be written is skipped, with its reason in the plan. When the change can also be written to a local source file, it is skipped by default and `Tab` selects `write`. What is left out this way does not change the [exit status](#exit-status): it is `0` unless a repository was left out as a whole.
 
 ### Shared Content
 

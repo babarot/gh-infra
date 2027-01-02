@@ -331,3 +331,25 @@ func TestImportFiles_EmptiedOnGitHub(t *testing.T) {
 		})
 	}
 }
+
+// A repository selected in another case than the FileSet spells it is
+// compared as plan renders it, with the FileSet's spelling.
+func TestImportFiles_NameInAnotherCase(t *testing.T) {
+	dir := t.TempDir()
+	doc := fileSetHead + "  repositories: [a]\n  files:\n    - path: f\n      content: |\n        name <% .Repo.FullName %>\n        one\n"
+	if err := os.WriteFile(filepath.Join(dir, "fs.yaml"), []byte(doc), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	var key, content string
+	for k, v := range delivered(t, parseDir(t, dir)) {
+		key, content = k, v
+	}
+	name := strings.TrimSuffix(key, "/f")
+	changes := importFiles(t, dir, strings.ToUpper(name), contentsRunner{key: content + "\ntwo\n"}, nil)
+	if len(changes) != 1 || changes[0].Type != fileset.ChangeUpdate || strings.TrimRight(changes[0].Current, "\n") != content {
+		t.Fatalf("changes = %+v, want the line added on GitHub, compared with %q", changes, content)
+	}
+	if got := delivered(t, parseDir(t, dir))[key]; got != content+"\ntwo" {
+		t.Errorf("after the import plan has %q, want what GitHub has", got)
+	}
+}

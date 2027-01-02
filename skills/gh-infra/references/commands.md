@@ -20,7 +20,13 @@ Use plain `import` to bootstrap manifests. `--fields actions.enabled,actions.sha
 
 Use `--into` to pull live GitHub state back into existing manifests and local file sources. This is not the normal day-to-day workflow; use it when local YAML drifted behind GitHub and you want to reconcile local artifacts.
 
-What `--into` cannot write into a manifest correctly is left as it was and named in the plan (`could not be written`), with exit code 0; see the `import-into` skill.
+What `--into` cannot write into a manifest correctly is left as it was and named in the plan (`could not be written`); see the `import-into` skill.
+
+- exits 1 if any repository could not be imported (not on GitHub, no permission, server error), with or without `--into`; the others are still exported or written. Last lines on stderr: `Import finished with errors: 1 exported, 1 failed.` and `Error: could not import 1 repository: owner/repo`
+- a repository declared in the manifests but not created on GitHub yet counts: `import --into=<path>` exits 1 until `apply` creates it. To skip it, name the repositories to import
+- a setting or file left out with a warning (`could not be read`, `could not be written`) does not fail it: exit 0, so read stderr and the plan output. The same for a name that no manifest has (`not found in manifests, skipping`)
+- plain `import` prints only YAML on stdout; errors and warnings go to stderr
+- repository names match without case; one given twice is imported once
 
 ## validate
 

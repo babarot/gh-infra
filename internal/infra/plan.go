@@ -426,15 +426,19 @@ func failedTargets(errs []ui.TaskError) []string {
 // FailedTargetsError returns an error naming the repositories that could not
 // be planned, or nil if every repository was planned.
 func (r *PlanResult) FailedTargetsError() error {
-	if r == nil || len(r.FailedTargets) == 0 {
+	if r == nil {
 		return nil
 	}
-	noun := "repositories"
-	if len(r.FailedTargets) == 1 {
-		noun = "repository"
+	return failedTargetsError("plan", r.FailedTargets)
+}
+
+// failedTargetsError returns the error that ends a command which could not
+// do verb ("plan", "import") for the repositories names, or nil without any.
+func failedTargetsError(verb string, names []string) error {
+	if len(names) == 0 {
+		return nil
 	}
-	return fmt.Errorf("could not plan %d %s: %s",
-		len(r.FailedTargets), noun, strings.Join(r.FailedTargets, ", "))
+	return fmt.Errorf("could not %s %s: %s", verb, repositories(len(names)), strings.Join(names, ", "))
 }
 
 // PrintAPIUsage prints the API usage line for an apply that had nothing to

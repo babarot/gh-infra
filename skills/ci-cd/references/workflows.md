@@ -134,5 +134,6 @@ jobs:
 ```
 
 - `import --into` only edits the checkout; the last step commits and opens a pull request. `--into` takes one path, so run it once per manifest directory
+- it exits 1 when a repository could not be imported (also one declared but not created on GitHub yet), after writing the others, so the last step does not run and no pull request is opened. To open one with the rest while the job still fails, add `if: ${{ !cancelled() }}` to the last step
 - it reads the same settings as `plan`, so it needs the same token
 - open the pull request with the PAT/App token (as here), not `github.token`: a pull request created with `GITHUB_TOKEN` does not trigger the plan workflow

@@ -30,7 +30,7 @@ func (r *importRunner) Run(ctx context.Context, args ...string) ([]byte, error) 
 		return []byte(`{"description":"remote","visibility":"PUBLIC"}`), nil
 	case strings.Contains(cmd, "/contents/f.txt"):
 		for _, repo := range []string{"o/a", "o/b"} {
-			if !strings.Contains(cmd, "repos/"+repo+"/") {
+			if !strings.Contains(strings.ToLower(cmd), "repos/"+repo+"/") {
 				continue
 			}
 			if r.onFile != nil {
@@ -114,8 +114,8 @@ func TestImportInto_FileFetchErrorSkipsTarget(t *testing.T) {
 		if ierr != nil {
 			t.Fatalf("%v: ImportInto: %v", err, ierr)
 		}
-		if d.Skipped != 1 {
-			t.Errorf("%v: Skipped = %d, want 1", err, d.Skipped)
+		if strings.Join(d.FailedTargets, ",") != "o/a" {
+			t.Errorf("%v: FailedTargets = %v, want o/a", err, d.FailedTargets)
 		}
 		repos, files := diffTargets(d)
 		if strings.Join(repos, ",") != "o/b" || strings.Join(files, ",") != "o/b" {
@@ -130,8 +130,8 @@ func TestImportInto_MissingFileIsNoChange(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if d.Skipped != 0 {
-		t.Errorf("Skipped = %d, want 0", d.Skipped)
+	if len(d.FailedTargets) != 0 {
+		t.Errorf("FailedTargets = %v, want none", d.FailedTargets)
 	}
 	repos, _ := diffTargets(d)
 	if strings.Join(repos, ",") != "o/a,o/b" {
@@ -161,5 +161,41 @@ func TestImportInto_CanceledWhileFetchingFiles(t *testing.T) {
 	_, err := ImportInto(ctx, runner, nil, writeImportManifests(t))
 	if !errors.Is(err, context.Canceled) {
 		t.Fatalf("err = %v, want context.Canceled", err)
+	}
+}
+
+// Names are compared without case, as GitHub does: the argument with the
+// manifests, and a Repository with the FileSets that write to it. The output
+// has one block, named as the Repository is.
+func TestImportInto_NamesInAnotherCase(t *testing.T) {
+	for _, args := range [][]string{nil, {"O/A"}, {"o/a", "O/a"}} {
+		dir := t.TempDir()
+		docs := "apiVersion: gh-infra/v1\nkind: Repository\nmetadata: {owner: o, name: a}\nspec:\n  description: local\n" +
+			"---\napiVersion: gh-infra/v1\nkind: FileSet\nmetadata: {owner: O}\nspec:\n  repositories: [a]\n  files:\n    - path: f.txt\n      content: local\n"
+		if err := os.WriteFile(filepath.Join(dir, "m.yaml"), []byte(docs), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		var d *ImportDiff
+		var err error
+		stdout, stderr := captureOutput(t, func() {
+			d, err = ImportInto(context.Background(), &importRunner{}, args, dir)
+		})
+		if err != nil {
+			t.Fatalf("%v: %v", args, err)
+		}
+		if !d.Matched {
+			t.Errorf("%v: matched nothing", args)
+			continue
+		}
+		repos, files := diffTargets(d)
+		if strings.Join(repos, ",") != "o/a" || strings.Join(files, ",") != "o/a" {
+			t.Errorf("%v: repo diffs for %v, file changes for %v; want o/a for both", args, repos, files)
+		}
+		if strings.Count(stdout, "will be updated") != 1 {
+			t.Errorf("%v: want one block:\n%s", args, stdout)
+		}
+		if strings.Count(stderr, "...\n") != 3 || !strings.Contains(stderr, "  o/a...\n") {
+			t.Errorf("%v: want the one row o/a:\n%s", args, stderr)
+		}
 	}
 }
