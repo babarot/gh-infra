@@ -29,7 +29,7 @@ func newArchivedLookup(p *Processor) *archivedLookup {
 
 // get reports whether repo is archived. A repository that does not exist
 // is not: the plan of the repository that creates it decides, as for
-// hasNoCommits.
+// planDefaultBranch.
 func (l *archivedLookup) get(ctx context.Context, repo string) (bool, error) {
 	l.mu.Lock()
 	r, ok := l.repos[strings.ToLower(repo)]

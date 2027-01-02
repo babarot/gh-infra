@@ -193,11 +193,18 @@ func (r *PlanResult) document(showDiff bool, usage *APIUsage) Document {
 	entries := r.planEntries(showDiff)
 	unsigned := make(map[string]bool)
 	noCommits := make(map[string]bool)
+	branchNotes := make(map[Message]bool)
 	for _, e := range entries {
 		doc.Changes = append(doc.Changes, e.entry)
 		if e.file != nil && e.file.NoCommits && !noCommits[e.file.Target] {
 			noCommits[e.file.Target] = true
 			doc.Warnings = append(doc.Warnings, Message{Target: e.file.Target, Message: fileset.NoCommitsNote})
+		}
+		if e.file != nil && e.file.PRBranchNote != "" {
+			if m := (Message{Target: e.file.Target, Message: e.file.PRBranchNote}); !branchNotes[m] {
+				branchNotes[m] = true
+				doc.Warnings = append(doc.Warnings, m)
+			}
 		}
 		if e.file != nil && e.file.ModeChanged() && !unsigned[e.file.Target] {
 			unsigned[e.file.Target] = true

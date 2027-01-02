@@ -113,13 +113,13 @@ func (r openPRRunner) RunOnce(ctx context.Context, body []byte, args ...string) 
 	return out, err
 }
 
-// gh takes a branch that starts with a hyphen for a flag, and shows its help
-// for --help, unless the branch comes after "--".
+// gh takes an argument that starts with a hyphen for a flag, and shows its
+// help for --help, unless it is the value of a flag.
 func TestApply_OpenPullRequestOfABranchThatStartsWithAHyphen(t *testing.T) {
 	const url = "https://github.com/owner/repo/pull/1"
 	for _, branch := range []string{"sync", "-foo", "--help"} {
 		mock := newNoopGuardMock("new-tree")
-		mock.Responses["pr view --repo owner/repo --json url --jq .url -- "+branch] = []byte(url + "\n")
+		mock.Responses["pr list --repo owner/repo --base main --head "+branch+" --state open --json url,headRefOid,isCrossRepository"] = []byte(`[{"url":"` + url + `"}]`)
 		results := applyChanges(t, openPRRunner{mock},
 			[]Change{{Target: "owner/repo", Path: "f", Type: ChangeUpdate, Desired: "x"}},
 			ApplyOptions{FileSetID: "test", Via: manifest.ViaPullRequest, Branch: branch})

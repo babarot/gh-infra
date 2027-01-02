@@ -483,9 +483,14 @@ if [[ "$args" == *"/git/blobs/"* && "$args" != *"--method"* ]]; then
   exit 1
 fi
 
-# Get HEAD ref
+# Get HEAD ref. Only the default branch exists, so a FileSet's spec.branch is
+# free to use.
 if [[ "$args" == *"/git/ref/heads/"* ]]; then
   delay
+  if [[ "$args" != *"/git/ref/heads/main"* ]]; then
+    echo "gh: Not Found (HTTP 404)" >&2
+    exit 1
+  fi
   if [[ "$args" == *"--jq"* ]]; then
     echo "aaaa1111bbbb2222cccc3333dddd4444eeee5555"
   else
@@ -530,6 +535,13 @@ pr_number="$(read_data "$repo" "pr-number" 42)"
 if [[ "$args" == *"pr create"* ]]; then
   delay
   echo "https://github.com/${repo}/pull/${pr_number}"
+  exit 0
+fi
+
+# gh pr list --json ...: none, since pr create succeeds
+if [[ "$args" == *"pr list"*"--json"* ]]; then
+  delay
+  echo '[]'
   exit 0
 fi
 

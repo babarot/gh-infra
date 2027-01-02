@@ -31,6 +31,9 @@ type Change struct {
 	// NoCommits is set when the target repository has no commits, so a
 	// pull_request FileSet is pushed to it (see PushToEmpty).
 	NoCommits bool
+	// PRBranchNote says that apply resets an existing branch that may not be
+	// gh-infra's own (see checkPRBranch); empty for most changes.
+	PRBranchNote string
 	// Archived is set when the target repository is archived, which only
 	// a repository plan that unarchives it lets through (ArchivedErrors).
 	Archived bool
@@ -52,6 +55,10 @@ type Change struct {
 	// delete when it exists, a no-op when it does not. Either way the
 	// FileSet asks for the path to be absent (see Conflicts).
 	movedAway bool
+	// prBranchHead is the commit that the branch spec.branch names was at
+	// when plan found that it can be reset, "" when there was no such branch
+	// (see checkPRBranch).
+	prBranchHead string
 	// From is the old path of a ChangeMove.
 	From string
 }

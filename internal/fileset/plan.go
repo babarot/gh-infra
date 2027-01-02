@@ -236,13 +236,25 @@ func (p *Processor) Plan(ctx context.Context, fileSets []*manifest.FileSet, filt
 			}
 		}
 		if u.via == manifest.ViaPullRequest && HasChanges(out) {
-			empty, err := p.hasNoCommits(ctx, fullName, modes)
+			branch, exists, err := p.planDefaultBranch(ctx, fullName, modes)
 			if err != nil {
 				tracker.Error(fullName, err)
 				return unitResult{}
 			}
-			if empty {
+			switch {
+			case !exists:
+			case branch == "":
 				PushToEmpty(out, fullName)
+			default:
+				updateStatus("checking the pull request branch...")
+				found, err := p.checkPRBranch(ctx, fullName, branch, u.fileSet, allPlannedPaths, authoritativeDirs)
+				if err != nil {
+					tracker.Error(fullName, err)
+					return unitResult{}
+				}
+				for i := range out {
+					out[i].prBranchHead, out[i].PRBranchNote = found.head, found.note
+				}
 			}
 		}
 
@@ -290,22 +302,23 @@ func RenderFile(file manifest.FileEntry, repo string) (manifest.FileEntry, error
 	return file, nil
 }
 
-// hasNoCommits reports whether repo exists and has no commits, which is how
-// apply tells whether it can open a pull request (getHeadSHA). A repository
-// that does not exist yet is reported as false: the plan of the repository
-// that creates it decides (see infra). modes is reused when it was fetched.
-func (p *Processor) hasNoCommits(ctx context.Context, repo string, modes *modeLookup) (bool, error) {
+// planDefaultBranch returns the default branch of repo, "" when it has no
+// commits, which is how apply tells whether it can open a pull request
+// (getHeadSHA). exists is false for a repository that does not exist yet: the
+// plan of the repository that creates it decides (see infra). modes is reused
+// when it was fetched.
+func (p *Processor) planDefaultBranch(ctx context.Context, repo string, modes *modeLookup) (branch string, exists bool, err error) {
 	if modes != nil {
-		return modes.empty(), nil
+		return modes.branch, true, nil
 	}
-	branch, err := p.defaultBranch(ctx, repo)
+	branch, err = p.defaultBranch(ctx, repo)
 	if err != nil {
 		if gh.IsRepoNotFound(err) {
-			return false, nil
+			return "", false, nil
 		}
-		return false, fmt.Errorf("read default branch: %w", err)
+		return "", false, fmt.Errorf("read default branch: %w", err)
 	}
-	return branch == "", nil
+	return branch, true, nil
 }
 
 // fileMode returns the file mode that `executable` asks for, or "" when it is unset.

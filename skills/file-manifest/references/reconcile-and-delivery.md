@@ -72,6 +72,13 @@ If a PR is already open for the branch, apply resets the branch and commits agai
 
 - Default `branch`: `gh-infra/sync-<owner>-<name>`; `<name>` is the repo for `File`, `metadata.name` for `FileSet`, or the sorted repo names joined by `+` for an unnamed `FileSet`
 - Apply resets the PR branch to the default branch before committing, so two `pull_request` resources using the same branch on the same repo are rejected by `validate`/`plan`/`apply` (same explicit `branch`, or no `branch` and the same name: two `File`s for one repo, or unnamed `FileSet`s listing the same repos). Fix: distinct `branch`, or distinct `metadata.name` on a `FileSet`
+- `branch` must not be the default branch: `plan`/`apply` fail that repo (`validate` cannot tell). Use `via: push` to commit to the default branch
+- With an explicit `branch` that already exists in the target repo, `plan` checks what a reset would lose:
+  - at most one commit not in the default branch (merges of it do not count) that only changes this resource's files (an earlier apply's): reset
+  - everything already merged (no own commits, or at the head of a merged PR): reset, with a plan note `resets the existing branch <branch>, whose commits are all merged into <default>` (JSON `warnings`)
+  - anything else: error, and the repo is left out of the plan. Also hits gh-infra's own open PR after somebody adds a commit to it, or after a file it changes is removed from the manifest. Fix: merge the PR, delete the branch, or set another `branch`
+  - Without `branch`, the default-named branch is always reset, commits added by others included
+- `apply` fails with `run plan again` when an explicit `branch` was created or changed after the plan
 - A PR branch over 244 bytes (`refs/heads/` + branch is capped at 255; GitHub refuses it) is rejected by `validate`/`plan`/`apply`; an unnamed `FileSet` with many repos hits this via its default branch. Fix: set `metadata.name` or `branch`
 - `push` resources may share a repo freely
 - Several FileSets/Files for one repo are applied one at a time in manifest order (repos still in parallel; names compared without case), each with its own `via`; plan (and the apply results without a terminal, as in CI) lists the files per FileSet. In a repo with no commits only the first gets a commit per file; later ones commit normally to the default branch

@@ -38,13 +38,33 @@ spec:
 
 Use this when changes need review — for example, CI workflows or Dockerfiles that could break builds. See [Pull request description](#pull-request-description) for what the pull request says.
 
-If a pull request is already open for the branch, `apply` resets the branch and commits again, so the pull request shows the new changes. Its title and body stay as they were: gh-infra sets them only when it opens the pull request.
+If a pull request is already open for the branch, `apply` resets the branch and commits again, so the pull request shows the new changes (with a `branch` you set, see [When the branch already exists](#when-the-branch-already-exists)). Its title and body stay as they were: gh-infra sets them only when it opens the pull request.
 
 ### Pull request branch
 
 Without `branch`, the branch is `gh-infra/sync-<owner>-<name>`: `<name>` is the repository for `File` and `metadata.name` for `FileSet`. An unnamed `FileSet` uses its sorted repository names joined by `+`, e.g. `gh-infra/sync-babarot-gomi+gh-infra`.
 
 Each apply resets the branch to the default branch before committing, so two `pull_request` resources that would use the same branch on the same repository are rejected by `validate`, `plan`, and `apply`. This happens when both set the same `branch`, or neither sets one and they share a name: two `File` manifests for one repository, or unnamed `FileSet`s that list the same repositories. Set a distinct `branch`, or a distinct `metadata.name` on a `FileSet`.
+
+The default branch cannot be used as `branch`: when files would change, `plan` and `apply` report it as an error for that repository, since the files would be committed to it without a pull request. Use `via: push` for that. `validate` does not read GitHub, so it does not know.
+
+#### When the branch already exists
+
+With a `branch` you set, resetting could discard somebody's work, so `plan` looks at a branch of that name in the target repository:
+
+| The branch has | Result |
+|---|---|
+| One commit that is not in the default branch, and only changes files of this resource: what an earlier apply left. Merges of the default branch do not count | It is reset |
+| No commits of its own, or only ones that a merged pull request brought into the default branch | It is reset, and `plan` says so: `resets the existing branch production, whose commits are all merged into main` (in `warnings` with `-o json`) |
+| Anything else | An error for that repository, which is left out of the plan |
+
+So nothing that is not merged is lost, with one exception: one commit by somebody else that only changes files of this resource looks like gh-infra's own. The files of this resource are those it writes or deletes, including `moved_from`, and everything under a directory with `reconcile: authoritative`.
+
+The error also appears for a pull request that gh-infra opened, when somebody has added a commit to its branch, or when a file it changes was removed from the manifest in the meantime. Merge the pull request, or delete the branch if nothing in it is needed.
+
+If the branch is created or changes between `plan` and the moment `apply` resets it, `apply` leaves it alone and fails with `run plan again`.
+
+None of this applies without `branch`: the default name is gh-infra's own, and that branch is always reset, including commits added to it.
 
 GitHub refuses a ref over 255 bytes, which leaves 244 bytes for the branch name after `refs/heads/`, so `validate`, `plan`, and `apply` reject a `pull_request` resource whose branch is longer. An unnamed `FileSet` with many repositories reaches this through its default branch; set `metadata.name` or `branch` to shorten it.
 
