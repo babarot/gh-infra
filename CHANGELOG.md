@@ -1,5 +1,16 @@
 # Changelog
 
+## [v0.28.0](https://github.com/babarot/gh-infra/compare/v0.27.1...v0.28.0) - 2027-01-02
+
+### New Features
+- Manage CodeQL default setup with spec.security by @natescherer in https://github.com/babarot/gh-infra/pull/449
+### Bug fixes
+- Apply changes to the objects that plan read by @babarot in https://github.com/babarot/gh-infra/pull/460
+- Skip a moved file as a whole in the diff viewer by @babarot in https://github.com/babarot/gh-infra/pull/461
+- Fail import when a repository could not be imported by @babarot in https://github.com/babarot/gh-infra/pull/462
+- Keep apply from resetting a branch somebody works on by @babarot in https://github.com/babarot/gh-infra/pull/463
+- Limit how long a gh call may take, and report lost answers as unknown by @babarot in https://github.com/babarot/gh-infra/pull/464
+
 ## [v0.27.1](https://github.com/babarot/gh-infra/compare/v0.27.0...v0.27.1) - 2026-12-29
 
 ### Bug fixes
