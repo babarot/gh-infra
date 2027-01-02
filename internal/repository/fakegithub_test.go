@@ -61,6 +61,9 @@ type fakeGitHub struct {
 	unknownLabelReads int
 	// loseAnswers: a RunOnce write is made, but its answer does not come back.
 	loseAnswers bool
+	// loseResent does the same for the writes that are sent again, whose last
+	// answer does not come back either.
+	loseResent bool
 	// lost records the writes whose answer was lost.
 	lost []string
 	// refuse, when set, is asked for each write: GitHub answers the ones it
@@ -312,6 +315,10 @@ func (f *fakeGitHub) handleResent(body []byte, args []string) ([]byte, error) {
 	f.writes = f.writes[:writes+1]
 	if err != nil {
 		return nil, fmt.Errorf("sent again after a lost answer: %w", err)
+	}
+	if f.loseResent {
+		f.lost = append(f.lost, f.writes[writes])
+		return nil, &gh.OutcomeUnknownError{Err: errors.New("EOF")} // as gh.WriteWatch returns it
 	}
 	if twice := f.comparable(); twice != once {
 		return nil, fmt.Errorf("fake GitHub: %s: sent again, it changed the state again: use RunOnce\nonce:  %s\ntwice: %s", cmd, once, twice)

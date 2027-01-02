@@ -66,9 +66,12 @@ func (r *GHRunner) RateLimits(ctx context.Context) (core, graphql RateLimit, ok 
 	if r.DryRun {
 		return RateLimit{}, RateLimit{}, false
 	}
+	ctx, cancel := context.WithTimeout(ctx, rateLimitTimeout)
+	defer cancel()
 	var out bytes.Buffer
 	cmd := exec.CommandContext(ctx, "gh", "api", "rate_limit")
 	cmd.Stdout = &out
+	cmd.WaitDelay = outputWaitDelay
 	if err := cmd.Run(); err != nil {
 		return RateLimit{}, RateLimit{}, false
 	}

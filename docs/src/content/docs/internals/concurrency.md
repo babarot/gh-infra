@@ -247,10 +247,14 @@ Rate limits are recognized by what GitHub answered: a 429, or a 403 or a GraphQL
 
 Transient network errors (timeouts, connection resets) and server errors (HTTP 5xx) are retried: a command is tried up to 5 times, after 1, 2, 4 and 8 seconds. Waits for a rate limit do not count as tries. Other API errors are not retried, and neither is a DNS failure.
 
+One `gh` process may run for 5 minutes, all of its requests included; the waits for its turn, for a rate limit and before a retry do not count. Then gh-infra stops it, and the error is `no answer from GitHub within 5 minutes`. Such a command is retried once, not 4 times. The limit cannot be changed. It is long enough for a FileSet of 100 MB at an upload speed of about 4 Mbps.
+
+An answer that `gh` cannot read, such as the HTML error page of a proxy sent as JSON, is treated as a lost answer too: `gh` does not print its status.
+
 A timeout, a closed connection or a 5xx does not tell whether GitHub finished the request, so it may have made the change already. Which commands are sent again depends on that:
 
-- Reads, and writes that GitHub accepts a second time, such as setting the same value again, are sent again.
-- A write whose second answer would be a failure is sent once: creating and deleting, turning a security setting or immutable releases off, changing the visibility, renaming a label, and a FileSet's branch, pull request and commit (except a commit made through the Git Data API, which can be sent again). When its answer is lost, the change fails with `outcome unknown`. So does one GitHub answers with a 5xx, since it can still finish the request. If the connection was never made, the write is retried like the others. See [ADR-019](https://github.com/babarot/gh-infra/blob/main/docs/adr/019-a-write-is-sent-again-only-if-github-accepts-it-twice.md).
+- Reads, and writes that GitHub accepts a second time, such as setting the same value again, are sent again. A write that still has no answer after the last try fails with `outcome unknown`, since any of the tries may have made the change.
+- A write whose second answer would be a failure is sent once: creating and deleting, turning a security setting or immutable releases off, changing the visibility, renaming a label, and a FileSet's branch, pull request and commit (except a commit made through the Git Data API, which can be sent again). When its answer is lost, the change fails with `outcome unknown`. So does one GitHub answers with a 5xx, since it can still finish the request. If the connection was never made, the write is retried like the others. See [ADR-019](https://github.com/babarot/gh-infra/blob/main/docs/adr/019-a-write-is-sent-again-only-if-github-accepts-it-twice.md) and [ADR-028](https://github.com/babarot/gh-infra/blob/main/docs/adr/028-a-gh-command-without-a-readable-answer-in-time-has-lost-it.md).
 
 :::note
 Each authentication token has its own independent quota. A personal access token (PAT) created separately from `gh auth login` counts as a different token with its own 5,000/hr budget. GitHub App installation tokens are also independent.

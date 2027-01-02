@@ -3,6 +3,7 @@ package gh
 import (
 	"errors"
 	"regexp"
+	"strings"
 )
 
 // ErrOutcomeUnknown says that GitHub may or may not have made a change: the
@@ -48,6 +49,20 @@ var (
 	graphQLTimeout = regexp.MustCompile(`(?i)something went wrong while executing your query|respond to your request in time`)
 )
 
+// unreadableAnswer matches the error of an answer that is not the JSON it says
+// it is, such as the HTML page of a proxy. gh api prints that alone, without
+// the status. Other commands do so only for an answer with status 200.
+var unreadableAnswer = regexp.MustCompile(`^(?:[a-z ]+: )?(?:invalid character '.+' .+|unexpected end of JSON input|json: cannot unmarshal .+)$`)
+
+// unreadable reports whether stderr says that GitHub's answer could not be
+// read, so that not even its status is known.
+func unreadable(stderr string) bool {
+	if _, answered := parseAnswer(stderr); answered {
+		return false
+	}
+	return unreadableAnswer.MatchString(strings.TrimSpace(names.ReplaceAllString(stderr, "")))
+}
+
 // answeredStatus returns the HTTP status GitHub answered with, 0 without
 // one. gh prints it on stderr. The status read from the body does not count
 // when the answer was lost: a body cut short can hold any text.
@@ -64,7 +79,7 @@ func answeredStatus(e *ExitError) int {
 // answerLost reports whether stderr is the error of a request that may have
 // been sent and whose answer did not come back.
 func answerLost(stderr string) bool {
-	if sentRequest.MatchString(stderr) || graphQLTimeout.MatchString(stderr) {
+	if unreadable(stderr) || sentRequest.MatchString(stderr) || graphQLTimeout.MatchString(stderr) {
 		return true
 	}
 	text := names.ReplaceAllString(stderr, "")
@@ -100,11 +115,36 @@ func outcomeUnknown(err error) bool {
 	if !ok {
 		return false
 	}
-	if e.ExitCode < 0 { // ended by a signal, for example Ctrl+C
+	if e.TimedOut || e.ExitCode < 0 { // stopped, or ended by a signal, for example Ctrl+C
 		return true
 	}
 	if status := answeredStatus(e); status > 0 {
 		return status >= 500
 	}
 	return !notSent(err) && answerLost(e.Stderr)
+}
+
+// unansweredError is the last error of a command that Run or RunWithStdin sent
+// again, when GitHub's answer to one of the tries was lost and no later try
+// was answered. It reads as that error. Only the caller knows whether the
+// command is a write, whose outcome is then unknown (WriteWatch).
+type unansweredError struct{ error }
+
+func (e unansweredError) Unwrap() error { return e.error }
+
+// unansweredAfter marks err, that of the last try, as an unansweredError when it
+// is one. lost is the last earlier try whose answer was lost, if any.
+func unansweredAfter(lost, err error) error {
+	if outcomeUnknown(err) {
+		return unansweredError{withoutAnswer(err)}
+	}
+	if lost == nil {
+		return err
+	}
+	if e, ok := errors.AsType[*ExitError](err); ok {
+		if _, answered := parseAnswer(e.Stderr); answered || answeredStatus(e) > 0 {
+			return err // GitHub answered in the end
+		}
+	}
+	return unansweredError{err}
 }

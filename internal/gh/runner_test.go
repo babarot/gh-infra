@@ -3,6 +3,7 @@ package gh
 import (
 	"context"
 	"errors"
+	"strings"
 	"testing"
 )
 
@@ -200,13 +201,6 @@ func TestParseAPIErrorFromStreams(t *testing.T) {
 }
 
 func TestBuildCommandError(t *testing.T) {
-	t.Run("auth error is unrecoverable", func(t *testing.T) {
-		err := buildCommandError("gh api repos/o/r", 1, "", "gh: not logged in. Run `gh auth login`.")
-		if !errors.Is(err, ErrNotAuthed) {
-			t.Fatalf("expected ErrNotAuthed, got %v", err)
-		}
-	})
-
 	t.Run("forbidden API error becomes unrecoverable forbidden", func(t *testing.T) {
 		err := buildCommandError(
 			"gh api repos/o/r/rulesets --paginate",
@@ -218,6 +212,37 @@ func TestBuildCommandError(t *testing.T) {
 			t.Fatalf("expected ErrForbidden, got %v", err)
 		}
 	})
+}
+
+// The messages are what gh 2.103.3 prints.
+func TestBuildCommandError_Auth(t *testing.T) {
+	const label = "label with name \"gh auth login\" already exists; use `--force` to update its color and description"
+	for _, tt := range []struct {
+		name   string
+		exit   int
+		stderr string
+		want   error  // nil for a failure of another kind
+		text   string // in the error
+	}{
+		{"no token", 4, "To get started with GitHub CLI, please run:  gh auth login\nAlternatively, populate the GH_TOKEN environment variable with a GitHub API authentication token.", ErrNotAuthed, "or set GH_TOKEN"},
+		{"no token in GitHub Actions", 4, "gh: To use GitHub CLI in a GitHub Actions workflow, set the GH_TOKEN environment variable. Example:\n  env:\n    GH_TOKEN: ${{ github.token }}", ErrNotAuthed, "or set GH_TOKEN"},
+		{"a token GitHub refuses", 1, "HTTP 401: Bad credentials (https://api.github.com/graphql)\nTry authenticating with:  gh auth login -h github.com", ErrUnauthorized, "Bad credentials (HTTP 401)"},
+		{"a token GitHub refuses, through gh api", 1, "gh: Bad credentials (HTTP 401)", ErrUnauthorized, "(HTTP 401)"},
+		{"a label named like gh's advice", 1, label, nil, label},
+		{"a name in the details of GitHub's answer", 1, "HTTP 422: Validation Failed (https://api.github.com/repos/o/r/labels)\nnot logged in is not valid", ErrValidation, "Validation Failed (HTTP 422)"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			err := buildCommandError("gh x", tt.exit, "", tt.stderr)
+			for _, kind := range []error{ErrNotAuthed, ErrUnauthorized, ErrValidation} {
+				if errors.Is(err, kind) != errors.Is(tt.want, kind) {
+					t.Errorf("err = %v, want %v", err, tt.want)
+				}
+			}
+			if !strings.Contains(err.Error(), tt.text) {
+				t.Errorf("err = %v, want it to say %s", err, tt.text)
+			}
+		})
+	}
 }
 
 func TestBuildCommandError_Conflict(t *testing.T) {

@@ -60,7 +60,7 @@ What was not applied is still in the next `plan`. Fix the cause and run `apply` 
 
 ### Outcome unknown
 
-When the connection is lost after a change was sent, or GitHub answers with a 5xx error, GitHub may have made the change even though `apply` did not get its answer. `apply` does not send such a create or delete again, since a second try would fail with `already exists` or `Not Found`. It reports the change as failed:
+When the connection is lost after a change was sent, GitHub does not answer within 5 minutes, or it answers with a 5xx error, GitHub may have made the change even though `apply` did not get its answer. `apply` does not send a create or delete again then, since a second try would fail with `already exists` or `Not Found`. Other changes, such as a new description, it sends again, and some of them still get no answer. It reports both as failed:
 
 ```
 ✗ flaky  update babarot/my-cli label:flaky: outcome unknown: GitHub may have made this change; run plan to check (Post "https://api.github.com/repos/babarot/my-cli/labels": EOF)
