@@ -115,7 +115,7 @@ func TestOddNames_Branches(t *testing.T) {
 	for _, branch := range []string{"main", "feat/x", "{repo}/x", "{branch}", "fix#1", "100%", "a%20b"} {
 		for want, call := range map[string]func(*Processor) error{
 			"GET git/ref/heads/":    func(p *Processor) error { _, err := p.getRefSHA(ctx, "owner/repo", branch); return err },
-			"PATCH git/refs/heads/": func(p *Processor) error { return p.createBranchAt(ctx, "owner/repo", branch, "abc") },
+			"PATCH git/refs/heads/": func(p *Processor) error { return p.createBranchAt(ctx, "owner/repo", prBranch{name: branch}, "abc") },
 			"PATCH git/refs/heads/ of a mode change": func(p *Processor) error {
 				return p.commitViaGitDataAPI(ctx, "owner/repo", branch, "abc", "message", change)
 			},

@@ -17,20 +17,23 @@ import (
 type modeLookup struct {
 	p      *Processor
 	repo   string
+	branch string // the default branch; set by newModeLookup
 	commit string // empty for a repository with no commits
 	dirs   map[string]map[string]string
 }
 
 // newModeLookup returns a lookup at the HEAD of the default branch.
 func (p *Processor) newModeLookup(ctx context.Context, repo string) (*modeLookup, error) {
-	sha, _, err := p.getHeadSHA(ctx, repo)
+	sha, branch, err := p.getHeadSHA(ctx, repo)
 	if err != nil {
 		if isEmptyRepoErr(err) {
 			return p.modeLookupAt(repo, ""), nil
 		}
 		return nil, fmt.Errorf("get HEAD: %w", err)
 	}
-	return p.modeLookupAt(repo, sha), nil
+	m := p.modeLookupAt(repo, sha)
+	m.branch = branch
+	return m, nil
 }
 
 func (p *Processor) modeLookupAt(repo, commit string) *modeLookup {

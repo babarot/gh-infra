@@ -215,6 +215,9 @@ func fileBlock(changes []fileset.Change, showDiff bool) ui.FileBlock {
 	if changes[0].NoCommits {
 		f.Notes = append(f.Notes, fileset.NoCommitsNote)
 	}
+	if note := changes[0].PRBranchNote; note != "" {
+		f.Notes = append(f.Notes, note)
+	}
 	if unsigned {
 		f.Notes = append(f.Notes, "Changing file modes needs the Git Data API, so this commit will not be signed")
 	}

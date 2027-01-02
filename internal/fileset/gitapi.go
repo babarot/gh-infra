@@ -79,16 +79,24 @@ func (p *Processor) applyToRepo(ctx context.Context, repo string, changes []Chan
 	targetBranch := defaultBranch
 
 	if opts.Via == manifest.ViaPullRequest {
-		prBranch := pullRequestBranch(opts)
+		branch := prBranch{
+			name:  pullRequestBranch(opts),
+			named: namesPRBranch(opts.Branch, opts.FileSetID),
+			head:  changes[0].prBranchHead,
+		}
+		// Plan refuses this already; the default branch can change since.
+		if err := checkNotDefaultBranch(branch.name, defaultBranch); err != nil {
+			return "", opts.Via, false, err
+		}
 		statusFn("creating PR branch...")
 		create := p.createBranchAt
 		if opts.VisibilityChanged[repo] {
 			create = p.createBranchAfterVisibilityChange
 		}
-		if err := create(ctx, repo, prBranch, headSHA); err != nil {
+		if err := create(ctx, repo, branch, headSHA); err != nil {
 			return "", opts.Via, false, fmt.Errorf("create PR branch: %w", err)
 		}
-		targetBranch = prBranch
+		targetBranch = branch.name
 	}
 
 	skipped := false
@@ -532,15 +540,26 @@ func (p *Processor) getRefSHA(ctx context.Context, repo, branch string) (string,
 }
 
 // createBranchAt creates or force-updates a branch pointing to the given SHA.
-func (p *Processor) createBranchAt(ctx context.Context, repo, branch, sha string) error {
+// It does not update a branch that spec.branch names and that is not where
+// plan checked it.
+func (p *Processor) createBranchAt(ctx context.Context, repo string, branch prBranch, sha string) error {
 	_, err := p.runner.RunOnce(ctx, nil, "api", fmt.Sprintf("repos/%s/git/refs", repo),
 		"--method", "POST",
-		"-f", fmt.Sprintf("ref=refs/heads/%s", branch),
+		"-f", fmt.Sprintf("ref=refs/heads/%s", branch.name),
 		"-f", fmt.Sprintf("sha=%s", sha),
 	)
 	if err != nil {
 		if strings.Contains(err.Error(), "Reference already exists") {
-			_, err = p.runner.Run(ctx, "api", fmt.Sprintf("repos/%s/git/refs/heads/%s", repo, gh.EscapePath(branch)),
+			if branch.named {
+				head, err := p.getRefSHA(ctx, repo, branch.name)
+				if err != nil {
+					return fmt.Errorf("read the existing branch: %w", err)
+				}
+				if head != branch.head {
+					return fmt.Errorf("branch %s was created or changed after it was planned, and resetting it would discard its commits; run plan again", branch.name)
+				}
+			}
+			_, err = p.runner.Run(ctx, "api", fmt.Sprintf("repos/%s/git/refs/heads/%s", repo, gh.EscapePath(branch.name)),
 				"--method", "PATCH",
 				"-f", fmt.Sprintf("sha=%s", sha),
 				"-F", "force=true",
@@ -564,7 +583,7 @@ var (
 
 // createBranchAfterVisibilityChange is createBranchAt for a repository whose
 // visibility this apply changed: it retries a 403 until the change settles.
-func (p *Processor) createBranchAfterVisibilityChange(ctx context.Context, repo, branch, sha string) error {
+func (p *Processor) createBranchAfterVisibilityChange(ctx context.Context, repo string, branch prBranch, sha string) error {
 	deadline := time.Now().Add(visibilitySettleTimeout)
 	for {
 		err := p.createBranchAt(ctx, repo, branch, sha)
@@ -604,21 +623,17 @@ func (p *Processor) openPR(ctx context.Context, repo, base, head string, opts Ap
 		// does not tell whether it was opened.
 		return "", &gh.OutcomeUnknownError{Err: unknown.Err, Advice: "the pull request may be open; run apply again to find or open it"}
 	}
-	if err != nil && strings.Contains(err.Error(), "already exists") {
-		// gh would read a branch that starts with a hyphen as a flag before
-		// "--".
-		existing, lookupErr := p.runner.Run(ctx, "pr", "view",
-			"--repo", repo,
-			"--json", "url", "--jq", ".url",
-			"--", head,
-		)
-		if lookupErr == nil {
-			return strings.TrimSpace(string(existing)), nil
-		}
-		return "", nil
-	}
 	if err != nil {
-		return "", err
+		// Whether one is already open is read from GitHub rather than from
+		// the words of the error.
+		open, lookupErr := p.pullRequests(ctx, repo, base, head, "open")
+		switch {
+		case lookupErr != nil:
+			return "", fmt.Errorf("%w (looking for an open pull request also failed: %w)", err, lookupErr)
+		case len(open) == 0:
+			return "", err
+		}
+		return open[0].URL, nil
 	}
 	return strings.TrimSpace(string(out)), nil
 }
