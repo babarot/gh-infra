@@ -109,7 +109,7 @@ func (p *Processor) Plan(ctx context.Context, repos []*manifest.Repository, opts
 			tracker.Error(fullName, err)
 			return repoResult{index: idx, repo: r, err: err, fatal: true}
 		}
-		if err := p.checkPagesPlan(ctx, r, current, changes); err != nil {
+		if err := p.checkPagesPlan(ctx, r, current); err != nil {
 			logger.Error("pages check failed", "repo", fullName, "err", err)
 			tracker.Error(fullName, err)
 			return repoResult{index: idx, repo: r, err: err, fatal: true}

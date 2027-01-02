@@ -2,6 +2,7 @@ package repository
 
 import (
 	"context"
+	"fmt"
 	"slices"
 	"strings"
 	"testing"
@@ -163,6 +164,7 @@ func TestPagesPlanErrors(t *testing.T) {
 // Pages are left to a later plan, which the create says.
 func TestPagesOfANewRepository(t *testing.T) {
 	fake := newMissingFakeGitHub("o", "r", nil)
+	fake.s.Org.Plan = "pro"
 	p := NewProcessor(fake, manifest.NewResolver(fake))
 	repo := pagesRepo(&manifest.Pages{BuildType: manifest.Ptr("workflow")})
 	changes, _, err := p.Plan(context.Background(), []*manifest.Repository{repo}, PlanOptions{}, nil)
@@ -201,5 +203,92 @@ func TestPagesUnreadable(t *testing.T) {
 	}
 	if spec := ToManifest(context.Background(), current, nil).Spec; spec.Pages != nil {
 		t.Errorf("import writes the site it could not read: %+v", spec.Pages)
+	}
+}
+
+// A repository without commits gets its site from a later plan, which fails
+// where the owner's plan does not allow it: the plan that leaves it out fails
+// already.
+func TestPagesPlanBeforeTheFirstCommit(t *testing.T) {
+	ptr := manifest.Ptr[string]
+	const free = "pages: GitHub's free plan allows Pages only on public repositories"
+	const unreadable = "pages: cannot tell whether the plan of o allows Pages on a non-public repository (GitHub Free does not); plan with a token that can read the plan (an organization owner's, or the user's own with the user scope), or "
+	for _, tt := range []struct {
+		name    string
+		org     fakeOrg
+		commits bool
+		vis     string // what the manifest declares
+		want    string // "" for no error
+	}{
+		{name: "Free", org: fakeOrg{Plan: "free"}, want: free},
+		{name: "Free, made public", org: fakeOrg{Plan: "free"}, vis: "public"},
+		{name: "Pro", org: fakeOrg{UserOwner: true, AuthUser: "o", Plan: "pro"}},
+		{name: "a plan that cannot be read", org: fakeOrg{Plan: "pro", PlanHidden: true},
+			want: unreadable + "leave pages out until the repository has commits and Pages is enabled once on GitHub"},
+		{name: "a plan that cannot be read, with commits", org: fakeOrg{Plan: "pro", PlanHidden: true}, commits: true,
+			want: unreadable + "enable Pages once on GitHub"},
+	} {
+		for _, isNew := range []bool{false, true} {
+			if isNew && tt.commits {
+				continue
+			}
+			t.Run(fmt.Sprintf("%s, new %v", tt.name, isNew), func(t *testing.T) {
+				s := propState()
+				s.Repo.Visibility, s.Org = "private", tt.org
+				fake := newFakeGitHub("o", "r", s)
+				if !tt.commits {
+					fake.s.Repo.DefaultBranch, fake.s.Branches = "", nil
+				}
+				if isNew {
+					fake = newMissingFakeGitHub("o", "r", nil)
+					fake.s.Org = tt.org
+				}
+				repo := pagesRepo(&manifest.Pages{BuildType: ptr("workflow")})
+				if tt.vis != "" {
+					repo.Spec.Visibility = ptr(tt.vis)
+				}
+				_, _, err := NewProcessor(fake, manifest.NewResolver(fake)).Plan(context.Background(), []*manifest.Repository{repo}, PlanOptions{}, nil)
+				switch {
+				case tt.want == "" && err != nil:
+					t.Errorf("plan error = %v, want none", err)
+				case tt.want != "" && (err == nil || err.Error() != "o/r: "+tt.want):
+					t.Errorf("plan error = %v, want %q", err, tt.want)
+				}
+			})
+		}
+	}
+}
+
+// The owner's plan is read only where it decides something, and once for all
+// the repositories of an owner.
+func TestPagesPlanReads(t *testing.T) {
+	pages := &manifest.Pages{BuildType: manifest.Ptr("workflow")}
+	public := pagesRepo(pages)
+	public.Spec.Visibility = manifest.Ptr(manifest.VisibilityPublic)
+	const org = "api orgs/o"
+	for _, tt := range []struct {
+		name    string
+		repo    *manifest.Repository
+		current *CurrentState
+		want    int
+	}{
+		{"new", pagesRepo(pages), &CurrentState{IsNew: true}, 1},
+		{"without commits", pagesRepo(pages), &CurrentState{Visibility: "private", NoCommits: true}, 1},
+		{"new and public", public, &CurrentState{IsNew: true}, 0},
+		{"no pages in the manifest", pagesRepo(nil), &CurrentState{IsNew: true}, 0},
+		{"a site that exists", pagesRepo(pages), &CurrentState{Visibility: "private", Pages: CurrentPages{Enabled: true}}, 0},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			mock := &gh.MockRunner{Strict: true, Responses: map[string][]byte{org: []byte(`{"login":"o","plan":{"name":"team"}}`)}}
+			p := NewProcessor(mock, nil)
+			for range 2 {
+				if err := p.checkPagesPlan(context.Background(), tt.repo, tt.current); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if len(mock.Called) != tt.want {
+				t.Errorf("calls = %q, want %d", mock.Called, tt.want)
+			}
+		})
 	}
 }

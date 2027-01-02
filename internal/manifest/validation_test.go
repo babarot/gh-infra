@@ -226,6 +226,35 @@ func TestValidateRepository(t *testing.T) {
 				},
 			},
 		},
+		// GitHub requires one merge method.
+		{
+			name: "every merge method off fails",
+			repo: &Repository{
+				Metadata: RepositoryMetadata{Name: "my-repo", Owner: "my-org"},
+				Spec: RepositorySpec{
+					MergeStrategy: &MergeStrategy{AllowMergeCommit: Ptr(false), AllowSquashMerge: Ptr(false), AllowRebaseMerge: Ptr(false)},
+				},
+			},
+			wantErr: "my-repo: merge_strategy: allow_merge_commit, allow_squash_merge and allow_rebase_merge cannot all be false (GitHub requires at least one)",
+		},
+		{
+			name: "two merge methods off and the third omitted passes",
+			repo: &Repository{
+				Metadata: RepositoryMetadata{Name: "my-repo", Owner: "my-org"},
+				Spec: RepositorySpec{
+					MergeStrategy: &MergeStrategy{AllowMergeCommit: Ptr(false), AllowSquashMerge: Ptr(false)},
+				},
+			},
+		},
+		{
+			name: "two merge methods off and the third on passes",
+			repo: &Repository{
+				Metadata: RepositoryMetadata{Name: "my-repo", Owner: "my-org"},
+				Spec: RepositorySpec{
+					MergeStrategy: &MergeStrategy{AllowMergeCommit: Ptr(false), AllowSquashMerge: Ptr(false), AllowRebaseMerge: Ptr(true)},
+				},
+			},
+		},
 		// CodeQL default setup runs on GitHub Actions.
 		{
 			name: "code scanning default setup with Actions disabled fails",

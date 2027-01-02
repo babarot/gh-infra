@@ -119,20 +119,13 @@ func validatePagesDependencies(desired *manifest.Repository, current *CurrentSta
 	return nil
 }
 
-// checkPagesPlan fails when the plan enables a site on a private repository
-// and the owner's GitHub plan does not allow it (GitHub Free allows Pages
-// only on public repositories). A site that exists shows the plan allows it.
-func (p *Processor) checkPagesPlan(ctx context.Context, desired *manifest.Repository, current *CurrentState, changes []Change) error {
-	if desired.Spec.Pages == nil || current.Pages.Enabled {
-		return nil
-	}
-	enables := false
-	for _, c := range changes {
-		if c.Resource == manifest.ResourcePages && c.Type == ChangeCreate {
-			enables = true
-		}
-	}
-	if !enables || effectiveVisibility(desired, current) == manifest.VisibilityPublic {
+// checkPagesPlan fails when the manifest enables a site on a private
+// repository and the owner's GitHub plan does not allow it (GitHub Free allows
+// Pages only on public repositories). A site that exists shows the plan allows
+// it. A repository without commits, such as one this run creates, gets its
+// site from a later plan, which would fail: it fails now.
+func (p *Processor) checkPagesPlan(ctx context.Context, desired *manifest.Repository, current *CurrentState) error {
+	if desired.Spec.Pages == nil || current.Pages.Enabled || effectiveVisibility(desired, current) == manifest.VisibilityPublic {
 		return nil
 	}
 	owner := desired.Metadata.Owner
@@ -146,7 +139,11 @@ func (p *Processor) checkPagesPlan(ctx context.Context, desired *manifest.Reposi
 	case "pro", "team", "enterprise":
 		return nil
 	default:
-		return fmt.Errorf("pages: cannot tell whether the plan of %s allows Pages on a non-public repository (GitHub Free does not); plan with a token that can read the plan (an organization owner's, or the user's own with the user scope), or enable Pages once on GitHub", owner)
+		enable := "enable Pages once on GitHub"
+		if current.IsNew || waitsForCommits(desired, current) {
+			enable = "leave pages out until the repository has commits and Pages is enabled once on GitHub"
+		}
+		return fmt.Errorf("pages: cannot tell whether the plan of %s allows Pages on a non-public repository (GitHub Free does not); plan with a token that can read the plan (an organization owner's, or the user's own with the user scope), or %s", owner, enable)
 	}
 }
 

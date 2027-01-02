@@ -109,6 +109,11 @@ func TestApplyProperties(t *testing.T) {
 			AllowMergeCommit: bptr(true), AllowRebaseMerge: bptr(false), AllowAutoMerge: bptr(false), AllowUpdateBranch: bptr(false), AutoDeleteHeadBranches: bptr(false),
 			MergeCommitTitle: ptr("MERGE_MESSAGE"), MergeCommitMessage: ptr("PR_TITLE"),
 		}}},
+		{name: "every merge method but the one turned on", state: func(s *fakeState) {
+			s.Repo.AllowMergeCommit, s.Repo.AllowSquashMerge, s.Repo.AllowRebaseMerge = true, true, false
+		}, spec: manifest.RepositorySpec{MergeStrategy: &manifest.MergeStrategy{
+			AllowMergeCommit: bptr(false), AllowSquashMerge: bptr(false), AllowRebaseMerge: bptr(true),
+		}}},
 		{name: "one half of a commit message pair", spec: manifest.RepositorySpec{MergeStrategy: &manifest.MergeStrategy{
 			SquashMergeCommitMessage: ptr("PR_BODY"),
 		}}},

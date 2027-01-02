@@ -648,6 +648,10 @@ func fillRuleDefaults(rule map[string]any) error {
 		if err := require("required_approving_review_count", "dismiss_stale_reviews_on_push", "require_code_owner_review", "require_last_push_approval", "required_review_thread_resolution"); err != nil {
 			return err
 		}
+		// The range of GitHub's REST description; a refusal was not seen.
+		if n, ok := params["required_approving_review_count"].(float64); !ok || n < 0 || n > 10 {
+			return fakeStatus(gh.ErrValidation, "required_approving_review_count is not between 0 and 10")
+		}
 		methods, ok := params["allowed_merge_methods"]
 		if !ok {
 			params["allowed_merge_methods"] = []any{"merge", "squash", "rebase"}

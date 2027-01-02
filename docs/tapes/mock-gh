@@ -19,6 +19,9 @@
 #                                  (also the REST label names apply reads after a create)
 #     autolinks.json             — gh api repos/{owner}/{repo}/autolinks response
 #
+#   $MOCK_DIR/{owner}/plan     — name of the owner's GitHub plan (default team); empty for
+#                                  a plan the token cannot read
+#
 # Files are optional. When missing, sensible defaults are returned.
 set -euo pipefail
 
@@ -375,6 +378,22 @@ fi
 if [[ "$args" == *"/actions/permissions"* ]]; then
   delay
   echo '{"enabled":true,"allowed_actions":"all"}'
+  exit 0
+fi
+
+# The owner, always an organization, with its plan. Read by plan only for a
+# private or internal repository whose manifest enables Pages or sets
+# environment protection rules.
+if [[ "$args" =~ ^api\ orgs/([^/\ ]+)$ ]]; then
+  owner="${BASH_REMATCH[1]}" # before delay, which matches too
+  delay
+  plan="team"
+  [[ -f "$MOCK_DIR/$owner/plan" ]] && plan="$(<"$MOCK_DIR/$owner/plan")"
+  if [[ -n "$plan" ]]; then
+    printf '{"login":"%s","plan":{"name":"%s"}}\n' "$owner" "$plan"
+  else
+    printf '{"login":"%s"}\n' "$owner"
+  fi
   exit 0
 fi
 

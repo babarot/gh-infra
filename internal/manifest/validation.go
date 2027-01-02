@@ -72,6 +72,11 @@ func (r *Repository) Validate() error {
 		a != nil && a.Enabled != nil && !*a.Enabled {
 		return fmt.Errorf("%s: security.code_scanning_default_setup requires actions.enabled to be true", name)
 	}
+	// GitHub requires one merge method to stay on. A method the manifest
+	// leaves out keeps its current value, which plan checks.
+	if ms := r.Spec.MergeStrategy; ms != nil && isFalse(ms.AllowMergeCommit) && isFalse(ms.AllowSquashMerge) && isFalse(ms.AllowRebaseMerge) {
+		return fmt.Errorf("%s: %w", name, ErrNoMergeMethod)
+	}
 	if err := validatePages(name, r.Spec.Pages); err != nil {
 		return err
 	}
@@ -87,7 +92,8 @@ func (r *Repository) Validate() error {
 // entry, since an entry may supply what the defaults lack: actions.enabled
 // for the other actions fields, allowed_actions for selected_actions,
 // visibility for fork_pr_approval and fork_pr_workflows, the fork_pr_workflows
-// fields among themselves, secret_scanning for push protection,
+// fields among themselves, the merge methods among themselves (one has to
+// stay on), secret_scanning for push protection,
 // pages.build_type for pages.source, reviewers of an environment for
 // prevent_self_review. So are empty values of variables, which an entry may
 // fill in. reconcile.labels with label_sync is left there too.
@@ -220,6 +226,9 @@ func validateRuleset(at, named string, rs Ruleset) error {
 		}
 	}
 	if rs.Rules.PullRequestEnabled() {
+		if n := rs.Rules.PullRequest.RequiredApprovingReviewCount; n != nil && (*n < 0 || *n > rulesetReviewsMax) {
+			return fmt.Errorf("%s.rules.pull_request.required_approving_review_count must be between 0 and %d", named, rulesetReviewsMax)
+		}
 		if err := validateAllowedMergeMethods(rs.Rules.PullRequest.AllowedMergeMethods); err != nil {
 			return fmt.Errorf("%s.rules.pull_request.allowed_merge_methods %w", named, err)
 		}

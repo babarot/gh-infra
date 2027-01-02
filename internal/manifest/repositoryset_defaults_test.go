@@ -112,6 +112,9 @@ func TestRepositorySetDefaults_CrossFieldChecksWaitForTheMerge(t *testing.T) {
 		{"fork_pr_workflows run turned on by the entry",
 			"{visibility: private, actions: {enabled: true, fork_pr_workflows: {run_workflows_from_fork_pull_requests: false, send_secrets_and_variables: true}}}",
 			"{actions: {fork_pr_workflows: {run_workflows_from_fork_pull_requests: true}}}"},
+		{"a merge method turned on by the entry",
+			"{merge_strategy: {allow_merge_commit: false, allow_squash_merge: false, allow_rebase_merge: false}}",
+			"{merge_strategy: {allow_squash_merge: true}}"},
 		{"secret scanning turned on by the entry",
 			"{security: {secret_scanning: false, secret_scanning_push_protection: true}}",
 			"{security: {secret_scanning: true}}"},
@@ -136,6 +139,14 @@ func TestRepositorySetDefaults_CrossFieldChecksWaitForTheMerge(t *testing.T) {
 			}
 		})
 	}
+}
+
+// The merged repository is checked: neither side alone turns every method off.
+func TestRepositorySet_EveryMergeMethodOffAfterTheMerge(t *testing.T) {
+	_, err := parseSet(t,
+		"  spec: {merge_strategy: {allow_merge_commit: false, allow_squash_merge: false}}\n",
+		"  - name: a\n    spec: {merge_strategy: {allow_rebase_merge: false}}\n")
+	checkErr(t, err, "a: merge_strategy: allow_merge_commit, allow_squash_merge and allow_rebase_merge cannot all be false")
 }
 
 // An entry is checked before it is merged with the defaults: the merge keys

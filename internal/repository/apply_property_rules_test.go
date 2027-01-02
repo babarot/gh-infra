@@ -357,6 +357,9 @@ func TestApplyPropertiesBranchProtectionAndRulesets(t *testing.T) {
 		{name: "a pull request parameter", spec: manifest.RepositorySpec{Rulesets: []manifest.Ruleset{{
 			Name: "protect-main", Rules: manifest.RulesetRules{PullRequest: &manifest.RulesetPullRequest{RequiredApprovingReviewCount: iptr(2)}},
 		}}}},
+		{name: "the most approving reviews", spec: manifest.RepositorySpec{Rulesets: []manifest.Ruleset{{
+			Name: "protect-main", Rules: manifest.RulesetRules{PullRequest: &manifest.RulesetPullRequest{RequiredApprovingReviewCount: iptr(10)}},
+		}}}},
 		{name: "allowed merge methods", spec: manifest.RepositorySpec{Rulesets: []manifest.Ruleset{{
 			Name: "protect-main", Rules: manifest.RulesetRules{PullRequest: &manifest.RulesetPullRequest{AllowedMergeMethods: []string{"rebase", "squash"}}},
 		}}}},
