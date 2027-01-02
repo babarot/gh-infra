@@ -15,8 +15,8 @@ import (
 // Each patch is parsed and applied in order; the output of one becomes the input of the next.
 func ApplyPatches(content string, patches []string) (string, error) {
 	for i, p := range patches {
-		// The manifest parser reads a patch that ends a document without its
-		// last line break, and its last line would then match no line.
+		// A patch can be written without its last line break (|-), and its
+		// last line would then match no line.
 		files, _, err := gitdiff.Parse(strings.NewReader(EnsureTrailingNewline(p)))
 		if err != nil {
 			return "", fmt.Errorf("patches[%d]: %w", i, wrapPatchError("parse", err))

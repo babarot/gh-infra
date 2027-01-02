@@ -84,17 +84,26 @@ type document struct {
 	separators int
 }
 
-// documents splits data into its documents exactly as the manifest parser
-// does: blank ones are left out, and one that another follows has no line
-// break at its end, which a block scalar there is read without.
+// documents splits data into its documents as the manifest parser does
+// (splitDocuments): at each line starting with "---", leaving blank ones out.
+// A document keeps its last line break, which a block scalar at its end is
+// read with.
 func documents(data []byte) []document {
 	var docs []document
 	separators := 0
-	for part := range bytes.SplitSeq(data, []byte("\n---")) {
+	for start := 0; start < len(data); separators++ {
+		end := len(data)
+		if i := bytes.Index(data[start:], []byte("\n---")); i >= 0 {
+			end = start + i + 1
+		}
+		part := data[start:end]
+		if start > 0 {
+			part = part[len("---"):]
+		}
 		if len(bytes.TrimSpace(part)) > 0 {
 			docs = append(docs, document{part, separators})
 		}
-		separators++
+		start = end
 	}
 	return docs
 }

@@ -23,7 +23,7 @@ One or more paths can be given. When multiple paths are provided, manifests from
 
 Overlapping paths (e.g., `.` and `./repos/`) are rejected to prevent duplicate processing.
 
-YAML files that are not gh-infra manifests are silently skipped. Use `--fail-on-unknown` to treat them as errors.
+YAML files that are not gh-infra manifests are silently skipped, whether they hold a mapping, a list or something else. A list with a gh-infra manifest in it is an error, since a manifest is a document of its own. Use `--fail-on-unknown` to treat every such file as an error.
 
 ## Flags
 

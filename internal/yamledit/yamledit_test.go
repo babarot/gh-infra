@@ -700,6 +700,10 @@ func TestAppend(t *testing.T) {
 			"# top\nr:\n  - name: x\n    list:\n      - path: a # first\n  - y\n---\nk: v\n",
 			"# top\nr:\n  - name: x\n    list:\n      - path: a # first\n      - path: b\n        patches:\n        - p\n  - y\n---\nk: v\n",
 		},
+		"after a block that ends a document": {
+			"r:\n  - list:\n      - |\n        a\n---\nk: v\n",
+			"r:\n  - list:\n      - |\n        a\n      - path: b\n        patches:\n        - p\n---\nk: v\n",
+		},
 		"flow": {
 			"r: [{name: x, list: [{path: a}]}, y]\n",
 			"r: [{name: x, list: [{path: a}, {path: b, patches: [p]}]}, y]\n",
@@ -713,10 +717,9 @@ func TestAppend(t *testing.T) {
 		})
 	}
 	for name, data := range map[string]string{
-		"not a list":                     "r:\n  - list: a\n",
-		"an anchor":                      "r:\n  - list: &l [a]\n",
-		"an alias":                       "l: &l [a]\nr:\n  - list: *l\n",
-		"block at the end of a document": "r:\n  - list:\n      - |\n        a\n---\nk: v\n",
+		"not a list": "r:\n  - list: a\n",
+		"an anchor":  "r:\n  - list: &l [a]\n",
+		"an alias":   "l: &l [a]\nr:\n  - list: *l\n",
 	} {
 		t.Run(name, func(t *testing.T) {
 			got, err := Append([]byte(data), 0, "$.r[0].list", "b")

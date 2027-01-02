@@ -131,14 +131,15 @@ func resolveLocal(source, destPath, yamlDir string) ([]FileEntry, error) {
 	}
 	info, err := os.Stat(srcPath)
 	if err != nil {
-		return nil, err
+		return nil, displayPathError(err)
 	}
 	if info.IsDir() {
-		return expandDir(srcPath, destPath)
+		entries, err := expandDir(srcPath, destPath)
+		return entries, displayPathError(err)
 	}
 	content, err := os.ReadFile(srcPath)
 	if err != nil {
-		return nil, err
+		return nil, displayPathError(err)
 	}
 	return []FileEntry{{Path: destPath, Content: string(content), OriginalSource: srcPath}}, nil
 }
@@ -262,7 +263,7 @@ func resolvePatches(patches []string, yamlDir string) ([]string, error) {
 		}
 		content, err := os.ReadFile(patchPath)
 		if err != nil {
-			return nil, fmt.Errorf("patches[%d]: %w", i, err)
+			return nil, fmt.Errorf("patches[%d]: %w", i, displayPathError(err))
 		}
 		resolved = append(resolved, string(content))
 	}

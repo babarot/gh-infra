@@ -29,7 +29,7 @@ The comment starts with the summary, then has one collapsed block per repository
 </details>
 ```
 
-With [`--changed-since`](../../patterns/ci-cd/#only-what-changed), the summary is followed by `Planned N of M resources changed since <ref>.`, and when nothing changed the heading is `### Plan: no manifests changed since <ref>` instead of `### Plan: no changes`, so the comment shows whether anything was planned.
+With [`--changed-since`](../../patterns/ci-cd/#only-what-changed), the summary is followed by `Planned N of M resources changed since <ref>.`, and when nothing changed the heading is `### Plan: no manifests changed since <ref>` instead of `### Plan: no changes`, so the comment shows whether anything was planned. When the paths hold no manifests at all, the heading is `### Plan: no manifests found`.
 
 The values in the tables read on GitHub as they are in the manifest: characters that Markdown would interpret, such as `*`, `_` and `\`, are written as character references (`&#42;`). For the same reason, URLs are shown as text, not as links. To search or parse a plan, use [JSON output](../json-output/) instead of the Markdown source.
 

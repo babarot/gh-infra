@@ -173,7 +173,7 @@ With `--detailed-exitcode`, `plan` exits with:
 | Code | Meaning |
 |---|---|
 | `0` | No changes, or `--changed-since` found nothing that changed |
-| `1` | The plan failed: an error, a repository that could not be fetched (for example a rate limit), a bad ref, a `--repo` that is empty or in no manifest, or paths with no manifests |
+| `1` | The plan failed: an error, a repository that could not be fetched (for example a rate limit), a bad ref, a `--repo` that is empty or in no manifest, or paths with no manifests (also with `--changed-since`) |
 | `2` | Changes were found |
 | `130`, `143` | The plan was interrupted by SIGINT (`130`, also Ctrl+C) or SIGTERM (`143`) |
 

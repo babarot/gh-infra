@@ -75,12 +75,12 @@ Flags:
 - `--detailed-exitcode`: exit 0 no changes, 1 error, 2 changes (prefer this in CI)
 - `--ci`: deprecated (warns); exits 1 for changes and errors alike, disables colors. Use `--detailed-exitcode`, and `NO_COLOR=1` for plain output
 - `--changed-since <ref>`: only manifests changed since the git ref (merge base to working tree, plus untracked) and File/FileSet docs whose local `source:` files/dirs or `patches:` files changed; no API calls when nothing changed. Needs the ref in the checkout (`fetch-depth: 0` in CI); every path must be inside the git repo; `github://` source changes are not detected. Unchanged File/FileSet docs writing to a selected doc's repositories are still rendered (no GitHub reads, but their `github://` sources are fetched) to report two FileSets leaving one file different. Nothing changed -> exit 0 (also with `--detailed-exitcode`); a bad ref (e.g. an all-zero `github.event.before`) -> exit 1. CI workflows: see the `ci-cd` skill
-- `--fail-on-unknown`: fail on non-gh-infra YAML kinds instead of skipping
+- `--fail-on-unknown`: fail on YAML that is no gh-infra manifest (another kind, or a root that is not a mapping) instead of skipping
 - `--diff`: print a unified diff for each FileSet file change (up to 500 lines per file; none for deletes)
-- `-o`, `--output json`: print only a JSON document on stdout (summary, changes, warnings, errors); prefer it over parsing text. With `--changed-since` it adds `changed_since: {ref, selected, total}`; `selected: 0` means nothing was planned (not "no changes")
+- `-o`, `--output json`: print only a JSON document on stdout (summary, changes, warnings, errors); prefer it over parsing text. With `--changed-since` it adds `changed_since: {ref, selected, total}`; `selected: 0` means nothing was planned (not "no changes"). `no_manifests: true`: the paths hold no manifests, so check the path; also with `apply -o json`
 - text output lists the files of a repository under one `~ FileSet: N files, via push|pull_request` header per `File`/`FileSet`, as `apply` delivers them; one repository can have both. The header does not name the FileSet; `-o json` has `fileset` and `via` per file
 - text output prints repositories whose changes read the same once, as `~ N repositories ... each` with every name below it; the counts are per repository. A `! differs per repository: ...` line means they differ in what text output does not show (file contents, ruleset actors/rules, secret values, FileSet branch/commit message), so do not read the block as "identical apply". `-o json` lists every repository separately
-- `-o`, `--output markdown`: print only a pull request comment (summary, a collapsed table per repository with `via` on each file row, warnings, errors). With `--changed-since`: `Plan: no manifests changed since <ref>` when nothing was selected, otherwise a `Planned N of M resources ...` line
+- `-o`, `--output markdown`: print only a pull request comment (summary, a collapsed table per repository with `via` on each file row, warnings, errors). With `--changed-since`: `Plan: no manifests changed since <ref>` when nothing was selected, otherwise a `Planned N of M resources ...` line. `Plan: no manifests found` when the paths hold none
 
 Exit status:
 
@@ -88,7 +88,7 @@ Exit status:
 - an already archived repo with changes, FileSet changes included (and no `archived: false`), is reported and skipped the same way
 - a skipped repo is skipped whole: a failure in its Repository or its FileSet plan drops both its settings and its file changes
 - a repository that does not exist is planned as `+ repository` plus its rulesets, Actions policies, secrets, variables, labels, autolinks and milestones, applied in one run, including deleting undeclared default labels under authoritative label reconcile (one `- GitHub's default labels not declared here` change); branch protection and Pages are left to the next plan (listed as notes / `warnings`), as they are for a repository that exists without commits
-- with `--detailed-exitcode`, exits 2 when changes are detected; an error (1) wins over changes; paths with no manifests also exit 1; an interrupted plan exits 130/143 with or without the flag
+- with `--detailed-exitcode`, exits 2 when changes are detected; an error (1) wins over changes; paths with no manifests also exit 1, with or without `--changed-since`; an interrupted plan exits 130/143 with or without the flag
 - with the deprecated `--ci`, exits 1 when changes are detected
 
 ## apply
@@ -103,7 +103,7 @@ Flags:
 - `--auto-approve`: skip confirmation prompt
 - `--force-secrets`: re-send all declared secrets
 - `--changed-since <ref>`: same selection as `plan`; a failed run's changes are not retried by the next push, so keep a periodic full plan/apply
-- `--fail-on-unknown`: fail on non-gh-infra YAML kinds instead of skipping
+- `--fail-on-unknown`: fail on YAML that is no gh-infra manifest (another kind, or a root that is not a mapping) instead of skipping
 - `-o`, `--output json`: print only a JSON document with a `status` per change; requires `--auto-approve`
 
 Exit status: 1 if any change fails or any repository could not be fetched (those repos are skipped; the rest are still applied).

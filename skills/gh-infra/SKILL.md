@@ -85,7 +85,7 @@ spec:
   files: [...]              # FileSet: files to distribute
 ```
 
-A single YAML file can contain multiple `---`-separated documents. Anchors do not cross document boundaries.
+A single YAML file can contain multiple `---`-separated documents. Anchors do not cross document boundaries. A block scalar that ends a document keeps its line break (`|`); write `|-` for a value without it.
 
 ## Command Workflow
 
@@ -141,7 +141,7 @@ For `validate`, `plan`, and `apply`:
 - Multiple paths: `gh infra plan ./repos/ ./files/` — manifests from all paths are combined
 - Overlapping paths (e.g., `.` and `./repos/`) are rejected
 - Subdirectories are not scanned
-- Unknown YAML kinds are skipped unless `--fail-on-unknown` is set
+- YAML that is no manifest (another kind, or a list) is skipped unless `--fail-on-unknown` is set; a list with a gh-infra manifest in it is always an error
 
 ## Common Patterns
 

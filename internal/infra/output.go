@@ -53,6 +53,10 @@ type Document struct {
 	// get to are not_applied.
 	Interrupted bool `json:"interrupted,omitempty"`
 
+	// NoManifests is set when the paths hold no manifests, so "nothing to
+	// plan" can be told from "planned, no changes".
+	NoManifests bool `json:"no_manifests,omitempty"`
+
 	// ChangedSince is set when --changed-since selected what to plan, so
 	// "nothing was planned" can be told from "planned, no changes".
 	ChangedSince *ChangedSince `json:"changed_since,omitempty"`
@@ -172,6 +176,7 @@ func (r *PlanResult) document(showDiff bool, usage *APIUsage) Document {
 		Changes:       []ChangeEntry{},
 		Warnings:      []Message{},
 		Errors:        []Message{},
+		NoManifests:   r.NoManifests,
 		ChangedSince:  r.ChangedSince,
 		API:           usage,
 	}
