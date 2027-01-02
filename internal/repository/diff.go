@@ -115,6 +115,7 @@ func (dc diffContext) group(field string, childFn func(cc *[]Change)) []Change {
 //   - actions.fork_pr_workflows is unsupported for public repositories.
 //   - security.automated_security_fixes requires security.vulnerability_alerts
 //     to be effectively true. Required by the GitHub API.
+//   - merge_strategy must leave at least one merge method on.
 //   - merge_strategy squash/merge commit title+message must be a valid pairing
 //     per the GitHub API.
 //   - security.secret_scanning_push_protection requires
@@ -173,6 +174,9 @@ func ValidateDependencies(desired *manifest.Repository, current *CurrentState) e
 		}
 	}
 
+	if err := validateMergeMethods(desired, current); err != nil {
+		return err
+	}
 	return validateMergeCommitPairs(desired, current)
 }
 
@@ -428,6 +432,60 @@ var newRepositoryMergeStrategy = CurrentMergeStrategy{
 	SquashMergeCommitTitle: "COMMIT_OR_PR_TITLE", SquashMergeCommitMessage: "COMMIT_MESSAGES",
 }
 
+// currentMergeStrategy returns the merge settings before apply.
+func currentMergeStrategy(current *CurrentState) CurrentMergeStrategy {
+	if current.IsNew {
+		return newRepositoryMergeStrategy
+	}
+	return current.MergeStrategy
+}
+
+// validateMergeMethods fails when the plan turns off every merge method that
+// is on: GitHub requires one (no_merge_method). When none is on already, the
+// plan turns nothing off, and there is nothing for GitHub to refuse.
+func validateMergeMethods(desired *manifest.Repository, current *CurrentState) error {
+	ms := desired.Spec.MergeStrategy
+	if ms == nil {
+		return nil
+	}
+	cur := currentMergeStrategy(current)
+	wasOn := false
+	var keptOff []string // off on GitHub and left out of the manifest
+	for _, m := range []struct {
+		field   string
+		desired *bool
+		current bool
+	}{
+		{"allow_merge_commit", ms.AllowMergeCommit, cur.AllowMergeCommit},
+		{"allow_squash_merge", ms.AllowSquashMerge, cur.AllowSquashMerge},
+		{"allow_rebase_merge", ms.AllowRebaseMerge, cur.AllowRebaseMerge},
+	} {
+		if effectiveBool(m.desired, m.current) {
+			return nil
+		}
+		wasOn = wasOn || m.current
+		if m.desired == nil {
+			keptOff = append(keptOff, m.field)
+		}
+	}
+	switch {
+	case !wasOn:
+		return nil
+	case len(keptOff) > 0:
+		return fmt.Errorf("%w; not set in the manifest and false on GitHub: %s", manifest.ErrNoMergeMethod, strings.Join(keptOff, ", "))
+	}
+	return manifest.ErrNoMergeMethod
+}
+
+// effectiveBool returns the value a setting has after apply: the manifest's,
+// or the current one when the manifest leaves it out.
+func effectiveBool(desired *bool, current bool) bool {
+	if desired != nil {
+		return *desired
+	}
+	return current
+}
+
 // validateMergeCommitPairs checks that the effective squash/merge commit
 // title+message combinations are valid per the GitHub API. When a merge type
 // is effectively disabled, GitHub rejects any change to its title/message
@@ -438,19 +496,7 @@ func validateMergeCommitPairs(desired *manifest.Repository, current *CurrentStat
 	if ms == nil {
 		return nil
 	}
-	cur := current.MergeStrategy
-	if current.IsNew {
-		cur = newRepositoryMergeStrategy
-	}
-
-	// Resolve the effective enabled state for each merge type: desired overrides
-	// current; if neither specifies, the current state is authoritative.
-	effectiveBool := func(desired *bool, current bool) bool {
-		if desired != nil {
-			return *desired
-		}
-		return current
-	}
+	cur := currentMergeStrategy(current)
 
 	type pair struct {
 		scope          string

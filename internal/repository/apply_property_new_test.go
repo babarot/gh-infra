@@ -31,6 +31,8 @@ func TestApplyPropertiesNewRepository(t *testing.T) {
 		// noSecretScanning: the owner lacks GitHub Secret Protection;
 		// noCodeScanning, GitHub Code Security.
 		noSecretScanning, noCodeScanning bool
+		// plan is the owner's GitHub plan, "" for Free.
+		plan string
 		// waits: the spec has something only a branch makes possible, which
 		// the plan leaves out until there is one.
 		waits bool
@@ -114,12 +116,20 @@ func TestApplyPropertiesNewRepository(t *testing.T) {
 				AllowMergeCommit: bptr(false), MergeCommitTitle: ptr("MERGE_MESSAGE"), MergeCommitMessage: ptr("PR_TITLE"),
 			},
 		}},
+		// The method left out is on in a new repository.
+		{name: "two merge methods off", spec: manifest.RepositorySpec{
+			MergeStrategy: &manifest.MergeStrategy{AllowMergeCommit: bptr(false), AllowSquashMerge: bptr(false)},
+		}},
 		{name: "Dependabot security updates with alerts", spec: manifest.RepositorySpec{
 			Security: &manifest.Security{VulnerabilityAlerts: bptr(true), AutomatedSecurityFixes: bptr(true)},
 		}},
 		{name: "pages from a branch waits for it", spec: manifest.RepositorySpec{
 			Visibility: ptr("public"),
 			Pages:      &manifest.Pages{BuildType: ptr("legacy"), Source: &manifest.PagesSource{Branch: "main"}},
+		}, waits: true},
+		{name: "pages of a private repository wait where the owner's plan allows them", plan: "pro", spec: manifest.RepositorySpec{
+			Visibility: ptr("private"),
+			Pages:      &manifest.Pages{BuildType: ptr("workflow")},
 		}, waits: true},
 		// Push protection requires secret scanning: the create enables
 		// scanning first.
@@ -200,6 +210,7 @@ func TestApplyPropertiesNewRepository(t *testing.T) {
 				}
 				fake := newMissingFakeGitHub("o", "r", labels)
 				fake.s.Org = propRulesState().Org
+				fake.s.Org.Plan = tt.plan
 				fake.s.NoSecretScanning = tt.noSecretScanning
 				fake.s.NoCodeScanning = tt.noCodeScanning
 				fake.unknownWrites = unknownWrites
@@ -290,6 +301,12 @@ func TestPlan_NewRepositoryRefused(t *testing.T) {
 		}}, "merge_strategy.squash_merge_commit_title/message cannot be changed while merge_strategy.allow_squash_merge is false"},
 		{"pages without a build type", manifest.RepositorySpec{Pages: &manifest.Pages{CNAME: ptr("docs.example.com")}},
 			"pages: GitHub Pages is not enabled on o/r; set pages.build_type to enable it"},
+		{"every merge method off", manifest.RepositorySpec{MergeStrategy: &manifest.MergeStrategy{
+			AllowMergeCommit: bptr(false), AllowSquashMerge: bptr(false), AllowRebaseMerge: bptr(false),
+		}}, "merge_strategy: allow_merge_commit, allow_squash_merge and allow_rebase_merge cannot all be false"},
+		// The owner of the fake is on GitHub Free.
+		{"pages of a private repository on GitHub Free", manifest.RepositorySpec{Pages: &manifest.Pages{BuildType: ptr("workflow")}},
+			"pages: GitHub's free plan allows Pages only on public repositories"},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			ctx := context.Background()

@@ -15,8 +15,15 @@ import (
 
 const (
 	topicsMax          = 20
-	requiredReviewsMax = 6
+	requiredReviewsMax = 6  // of branch protection
+	rulesetReviewsMax  = 10 // of the pull_request rule of a ruleset
 )
+
+// ErrNoMergeMethod is a repository left without a merge method, which GitHub
+// refuses (no_merge_method).
+var ErrNoMergeMethod = errors.New("merge_strategy: allow_merge_commit, allow_squash_merge and allow_rebase_merge cannot all be false (GitHub requires at least one)")
+
+func isFalse(b *bool) bool { return b != nil && !*b }
 
 var (
 	labelColor = regexp.MustCompile(`^[0-9A-Fa-f]{6}$`)

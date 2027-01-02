@@ -2564,7 +2564,7 @@ func TestValidateDependencies_MergeCommitPairs(t *testing.T) {
 				ms.MergeCommitTitle = manifest.Ptr("PR_TITLE")
 				ms.MergeCommitMessage = manifest.Ptr("PR_BODY")
 			},
-			currentMS:   CurrentMergeStrategy{AllowMergeCommit: true, MergeCommitTitle: "MERGE_MESSAGE", MergeCommitMessage: "PR_TITLE"},
+			currentMS:   CurrentMergeStrategy{AllowMergeCommit: true, AllowRebaseMerge: true, MergeCommitTitle: "MERGE_MESSAGE", MergeCommitMessage: "PR_TITLE"},
 			wantErr:     true,
 			wantErrText: "allow_merge_commit is false",
 		},
@@ -2575,7 +2575,7 @@ func TestValidateDependencies_MergeCommitPairs(t *testing.T) {
 				ms.MergeCommitTitle = manifest.Ptr("MERGE_MESSAGE")
 				ms.MergeCommitMessage = manifest.Ptr("PR_TITLE")
 			},
-			currentMS: CurrentMergeStrategy{AllowMergeCommit: true, MergeCommitTitle: "MERGE_MESSAGE", MergeCommitMessage: "PR_TITLE"},
+			currentMS: CurrentMergeStrategy{AllowMergeCommit: true, AllowRebaseMerge: true, MergeCommitTitle: "MERGE_MESSAGE", MergeCommitMessage: "PR_TITLE"},
 			wantErr:   false,
 		},
 		{
@@ -2999,6 +2999,48 @@ func TestValidateDependencies_ForkPRWorkflows(t *testing.T) {
 				t.Errorf("unexpected error: %v", err)
 			case tt.wantErr != "" && (err == nil || !strings.Contains(err.Error(), tt.wantErr)):
 				t.Errorf("error = %v, want one containing %q", err, tt.wantErr)
+			}
+		})
+	}
+}
+
+// GitHub refuses a repository without a merge method. A method the manifest
+// leaves out keeps its current value.
+func TestValidateDependencies_MergeMethods(t *testing.T) {
+	on, off := manifest.Ptr(true), manifest.Ptr(false)
+	const none = "merge_strategy: allow_merge_commit, allow_squash_merge and allow_rebase_merge cannot all be false (GitHub requires at least one)"
+	methods := func(merge, squash, rebase *bool) *manifest.MergeStrategy {
+		return &manifest.MergeStrategy{AllowMergeCommit: merge, AllowSquashMerge: squash, AllowRebaseMerge: rebase}
+	}
+	has := func(merge, squash, rebase bool) *CurrentState {
+		return &CurrentState{MergeStrategy: CurrentMergeStrategy{AllowMergeCommit: merge, AllowSquashMerge: squash, AllowRebaseMerge: rebase}}
+	}
+	for _, tt := range []struct {
+		name    string
+		desired *manifest.MergeStrategy
+		current *CurrentState
+		want    string // "" for no error
+	}{
+		{"every method off", methods(off, off, off), has(true, true, true), none},
+		{"every method off, two already", methods(off, off, off), has(false, true, false), none},
+		{"rebase left out and off", methods(off, off, nil), has(true, true, false), none + "; not set in the manifest and false on GitHub: allow_rebase_merge"},
+		{"squash left out and off", methods(off, nil, off), has(true, false, true), none + "; not set in the manifest and false on GitHub: allow_squash_merge"},
+		{"merge and rebase left out and off", methods(nil, off, nil), has(false, true, false), none + "; not set in the manifest and false on GitHub: allow_merge_commit, allow_rebase_merge"},
+		{"rebase left out and on", methods(off, off, nil), has(true, true, true), ""},
+		{"rebase turned on by the same plan", methods(off, off, on), has(true, true, false), ""},
+		{"no method in the manifest", methods(nil, nil, nil), has(false, true, false), ""},
+		{"no merge_strategy", nil, has(false, true, false), ""},
+		{"nothing to turn off", methods(off, nil, nil), has(false, false, false), ""},
+		{"a new repository, two off", methods(off, off, nil), &CurrentState{IsNew: true}, ""},
+		{"a new repository, every method off", methods(off, off, off), &CurrentState{IsNew: true}, none},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			got := ""
+			if err := ValidateDependencies(&manifest.Repository{Spec: manifest.RepositorySpec{MergeStrategy: tt.desired}}, tt.current); err != nil {
+				got = err.Error()
+			}
+			if got != tt.want {
+				t.Errorf("error = %q, want %q", got, tt.want)
 			}
 		})
 	}

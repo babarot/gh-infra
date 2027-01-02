@@ -123,6 +123,11 @@ func TestSpecValues(t *testing.T) {
 		{"required_reviews 7", reviews("7"), ".branch_protection[0].required_reviews must be between 0 and 6"},
 		{"required_reviews -3", reviews("-3"), "required_reviews"},
 
+		{"ruleset reviews 0", rs("rules: {pull_request: {required_approving_review_count: 0}}"), ""},
+		{"ruleset reviews 10", rs("rules: {pull_request: {required_approving_review_count: 10}}"), ""},
+		{"ruleset reviews 11", rs("rules: {pull_request: {required_approving_review_count: 11}}"), ".rulesets[x].rules.pull_request.required_approving_review_count must be between 0 and 10"},
+		{"ruleset reviews -1", rs("rules: {pull_request: {required_approving_review_count: -1}}"), ".rules.pull_request.required_approving_review_count must be between 0 and 10"},
+
 		{"ruleset conditions", rs(refs("refs/heads/main")), ""},
 		{"ruleset conditions without ref_name", rs("conditions: {}"), ".rulesets[x].conditions has no ref_name"},
 		{"ruleset conditions with an empty ref_name", rs("conditions: {ref_name: {}}"), ".conditions.ref_name.include must not be empty"},

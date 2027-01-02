@@ -123,6 +123,8 @@ spec:
 | `squash_merge_commit_title` | string | Title format for squash merges |
 | `squash_merge_commit_message` | string | Message format for squash merges |
 
+GitHub requires at least one merge method. `validate` fails when the manifest sets all three to `false`. `plan` fails when it turns off the ones that are on and the one left out is already off on GitHub.
+
 GitHub accepts only some combinations of a title and a message, and `plan` fails for the others:
 
 | | Title | Message |

@@ -23,7 +23,7 @@ const importGh = `#!/bin/sh
 case "$*" in
   *o/gone*|*o/lost*) echo "GraphQL: Could not resolve to a Repository with the name 'o/gone'. (repository)" >&2; exit 1 ;;
   "label list --repo o/unread"*) echo "gh: Resource not accessible (HTTP 403)" >&2; exit 1 ;;
-  "repo view"*) echo '{"description":"remote","visibility":"PUBLIC"}' ;;
+  "repo view"*) echo '{"description":"remote","visibility":"PUBLIC","mergeCommitAllowed":true}' ;;
   "api graphql"*) echo '{"autoMergeAllowed":false,"allowUpdateBranch":false,"squashMergeCommitTitle":"COMMIT_OR_PR_TITLE","squashMergeCommitMessage":"COMMIT_MESSAGES","mergeCommitTitle":"MERGE_MESSAGE","mergeCommitMessage":"PR_TITLE"}' ;;
   */environments*) echo '[{"total_count":0,"environments":[]}]' ;;
   */pages) echo "gh: Not Found (HTTP 404)" >&2; exit 1 ;;
