@@ -87,6 +87,23 @@ func ForDisplay(changes []Change) []Change {
 	})
 }
 
+// Skip makes the changes that shown stands for no-ops, so apply leaves them
+// out. shown is one of the changes ForDisplay returns for changes: a
+// ChangeMove stands for both the create and the delete, which are never
+// applied one without the other (ADR-011). Entries are told apart by their
+// position, since the templates of two can render to one path.
+func Skip(changes []Change, shown Change) {
+	for i := range changes {
+		c := &changes[i]
+		if c.FileSet != shown.FileSet || c.Target != shown.Target || c.EntryIndex != shown.EntryIndex {
+			continue
+		}
+		if c.Path == shown.Path || (shown.Type == ChangeMove && c.movedAway) {
+			c.Type = ChangeNoOp
+		}
+	}
+}
+
 // CountMoves returns how many changes ForDisplay shows as a move.
 func CountMoves(changes []Change) int {
 	n := 0

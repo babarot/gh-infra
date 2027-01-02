@@ -2,8 +2,11 @@ package ui
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 	"testing"
+
+	tea "charm.land/bubbletea/v2"
 )
 
 func TestGenerateDiff_Update(t *testing.T) {
@@ -261,5 +264,64 @@ func TestDiffEntry_CycleAction(t *testing.T) {
 	}
 	if entry.Current != "skip-current\n" {
 		t.Fatalf("Current after third cycle = %q, want skip-current", entry.Current)
+	}
+}
+
+// ---------------------------------------------------------------------------
+// Moved files
+// ---------------------------------------------------------------------------
+
+func TestDiffViewer_Move(t *testing.T) {
+	DisableStyles()
+	const unchanged = "(moved, content unchanged)"
+
+	for _, tt := range []struct {
+		name             string
+		current, desired string
+		pane, skipped    []string // below the divider
+	}{
+		{"same content", "x\n", "x\n", []string{unchanged}, []string{"x"}},
+		{"changed content", "x\ny\n", "x\nz\n", []string{"-y", "+z", " x"}, []string{"x", "y"}},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			m := newDiffViewModel([]DiffEntry{
+				{Path: "new.yml", From: "old.yml", Target: "o/r", Icon: IconChange, Current: tt.current, Desired: tt.desired,
+					Action: "apply", DefaultAction: "apply", AllowedActions: []string{"apply", "skip"}},
+			})
+			m.Update(tea.WindowSizeMsg{Width: 100, Height: 20})
+
+			items := m.buildListItems()
+			if len(items) != 2 || items[1].text != "  ▸ ~ new.yml (moved)" {
+				t.Errorf("list = %+v, want the repository and one line for the move", items)
+			}
+			check := func(action string, want []string) {
+				t.Helper()
+				lines := m.buildRightPane(m.entries[0], 60)
+				if got, want := strings.Join(lines[:3], "|"), action+"|From:   old.yml|Target: new.yml"; got != want {
+					t.Errorf("header = %q, want %q", got, want)
+				}
+				for _, l := range want {
+					if !slices.Contains(lines[3:], l) {
+						t.Errorf("pane has no line %q:\n%s", l, strings.Join(lines, "\n"))
+					}
+				}
+			}
+			check("Action: apply (default)", tt.pane)
+			m.Update(tea.KeyPressMsg{Code: tea.KeyTab})
+			check("Action: skip (will not be applied)", tt.skipped)
+			m.Update(tea.KeyPressMsg{Code: tea.KeyTab})
+			check("Action: apply (default)", tt.pane)
+		})
+	}
+}
+
+// The list pane is as wide as its longest label, which for a move is longer
+// than its path.
+func TestDiffViewer_MoveLabelFits(t *testing.T) {
+	DisableStyles()
+	m := newDiffViewModel([]DiffEntry{{Path: ".github/workflows/shared-ci.yml", From: "ci.yml", Target: "o/r", Icon: IconChange}})
+	m.Update(tea.WindowSizeMsg{Width: 120, Height: 20})
+	if got := m.buildListItems()[1].text; !strings.HasSuffix(got, "shared-ci.yml (moved)") {
+		t.Errorf("list line = %q, want it whole", got)
 	}
 }

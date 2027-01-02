@@ -17,7 +17,7 @@ func TestBuildDiffEntries(t *testing.T) {
 		{Path: "e.txt", Target: "org/repo", Type: fileset.ChangeDelete, Current: "bye\n"},
 	}
 
-	entries := buildDiffEntries(changes)
+	entries := buildDiffEntries(shownChanges(changes))
 
 	// Should filter out NoOp
 	if len(entries) != 3 {
@@ -54,7 +54,7 @@ func TestApplySkipSelections_NoSkip(t *testing.T) {
 		{Path: "a.txt", Target: "org/repo", Action: "apply"},
 	}
 
-	applySkipSelections(changes, entries)
+	applySkipSelections(changes, shownChanges(changes), entries)
 
 	if changes[0].Type != fileset.ChangeUpdate {
 		t.Errorf("expected FileUpdate (unchanged), got %s", changes[0].Type)
@@ -71,7 +71,7 @@ func TestApplySkipSelections_SkipMarked(t *testing.T) {
 		{Path: "b.txt", Target: "org/repo", Action: "apply"},
 	}
 
-	applySkipSelections(changes, entries)
+	applySkipSelections(changes, shownChanges(changes), entries)
 
 	if changes[0].Type != fileset.ChangeNoOp {
 		t.Errorf("a.txt: expected FileNoOp (skipped), got %s", changes[0].Type)
@@ -91,7 +91,7 @@ func TestApplySkipSelections_DifferentTargets(t *testing.T) {
 		{Path: "a.txt", Target: "org/repo-b", Action: "apply"},
 	}
 
-	applySkipSelections(changes, entries)
+	applySkipSelections(changes, shownChanges(changes), entries)
 
 	if changes[0].Type != fileset.ChangeNoOp {
 		t.Errorf("repo-a: expected FileNoOp (skipped), got %s", changes[0].Type)

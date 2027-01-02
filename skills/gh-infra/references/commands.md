@@ -116,4 +116,4 @@ Interactive diff viewer:
 - `d` / `u`: scroll diff
 - `q` / `Esc`: return to confirmation
 
-Apply/skip choices are runtime-only. They do not rewrite the manifest.
+Apply/skip choices are runtime-only. They do not rewrite the manifest. A file moved with `moved_from` is one entry, `<new path> (moved)`: skipping it skips the whole move, so the file stays at its old path.

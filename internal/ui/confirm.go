@@ -179,7 +179,7 @@ func (m *confirmDiffModel) View() tea.View {
 		b.WriteString("\n")
 		b.WriteString(Dim.Render("  Non-default actions:") + "\n")
 		for _, e := range selected {
-			fmt.Fprintf(&b, "    %s -> %s\n", Dim.Render(e.DisplayPath()), Dim.Render(string(e.Action)))
+			fmt.Fprintf(&b, "    %s -> %s\n", Dim.Render(e.listLabel()), Dim.Render(string(e.Action)))
 		}
 	}
 
