@@ -195,6 +195,8 @@ spec:
 
 A rule you leave out is left as it is on GitHub, including rules gh-infra does not manage: `apply` reads the policy and sends its rules back with only the ones you declare changed. `allowed_events` and `allowed_actors` are compared without regard to order, and the list you declare replaces the whole list, so an actor you leave out is removed. An empty list (`[]`) means nobody, or no event, can start a workflow; a key with no value is refused as a likely mistake.
 
+`apply` updates or deletes the policy that `plan` read, by its ID. If the policy was deleted or created again on GitHub after the plan, the change fails and nothing is written, and the same for an update of a policy that was renamed; run the plan again.
+
 Each actor takes exactly one of these keys:
 
 | Key | Value |

@@ -39,6 +39,8 @@ GitHub has no API to change an autolink, so `apply` deletes it and creates it ag
 
 If the create fails after the delete, the autolink is missing until the next `apply`, which plans it as new.
 
+`apply` changes or deletes the autolink that `plan` read, by its ID. If it was deleted or created again on GitHub after the plan, the change fails and nothing is written; run the plan again.
+
 ## Reconcile Mode
 
 By default, gh-infra only creates and changes autolinks. To delete autolinks that are not in the manifest, set `reconcile.autolinks` to `authoritative`:

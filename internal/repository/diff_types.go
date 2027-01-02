@@ -20,10 +20,11 @@ type Change struct {
 	OldValue any
 	NewValue any
 
-	// ObjectID is the ID of the GitHub object an update changes, where apply
-	// needs one: the object the plan compared. Apply must not look it up by
-	// name again, or it could change one the plan did not show. It is not
-	// part of the plan's output.
+	// ObjectID is the ID (for a milestone, the number) of the GitHub object
+	// an update changes or a deletion deletes, where apply needs one and
+	// OldValue does not hold it: the object the plan compared. Apply must not
+	// look it up by name again, or it could change one the plan did not show.
+	// It is not part of the plan's output.
 	ObjectID int
 
 	// Details are display-only plan rendering details. They must not be

@@ -29,7 +29,7 @@ spec:
 - Fetched via `GET /repos/{owner}/{repo}/milestones?state=all`
 - Created via `POST /repos/{owner}/{repo}/milestones`
 - Updated via `PATCH /repos/{owner}/{repo}/milestones/{number}`
-- Title is the human identifier; API uses `number` (resolved internally)
+- Title is the human identifier; API uses `number`. `apply` updates the milestone `plan` read, by number: one deleted, created again or renamed since fails the change; run plan again
 
 ## Gotchas
 

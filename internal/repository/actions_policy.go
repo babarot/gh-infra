@@ -278,6 +278,7 @@ func diffActionsPolicies(ctx context.Context, name string, desired *manifest.Rep
 				Name:     name,
 				Field:    "actions_policy",
 				NewValue: dp.Name,
+				ObjectID: cp.ID,
 				Details:  fieldChanges,
 			})
 		}
@@ -433,22 +434,20 @@ func (p *Processor) applyActionsPolicy(ctx context.Context, c Change, repo *mani
 		return p.sendActionsPolicy(ctx, owner, name, target, base, "POST", payload)
 
 	case ChangeUpdate:
+		if c.ObjectID == 0 {
+			return fmt.Errorf("actions policy %q update change is missing the policy ID", policyName)
+		}
 		// The PUT replaces the rules as a whole, so build them from the
 		// current policy: what the manifest leaves out must keep its value.
-		policies, err := p.fetchActionsPolicies(ctx, owner, name, true)
+		current, err := p.currentActionsPolicy(ctx, owner, name, policyName, c.ObjectID)
 		if err != nil {
 			return err
-		}
-		current := policies[policyName]
-		if current == nil {
-			return fmt.Errorf("actions policy %q no longer exists on %s/%s", policyName, owner, name)
 		}
 		// The plan refused a policy with require_lockfile, but it can be set
 		// between plan and apply; the PUT would drop it without a word.
 		if current.RequireLockfile {
 			return fmt.Errorf("actions policy %q gained the require_lockfile rule after plan, which the API cannot write: changing the policy would remove it. Change it on GitHub, or leave it out of the manifest", policyName)
 		}
-		id := current.ID
 		payload := map[string]any{
 			"enforcement": dp.Enforcement,
 			"rules":       actionsPolicyRules(current.Rules, dp.Rules, actors),
@@ -456,9 +455,26 @@ func (p *Processor) applyActionsPolicy(ctx context.Context, c Change, repo *mani
 		if wp := dp.WorkflowPath; wp != nil {
 			payload["conditions"] = map[string]any{"workflow_path": workflowPathPayload(wp, current.WorkflowPath)}
 		}
-		return p.sendActionsPolicy(ctx, owner, name, target, fmt.Sprintf("%s/%d", base, id), "PUT", payload)
+		return p.sendActionsPolicy(ctx, owner, name, target, fmt.Sprintf("%s/%d", base, c.ObjectID), "PUT", payload)
 	}
 	return nil
+}
+
+// currentActionsPolicy reads the policy an update is about to change, by the
+// ID the plan read. As in currentRuleset, one that is gone or renamed since
+// fails the update: another policy of that name is not the one the plan shows.
+func (p *Processor) currentActionsPolicy(ctx context.Context, owner, repo, name string, id int) (*CurrentActionsPolicy, error) {
+	current, err := p.fetchActionsPolicy(ctx, owner, repo, id)
+	if errors.Is(err, gh.ErrNotFound) {
+		return nil, fmt.Errorf("actions policy %q (ID %d) no longer exists on %s/%s: it was deleted or created again after the plan read it; run plan again: %w", name, id, owner, repo, err)
+	}
+	if err != nil {
+		return nil, wrapError(err, owner+"/"+repo, "actions_policy:"+name)
+	}
+	if current.Name != name {
+		return nil, fmt.Errorf("actions policy %q (ID %d) was renamed to %q after the plan read it; run plan again", name, id, current.Name)
+	}
+	return current, nil
 }
 
 func (p *Processor) sendActionsPolicy(ctx context.Context, owner, name, target, path, method string, payload map[string]any) error {

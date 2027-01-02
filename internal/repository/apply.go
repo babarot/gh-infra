@@ -1397,14 +1397,15 @@ func (p *Processor) applyMilestone(ctx context.Context, c Change, repo *manifest
 			"--input", "-",
 		)
 	case ChangeUpdate:
-		// Need milestone number — fetch current milestones to find it
-		number, numErr := p.findMilestoneNumber(ctx, owner, name, c.Field)
-		if numErr != nil {
-			return fmt.Errorf("resolve milestone number for %q: %w", c.Field, numErr)
+		if c.ObjectID == 0 {
+			return fmt.Errorf("milestone %q update change is missing the milestone number", c.Field)
+		}
+		if err := p.checkMilestone(ctx, owner, name, c.Field, c.ObjectID); err != nil {
+			return err
 		}
 		_, err = p.runner.RunWithStdin(ctx, body,
 			"api",
-			fmt.Sprintf("repos/%s/%s/milestones/%d", owner, name, number),
+			fmt.Sprintf("repos/%s/%s/milestones/%d", owner, name, c.ObjectID),
 			"--method", "PATCH",
 			"--header", "Content-Type: application/json",
 			"--input", "-",
@@ -1414,14 +1415,18 @@ func (p *Processor) applyMilestone(ctx context.Context, c Change, repo *manifest
 	return wrapError(err, fullName, "milestone:"+c.Field)
 }
 
-func (p *Processor) findMilestoneNumber(ctx context.Context, owner, name, title string) (int, error) {
+// checkMilestone checks that the milestone the plan read, by its number, still
+// has its title. As in currentRuleset, an update fails otherwise: a milestone
+// created again with the title is not the one the plan shows, and the PATCH,
+// which sends the title, would take a rename back.
+func (p *Processor) checkMilestone(ctx context.Context, owner, name, title string, number int) error {
 	out, err := p.runner.Run(ctx,
 		"api",
 		fmt.Sprintf("repos/%s/%s/milestones?state=all&per_page=100", owner, name),
 		"--paginate",
 	)
 	if err != nil {
-		return 0, err
+		return wrapError(fmt.Errorf("read the milestones: %w", err), owner+"/"+name, "milestone:"+title)
 	}
 
 	var milestones []struct {
@@ -1429,15 +1434,19 @@ func (p *Processor) findMilestoneNumber(ctx context.Context, owner, name, title 
 		Title  string `json:"title"`
 	}
 	if err := json.Unmarshal(out, &milestones); err != nil {
-		return 0, err
+		return fmt.Errorf("parse the milestones of %s/%s: %w", owner, name, err)
 	}
 
 	for _, m := range milestones {
-		if m.Title == title {
-			return m.Number, nil
+		if m.Number != number {
+			continue
 		}
+		if m.Title != title {
+			return fmt.Errorf("milestone %q (number %d) was renamed to %q after the plan read it; run plan again", title, number, m.Title)
+		}
+		return nil
 	}
-	return 0, fmt.Errorf("milestone %q not found", title)
+	return fmt.Errorf("milestone %q (number %d) no longer exists on %s/%s: it was deleted or created again after the plan read it; run plan again", title, number, owner, name)
 }
 
 func (p *Processor) applyActions(ctx context.Context, c Change, repo *manifest.Repository) error {

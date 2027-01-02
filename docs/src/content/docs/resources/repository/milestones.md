@@ -26,6 +26,8 @@ spec:
 
 On an existing milestone, a field you leave out keeps its current value, and `plan` compares only the fields you set. For example, a milestone listed with only its `title` is left as it is, open or closed.
 
+`apply` updates the milestone that `plan` read, by its number. If it was deleted, created again or renamed on GitHub after the plan, the update fails without changing anything; run the plan again.
+
 ## Additive Only
 
 Milestones are always managed in additive mode — gh-infra creates and updates milestones but never deletes them. This is intentional: milestones typically have issues and pull requests attached, and removing a milestone would disassociate all linked items.

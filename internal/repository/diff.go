@@ -1555,6 +1555,7 @@ func diffMilestones(name string, desired *manifest.Repository, current *CurrentS
 				Resource: manifest.ResourceMilestone,
 				Name:     name,
 				Field:    dm.Title,
+				ObjectID: cm.Number,
 				Details:  children,
 			})
 		}
